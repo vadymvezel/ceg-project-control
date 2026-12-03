@@ -1,0 +1,12 @@
+data/
+config.local.json
+*.log
+*.tmp
+*.dpapi
+node_modules/
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+.env
+.env.*
+.claude/settings.local.json

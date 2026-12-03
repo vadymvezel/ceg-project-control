@@ -1,0 +1,171 @@
+import http from 'node:http';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { join,dirname } from 'node:path';
+import { randomBytes } from 'node:crypto';
+import { LocalConnection } from './connection.mjs';
+import { createStore,pilots,stages } from './store.mjs';
+
+import { productionMinutes,clientName,submissionKeys,ticketRemaining } from './public/project-data.js';
+import { ticketRegister } from './tickets.mjs';
+import { timeLogRegister } from './time-logs.mjs';
+import {createScheduleStore,buildSchedule,buildPortfolio} from './schedule.mjs';
+import {createBackupService} from './backup.mjs';
+import {createTeamStore,buildTeamFact,teamView} from './team.mjs';
+import {createDialogs} from './dialogs.mjs';
+import {createChat} from './chat.mjs';
+import {calendarToday} from './public/schedule-data.js';
+const root=new URL('./',import.meta.url),dir=fileURLToPath(root),port=Number(process.env.PORT||8765),origin=`http://127.0.0.1:${port}`;
+const databaseFile=process.env.CEG_DB||join(dir,'data','ceg.sqlite'),store=createStore(databaseFile);
+const calendarStore=createScheduleStore(store),teamStore=createTeamStore(store),dialogs=createDialogs(store),chat=createChat(store);
+const csrf=randomBytes(32).toString('hex');
+const connection=new LocalConnection({root,store,origin,dataDir:dirname(databaseFile)});
+const settings=()=>connection.settings();
+function projects(mode){const cfg=settings();return store.catalog(mode).map(([code,name],i)=>{
+ let m=store.manual(mode,code);
+ const raw=store.catalogData(code),cached=store.auto(code);
+ return {code,name,auto:{client:raw.client_company?.name||null,start:raw.start_date||null,team:cfg.projects[code]?.team||null,...cached},manual:m,lastComment:store.latestComment(mode,code)};
+ });}
+function manualHistory(code){
+ return store.db.prepare("SELECT at,message FROM events WHERE mode='live' AND code=? AND kind='manual' ORDER BY id").all(code).flatMap(e=>{try{const m=JSON.parse(e.message);return m.before&&m.after?[{day:String(e.at).slice(0,10),before:m.before,after:m.after}]:[];}catch{return [];}});
+}
+function calendarProject(code,daily=false){
+ const entry=store.catalog('live').find(p=>p[0]===code);if(!entry)throw Error('Unknown project');
+ const auto=store.auto(code),raw=store.catalogData(code);
+ return buildSchedule({project:{code,name:entry[1],manual:store.manual('live',code),auto:{start:raw.start_date||null,team:raw.project_group?.name||null,...auto}},tasks:store.records(code,'tasks'),logs:store.records(code,'logs'),lists:store.records(code,'lists'),mapping:auto.ticketMapping||settings().projects[code]||{},forecasts:calendarStore.read(code),history:manualHistory(code),daily});
+}
+// The portfolio calendar parses every task and time log of every project; keep it until data or settings change.
+let portfolioCache={key:null,value:null};
+// The Team tab reads every project's per-person days; rebuilt only when Zoho data or settings change.
+let teamCache={key:null,value:null};
+function cachedTeamFact(){const today=calendarToday(),key=store.rev+'|'+connection.settingsKey()+'|'+today;if(teamCache.key!==key)teamCache={key,value:buildTeamFact(store.catalog('live').map(([code,name])=>({code,name,team:settings().projects[code]?.team||null,plan:calendarProject(code),daily:calendarProject(code,true)})),today)};return teamCache.value;}
+function cachedPortfolio(){const key=store.rev+'|'+connection.settingsKey();if(portfolioCache.key!==key)portfolioCache={key,value:buildPortfolio(store.catalog('live').map(([code])=>calendarProject(code)))};return portfolioCache.value;}
+const send=(res,status,data,type='application/json; charset=utf-8')=>{res.writeHead(status,{'Content-Type':type,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','Content-Security-Policy':"default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'"});res.end(type.startsWith('application/json')?JSON.stringify(data):data);};
+async function body(req,max=60000){const chunks=[];let size=0;for await(const c of req){size+=c.length;if(size>max)throw Object.assign(new Error('Request too large'),{status:413});chunks.push(c);}return JSON.parse(Buffer.concat(chunks).toString('utf8')||'{}');}
+const server=http.createServer(async(req,res)=>{
+ try {
+  if(req.headers.host!==`127.0.0.1:${port}`)return send(res,403,{error:'Use '+origin});
+  const u=new URL(req.url,origin),mode='live';
+  if(req.method!=='GET'){
+   if(req.headers.origin!==origin||req.headers['x-ceg-token']!==csrf)return send(res,403,{error:'Invalid local request'});
+  }
+  if(u.pathname==='/api/state'&&req.method==='GET')return send(res,200,{app:'ceg-project-control',projects:projects(mode),mode,connected:connection.connected,configured:connection.configured,syncProjectCodes:settings().syncProjectCodes||[],busy:connection.busy,connection:connection.status(),csrf,now:new Date().toISOString()});
+  if(u.pathname==='/api/schedule'&&req.method==='GET')return send(res,200,calendarProject(u.searchParams.get('code'),u.searchParams.get('daily')==='1'));
+  if(u.pathname==='/api/schedule/portfolio'&&req.method==='GET')return send(res,200,cachedPortfolio());
+  if(u.pathname==='/api/schedule'&&req.method==='POST'){
+   const b=await body(req),project=calendarProject(b.code);return send(res,200,calendarStore.save(b.code,b.key,b.forecast,b.version,project.rows.map(r=>r.key)));
+  }
+  if(u.pathname==='/api/team'&&req.method==='GET')return send(res,200,{today:calendarToday(),...teamView(cachedTeamFact(),teamStore)});
+  if(u.pathname==='/api/team/assignment'&&req.method==='POST'){const b=await body(req);return send(res,200,b.delete?teamStore.deleteAssignment(b.id,b.version):teamStore.saveAssignment(b,cachedTeamFact().projects));}
+  if(u.pathname==='/api/team/timeoff'&&req.method==='POST'){const b=await body(req);return send(res,200,b.delete?teamStore.deleteTimeOff(b.id,b.version):teamStore.saveTimeOff(b));}
+  if(u.pathname==='/api/team/holiday'&&req.method==='POST'){const b=await body(req);if(Array.isArray(b.add))return send(res,200,b.add.slice(0,40).map(h=>teamStore.saveHoliday(h)));return send(res,200,b.delete?teamStore.deleteHoliday(b.day):teamStore.saveHoliday(b));}
+  if(u.pathname==='/api/team/person'&&req.method==='POST')return send(res,200,teamStore.savePerson(await body(req)));
+  if(u.pathname==='/api/elements'&&req.method==='GET'){
+   const code=u.searchParams.get('code');if(!store.catalog(mode).some(p=>p[0]===code))throw new Error('Unknown project');
+   const auto=store.auto(code);if(!auto.lastSynced||!auto.sourceKind)return send(res,200,{available:false,reason:'No real Zoho import or update is available for this project yet.',items:[],categories:[]});
+   const result=ticketRegister(store.records(code,'tasks'),store.records(code,'lists'),auto.ticketMapping||settings().projects[code]||{});
+   return send(res,200,{...result,project:{code,name:store.catalog(mode).find(p=>p[0]===code)[1]},sourceKind:auto.sourceKind||null,updatedAt:auto.lastSynced||null,period:auto.sourcePeriod||null});
+  }
+  if(u.pathname==='/api/events'&&req.method==='GET'){
+   // Optional filters: ?code=26520&kind=manual&limit=200&before=<event id>. Default stays the latest 100 events.
+   const code=u.searchParams.get('code'),kind=u.searchParams.get('kind'),before=Number(u.searchParams.get('before')||0),limit=Math.min(500,Math.max(1,Number(u.searchParams.get('limit')||100)||100));
+   const where=['mode=?'],args=[mode];if(code){where.push('code=?');args.push(code);}if(kind){const kinds=kind.split(',').filter(Boolean).slice(0,12);where.push(`kind IN (${kinds.map(()=>'?').join(',')})`);args.push(...kinds);}if(Number.isSafeInteger(before)&&before>0){where.push('id<?');args.push(before);}
+   return send(res,200,store.db.prepare(`SELECT * FROM events WHERE ${where.join(' AND ')} ORDER BY id DESC LIMIT ?`).all(...args,limit));
+  }
+  if(u.pathname==='/api/members'&&req.method==='GET'){
+   const code=u.searchParams.get('code'),project=store.catalog(mode).find(row=>row[0]===code);if(!project)throw new Error('Unknown project');
+   const auto=store.auto(code);if(!auto.lastSynced||!auto.sourceKind)return send(res,200,{available:false,reason:'Import this project or connect Zoho to see its contributors and hours.',items:[]});
+   const result=timeLogRegister(store.records(code,'tasks'),store.records(code,'logs'),store.records(code,'lists'),auto.ticketMapping||settings().projects[code]||{});
+   return send(res,200,{available:true,items:result.items,counts:{erection:result.erectionModelers,production:result.modelers,all:result.items.length},unassignedMinutes:result.unassignedMinutes,project:{code,name:project[1]},sourceKind:auto.sourceKind,updatedAt:auto.lastSynced,period:auto.sourcePeriod||null});
+  }
+  if(u.pathname==='/api/manual'&&req.method==='POST'){const b=await body(req);if(!store.catalog(mode).some(p=>p[0]===b.code))throw new Error('Unknown project');return send(res,200,store.save(mode,b.code,b.manual));}
+  if(u.pathname==='/api/comments'&&req.method==='GET'){
+   const code=u.searchParams.get('code');if(!store.catalog(mode).some(p=>p[0]===code))throw new Error('Unknown project');return send(res,200,store.comments(mode,code));
+  }
+  if(u.pathname==='/api/comments'&&req.method==='POST'){
+   const b=await body(req);if(!store.catalog(mode).some(p=>p[0]===b.code))throw new Error('Unknown project');return send(res,200,store.addComment(mode,b.code,b.text,b.requestId));
+  }
+  if(u.pathname.startsWith('/api/dialogs')){
+   const q=Object.fromEntries(u.searchParams),route=u.pathname.slice(12)||'/';
+   if(req.method==='GET'){
+    if(route==='/users')return send(res,200,dialogs.users());
+    if(route==='/config')return send(res,200,dialogs.config());
+    if(route==='/notifications')return send(res,200,dialogs.notifications(q.user));
+    if(route==='/thread')return send(res,200,dialogs.thread(q.id,q.user));
+    if(route==='/')return send(res,200,dialogs.list(q));
+   }else{
+    const b=await body(req,route==='/'||route==='/message'?1900000:60000);
+    if(route==='/')return send(res,200,dialogs.create(b));
+    if(route==='/message')return send(res,200,dialogs.reply(b));
+    if(route==='/update')return send(res,200,dialogs.update(b));
+    if(route==='/delete')return send(res,200,dialogs.remove(b));
+    if(route==='/message/edit')return send(res,200,dialogs.editMessage(b));
+    if(route==='/message/delete')return send(res,200,dialogs.deleteMessage(b));
+    if(route==='/notifications/read'){dialogs.readAll(b.user);return send(res,200,dialogs.notifications(b.user));}
+   }
+  }
+  if(u.pathname.startsWith('/api/chat')){
+   const q=Object.fromEntries(u.searchParams),route=u.pathname.slice(9)||'/';
+   if(req.method==='GET'){
+    if(route==='/production-options'){
+     const code=q.code,known=store.catalog(mode).some(p=>p[0]===code),auto=known?store.auto(code):{},plain=n=>String(n||'').replace(/^\d+_/,'').trim(),skip=new Set(['foundation','horizontal framing','vertical framing','stair framing','plates']);
+     // Element types of this project: its Zoho task lists (minus the five standard ticket packages) and the verified element categories.
+     const fromLists=known?store.records(code,'lists').map(l=>plain(l.name)).filter(n=>n&&!skip.has(n.toLowerCase())):[];let fromRegister=[];
+     if(known&&auto.lastSynced&&auto.sourceKind){try{fromRegister=(ticketRegister(store.records(code,'tasks'),store.records(code,'lists'),auto.ticketMapping||settings().projects[code]||{}).categories||[]).map(c=>plain(c.name));}catch{}}
+     const seen=new Set(),zoho=[...fromLists,...fromRegister].filter(n=>n&&!seen.has(n.toLowerCase())&&seen.add(n.toLowerCase()));
+     return send(res,200,{categories:zoho,packages:chat.standardElements(),note:zoho.length?'':'This project has no element lists in Zoho yet, so only the standard precast types are offered.'});
+    }
+    if(route==='/info')return send(res,200,chat.info(q.id));
+    if(route==='/tasks')return send(res,200,chat.tasks(q.user,q.scope));
+    if(route==='/task')return send(res,200,chat.task(q.user,q.id));
+    if(route==='/config')return send(res,200,chat.config());
+    if(route==='/tree')return send(res,200,chat.tree(q.user));
+    if(route==='/messages')return send(res,200,chat.messages(q.user,q.id));
+    if(route==='/dm')return send(res,200,chat.dm(q.user,q.with));
+   }else{
+    const b=await body(req,/^\/(message|task\/reply)$/.test(route)?1900000:60000);
+    if(route==='/message')return send(res,200,chat.send(b));
+    if(route==='/task/update')return send(res,200,chat.updateTask(b));
+    if(route==='/task/reply')return send(res,200,chat.replyTask(b));
+    if(route==='/task/delete')return send(res,200,chat.deleteTask(b));
+    if(route==='/message/edit')return send(res,200,chat.editMessage(b));
+    if(route==='/message/task')return send(res,200,chat.taskFromMessage(b));
+    if(route==='/message/delete')return send(res,200,chat.deleteMessage(b));
+    if(route==='/rename')return send(res,200,chat.rename(b));
+    if(route==='/delete')return send(res,200,chat.remove(b));
+    if(route==='/production')return send(res,200,chat.createProduction({by:b.user,parentId:b.parentId,names:Array.isArray(b.names)?b.names:[]}));
+    if(route==='/channels')return send(res,200,chat.create({by:b.user,code:b.code,names:Array.isArray(b.names)?b.names:[]}));
+   }
+  }
+  if(u.pathname==='/api/sync'&&req.method==='POST'){const b=await body(req);return send(res,200,await connection.sync(!!b.full));}
+  if(u.pathname==='/api/discovery'&&req.method==='GET'){
+   const code=u.searchParams.get('code');if(!store.catalog(mode).some(p=>p[0]===code))throw new Error('Unknown project');
+   return send(res,200,{lists:store.records(code,'lists').map(l=>({id:l.id,name:l.name,milestone:l.milestone})),statuses:[...new Map(store.records(code,'tasks').map(t=>[t.status?.id,t.status])).values()].filter(Boolean)});
+  }
+  if(u.pathname==='/api/connection'&&req.method==='GET')return send(res,200,connection.status());
+  if(u.pathname==='/api/connection/config'&&req.method==='POST')return send(res,200,connection.saveClient(await body(req)));
+  if(u.pathname==='/api/connection/test'&&req.method==='POST')return send(res,200,await connection.test());
+  if(u.pathname==='/api/oauth/start'&&req.method==='POST'){const b=await body(req);return send(res,200,connection.authorize({images:b.images===true}));}
+  if(u.pathname==='/oauth/callback'&&req.method==='GET'){
+   try{await connection.completeAuthorization(u.searchParams.get('state'),u.searchParams.get('code'),!!u.searchParams.get('error'));}catch(error){if(!error.oauthHandled)throw error;}
+   res.writeHead(303,{Location:'/?mode=live&tab=connection'});res.end();
+   if(connection.connected)connection.tick().catch(()=>{});return;
+  }
+  if(u.pathname==='/api/disconnect'&&req.method==='POST')return send(res,200,connection.disconnect());
+  if(u.pathname==='/api/export'&&req.method==='GET'){
+   const toHours=x=>x==null?'':x/60;
+   const rows=[['Mode','Project number','Project','Client','Team','Foundation','Horizontal','Vertical','Stairs','Masters','Tickets total','Drawn','Drawn remaining','Checked','Checked remaining','Submitted / Job use','Job use remaining','Erection hours','Production total hours','Erection modelers','Production modelers','Start','Expected finish','Risk','Last synced',...submissionKeys.map(s=>s+' planned submission'),'Latest note','Latest note at'],...projects(mode).map(p=>[mode,p.code,p.name,clientName(p),p.auto.team,...stages.map(s=>p.manual.erection[s]),p.manual.masters,p.auto.tickets?.total,p.auto.tickets?.drawn,ticketRemaining(p.auto.tickets,'drawn'),p.auto.tickets?.checked,ticketRemaining(p.auto.tickets,'checked'),p.auto.tickets?.jobUse,ticketRemaining(p.auto.tickets,'jobUse'),toHours(p.auto.hours?.erection),toHours(productionMinutes(p.auto.hours)),p.auto.erectionModelers,p.auto.modelers,p.manual.startOverride||p.auto.start,p.manual.expectedFinish,p.manual.risk,p.auto.lastSynced,...submissionKeys.map(s=>p.manual.submissionDates[s]),p.lastComment?.text||p.manual.comment,p.lastComment?.at])];
+   const cell=x=>{const text=String(x??'');const risky=typeof x==='string'&&/^[=+@\-\t\r]/.test(text)&&!/^-?\d+(?:[.,]\d+)?$/.test(text);return '"'+(risky?"'"+text:text).replaceAll('"','""')+'"';};res.setHeader('Content-Disposition',`attachment; filename="CEG-${mode}.csv"`);return send(res,200,'\uFEFF'+rows.map(r=>r.map(cell).join(';')).join('\r\n'),'text/csv; charset=utf-8');
+  }
+  const files={'/':'index.html','/app.js':'app.js','/project-detail.js':'project-detail.js','/elements.js':'elements.js','/members.js':'members.js','/connection.js':'connection.js','/table-controls.js':'table-controls.js','/table-columns.js':'table-columns.js','/project-data.js':'project-data.js','/style.css':'style.css','/ceg-logo.svg':'ceg-logo.svg','/ceg-mark.svg':'ceg-mark.svg','/schedule.js':'schedule.js','/schedule-data.js':'schedule-data.js','/schedule.css':'schedule.css','/date-field.js':'date-field.js','/project-charts.js':'project-charts.js','/team.js':'team.js','/team-data.js':'team-data.js','/team.css':'team.css','/dialogs.js':'dialogs.js','/chat.js':'chat.js'};
+  if(req.method==='GET'&&files[u.pathname])return send(res,200,readFileSync(join(dir,'public',files[u.pathname])),u.pathname.endsWith('.svg')?'image/svg+xml':u.pathname.endsWith('.js')?'text/javascript; charset=utf-8':u.pathname.endsWith('.css')?'text/css; charset=utf-8':'text/html; charset=utf-8');
+  send(res,404,{error:'Not found'});
+ }catch(e){send(res,e.status||400,{error:e.message});}
+});
+server.listen(port,'127.0.0.1',()=>console.log(`CEG Project Control 1.0 · ${origin}`));
+server.on('error',e=>{console.error(e.code==='EADDRINUSE'?`Port ${port} is occupied. Open ${origin} or close the other application.`:e.message);process.exit(1);});
+const backups=createBackupService({store,dir:process.env.CEG_BACKUP_DIR||join(dirname(databaseFile),'backups','auto'),mirror:process.env.CEG_BACKUP_MIRROR||null});
+const timer=setInterval(()=>{connection.tick().catch(()=>{});backups.tick();},15000);timer.unref();
+const firstBackup=setTimeout(()=>backups.tick(),4000);firstBackup.unref();
+const initial=setTimeout(()=>connection.tick().catch(()=>{}),1000);initial.unref();
+for(const signal of ['SIGINT','SIGTERM'])process.on(signal,()=>{clearTimeout(initial);clearTimeout(firstBackup);clearInterval(timer);server.close(()=>{store.db.close();process.exit(0);});});

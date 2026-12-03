@@ -1,0 +1,14 @@
+{
+ "name": "ceg-project-control",
+ "version": "1.1.0",
+ "private": true,
+ "type": "module",
+ "engines": {
+  "node": ">=24"
+ },
+ "scripts": {
+  "start": "node server.mjs",
+  "test": "node --test tests/*.test.mjs",
+  "migrate": "node scripts/migrate-from-previous.mjs"
+ }
+}

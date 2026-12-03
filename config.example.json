@@ -1,0 +1,10 @@
+{
+  "region": "eu",
+  "clientId": "",
+  "clientSecret": "",
+  "portalName": "cegukraine",
+  "portalId": "",
+  "syncMinutes": 15,
+  "syncProjectCodes": [],
+  "projects": {}
+}

@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 310 88" fill="none" role="img" aria-labelledby="title desc">
+ <title id="title">CEG-UKRAINE</title><desc id="desc">Modernized CEG monogram with tall architectural strokes and the CEG-UKRAINE wordmark.</desc>
+ <path fill="#5C626B" d="M0 3h5v82H0z"/>
+ <rect x="9" y="3" width="55" height="82" rx="1.5" fill="#304773"/>
+ <path stroke="#FFF" stroke-width="2.7" stroke-linecap="square" stroke-linejoin="round" d="M24 20v-4h-8v56h8v-5 M38 16h-8v56h8 M30 43h6 M53 25v-9h-8v56h8V46h-4"/>
+ <path stroke="#CAD6EB" stroke-width="1" d="M14 79h45"/>
+ <text x="83" y="42" fill="#384554" font-family="Segoe UI,Arial,sans-serif" font-size="22" font-weight="600" letter-spacing="2.7">CEG-UKRAINE</text>
+ <path stroke="#CDD4DE" stroke-width="1.5" d="M83 54h216"/>
+ <text x="84" y="72" fill="#53657D" font-family="Segoe UI,Arial,sans-serif" font-size="9" font-weight="500" letter-spacing="3.4">PROJECT CONTROL</text>
+</svg>
