@@ -2,6 +2,14 @@
 
 Newest first. Each entry says what changed for users, then technical notes.
 
+## 2026-12-03 — server version with Microsoft 365 sign-in (phases 1–2, code)
+- **Server settings:** the app can run on the company server: `CEG_LISTEN`, `CEG_PUBLIC_URL`.
+- **Sign-in:** Microsoft 365 sign-in (`CEG_AUTH=entra`) with Viewer / Planner / Admin roles; the person's name, role and Sign out appear in the header.
+- **Audit:** Activity log and project notes show who made each change; sign-ins are logged.
+- **Safety:** the app will not start on a network address without sign-in.
+- **Docs:** IT guide in [SERVER_SETUP.md](SERVER_SETUP.md); the Entra secret is saved encrypted with `scripts/set-entra-secret.mjs`.
+- **Single-PC version:** unchanged when these settings are not set.
+
 ## 2026-12-03 — engineering base (phase 0)
 - Code is in the private GitHub repository `vadymvezel/ceg-project-control`; every version can be restored.
 - Development (port 8766) and test (port 8767) environments with their own databases and a coloured ribbon; production unchanged (port 8765).

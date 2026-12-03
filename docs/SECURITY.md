@@ -15,7 +15,7 @@ Never paste secrets into chat, issues or source code. Whoever owns the account c
 ## Access
 
 - **Today:** the app listens only on `127.0.0.1`, so only the PC it runs on can open it. Every Windows user of that PC who can open the browser can use it. There is no per-person login yet.
-- **Planned:** Microsoft 365 (Entra ID) sign-in with roles: viewer, planner, admin. See [DEPLOYMENT_PLAN.md](DEPLOYMENT_PLAN.md).
+- **Server version:** Microsoft 365 (Entra ID) sign-in, configured by IT ([SERVER_SETUP.md](SERVER_SETUP.md)). It uses OIDC with PKCE and checks the issuer, tenant, audience, nonce and expiry of the ID token. Sessions are kept server-side in SQLite; the browser holds only a random token in an HttpOnly, SameSite=Lax cookie (Secure on https), stored as a SHA-256 hash, valid for 12 hours. Each session gets its own CSRF token. Roles come from Entra app roles: Viewer, Planner, Admin. The app refuses to listen on a network address without sign-in.
 - Zoho access is read-only (`*.READ` scopes); the app cannot change Zoho.
 
 ## Request protection
@@ -35,7 +35,7 @@ Every user change and every sync is written to the `events` table (Activity log 
 - backups;
 - errors.
 
-Each entry stores the old and new values. Once there is a sign-in, each entry will also record who made the change.
+Each entry stores the old and new values. In the server version, each entry also records who made the change (`events.actor`), and sign-ins and sign-outs are logged.
 
 ## Automated checks
 

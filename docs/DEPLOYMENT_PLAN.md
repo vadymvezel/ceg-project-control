@@ -9,6 +9,16 @@ Goal: everyone at CEG-UKRAINE opens the app from the company server, signs in wi
 - `update.ps1`: update with a database copy and automatic rollback.
 - Documentation in `docs/`, plus rules for development in `CLAUDE.md`.
 
+## Phases 1–2 in the app (done, December 2026)
+The code for the server version and for Microsoft 365 sign-in is ready and tested against a simulated Microsoft sign-in. The following settings come from environment variables, and the single-PC version is unchanged when they are not set:
+- the listen address and the public URL;
+- Entra ID sign-in (OIDC + PKCE) and sessions;
+- Viewer / Planner / Admin roles from Entra app roles;
+- the person's name in the audit log and in notes;
+- refusal to start on the network without sign-in.
+
+IT follows [SERVER_SETUP.md](SERVER_SETUP.md). Still open: Chat and Dialogs must use the signed-in person instead of the built-in test users.
+
 ## Phase 1 — run on the company server
 Questions for IT:
 - **Server.** Is it Windows or Linux, and what are its name or address?

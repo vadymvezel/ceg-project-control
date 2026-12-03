@@ -2,6 +2,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { randomUUID } from 'node:crypto';
+import { currentActor,currentUser } from './actor.mjs';
 import { packageStatuses,healthStatuses,submissionKeys,newestProjectFirst,allPackagesClosed,customPhases,normalizePackageStatuses,packageStatusOf,deliveredStatuses } from './public/project-data.js';
 export const pilots = [
  ['26520','Live Casino PG'],['26545','Samsung FAB1 Extension'],
@@ -28,7 +29,9 @@ export function createStore(file) {
   const event=db.prepare("SELECT at,message FROM events WHERE mode=? AND code=? AND kind='manual' ORDER BY id DESC").all(row.mode,row.code).find(e=>{const edit=JSON.parse(e.message);return edit.after?.comment?.trim()===note.trim()&&edit.before?.comment?.trim()!==note.trim();});
   db.prepare("INSERT OR IGNORE INTO comments(mode,code,at,author,text,request_id,source) VALUES(?,?,?,?,?,'legacy-v1','legacy')").run(row.mode,row.code,event?.at||new Date().toISOString(),'You',note.trim());
  }
- const log=(mode,code,kind,message)=>db.prepare('INSERT INTO events(at,mode,code,kind,message) VALUES(?,?,?,?,?)').run(new Date().toISOString(),mode,code,kind,message);
+ // events.actor: the signed-in person who made the change (null for Zoho sync, backups and the single-PC version).
+ try{db.exec('ALTER TABLE events ADD COLUMN actor TEXT');}catch{}
+ const log=(mode,code,kind,message)=>db.prepare('INSERT INTO events(at,mode,code,kind,message,actor) VALUES(?,?,?,?,?,?)').run(new Date().toISOString(),mode,code,kind,message,currentActor());
  return { db,log,rev:0,touch(){this.rev++;},
   catalog(mode='live') {return (mode==='demo'?[...pilots]: [...new Map([...pilots,...db.prepare('SELECT code,name FROM catalog ORDER BY code').all().map(r=>[r.code,r.name])].map(p=>[p[0],p])).values()]).sort((a,b)=>newestProjectFirst({code:a[0]},{code:b[0]}));},
   registerProjects(projects) {
@@ -66,7 +69,7 @@ export function createStore(file) {
    const clean=text.trim(),existing=db.prepare('SELECT * FROM comments WHERE mode=? AND code=? AND request_id=?').get(mode,code,requestId);
    if(existing){if(existing.text!==clean)throw Object.assign(new Error('Message request ID already used'),{status:409});return this.comments(mode,code).find(c=>c.id===existing.id);}
    db.exec('BEGIN IMMEDIATE');try {
-    const r=db.prepare("INSERT INTO comments(mode,code,at,author,text,request_id) VALUES(?,?,?,'You',?,?)").run(mode,code,new Date().toISOString(),clean,requestId);
+    const r=db.prepare("INSERT INTO comments(mode,code,at,author,text,request_id) VALUES(?,?,?,?,?,?)").run(mode,code,new Date().toISOString(),currentUser()?.name||'You',clean,requestId);
     log(mode,code,'comment',`Added note #${r.lastInsertRowid}`);db.exec('COMMIT');this.touch();
     return this.latestComment(mode,code);
    }catch(e){db.exec('ROLLBACK');throw e;}

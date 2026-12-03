@@ -16,8 +16,16 @@ import {createDialogs} from './dialogs.mjs';
 import {createChat} from './chat.mjs';
 import {calendarToday} from './public/schedule-data.js';
 import {environment} from './environments.mjs';
-const env=environment(),root=new URL('./',import.meta.url),dir=fileURLToPath(root),port=Number(process.env.PORT||env.port),origin=`http://127.0.0.1:${port}`;
+import {authFromEnv,requiredRole,hasRole} from './auth.mjs';
+import {runAs} from './actor.mjs';
+const env=environment(),root=new URL('./',import.meta.url),dir=fileURLToPath(root),port=Number(process.env.PORT||env.port);
+// Single PC (default): listen on 127.0.0.1 only. Server: CEG_LISTEN=0.0.0.0 and CEG_PUBLIC_URL=https://<name> (the address people open).
+const listen=process.env.CEG_LISTEN||'127.0.0.1',origin=(process.env.CEG_PUBLIC_URL||`http://127.0.0.1:${port}`).replace(/\/+$/,'');
+const allowedHosts=new Set([new URL(origin).host,`127.0.0.1:${port}`]);
 const databaseFile=process.env.CEG_DB||join(dir,env.dataDir,'ceg.sqlite'),store=createStore(databaseFile);
+const auth=authFromEnv({store,publicUrl:origin,dataDir:dirname(databaseFile)});
+// Never open the app to the network without sign-in, unless explicitly accepted for a closed pilot.
+if(!['127.0.0.1','::1','localhost'].includes(listen)&&!auth&&process.env.CEG_ALLOW_NO_AUTH!=='1'){console.error(`Refusing to listen on ${listen} without Microsoft sign-in. Set CEG_AUTH=entra (see docs/SERVER_SETUP.md), or CEG_ALLOW_NO_AUTH=1 for a closed pilot.`);process.exit(2);}
 // Outside production every page carries a coloured "DEVELOPMENT"/"TEST" ribbon so nobody mistakes a copy for the real data.
 const indexHtml=()=>{const html=readFileSync(join(dir,'public','index.html'),'utf8');return env.name==='production'?html:html.replace('<body ',`<body data-env="${env.name}" `);};
 const calendarStore=createScheduleStore(store),teamStore=createTeamStore(store),dialogs=createDialogs(store),chat=createChat(store);
@@ -45,14 +53,33 @@ function cachedTeamFact(){const today=calendarToday(),key=store.rev+'|'+connecti
 function cachedPortfolio(){const key=store.rev+'|'+connection.settingsKey();if(portfolioCache.key!==key)portfolioCache={key,value:buildPortfolio(store.catalog('live').map(([code])=>calendarProject(code)))};return portfolioCache.value;}
 const send=(res,status,data,type='application/json; charset=utf-8')=>{res.writeHead(status,{'Content-Type':type,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','Content-Security-Policy':"default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'"});res.end(type.startsWith('application/json')?JSON.stringify(data):data);};
 async function body(req,max=60000){const chunks=[];let size=0;for await(const c of req){size+=c.length;if(size>max)throw Object.assign(new Error('Request too large'),{status:413});chunks.push(c);}return JSON.parse(Buffer.concat(chunks).toString('utf8')||'{}');}
+const page=(res,status,title,text,link)=>send(res,status,`<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><title>${title}</title><link rel="stylesheet" href="/style.css"></head><body class="auth-page"><main class="auth-card"><img src="/ceg-logo.svg" alt="CEG-UKRAINE" width="178" height="56"><h1>${title}</h1><p>${text.replace(/[<>&]/g,c=>({'<':'&lt;','>':'&gt;','&':'&amp;'}[c]))}</p>${link?`<p><a class="button" href="${link[0]}">${link[1]}</a></p>`:''}</main></body></html>`,'text/html; charset=utf-8');
+const redirect=(res,location,headers={})=>{res.writeHead(303,{Location:location,'Cache-Control':'no-store',...headers});res.end();};
+// Sign-in pages and the files they need are open; everything else needs a session when sign-in is on.
+const openPaths=new Set(['/auth/login','/auth/callback','/auth/logout','/auth/signed-out','/style.css','/ceg-logo.svg','/ceg-mark.svg']);
 const server=http.createServer(async(req,res)=>{
  try {
-  if(req.headers.host!==`127.0.0.1:${port}`)return send(res,403,{error:'Use '+origin});
-  const u=new URL(req.url,origin),mode='live';
-  if(req.method!=='GET'){
-   if(req.headers.origin!==origin||req.headers['x-ceg-token']!==csrf)return send(res,403,{error:'Invalid local request'});
+  if(!allowedHosts.has(req.headers.host))return send(res,403,{error:'Use '+origin});
+  const u=new URL(req.url,origin),mode='live',user=auth?auth.session(req):null;
+  if(auth&&u.pathname.startsWith('/auth/')){
+   if(u.pathname==='/auth/login')return redirect(res,auth.loginUrl(u.searchParams.get('return')));
+   if(u.pathname==='/auth/callback'){try{const r=await auth.callback(Object.fromEntries(u.searchParams));return redirect(res,r.returnTo,{'Set-Cookie':r.cookie});}catch(e){return page(res,e.status||400,'Sign-in failed',e.message,['/auth/login','Try again']);}}
+   if(u.pathname==='/auth/logout'){const clear=auth.logout(req);store.log('live',null,'signin',JSON.stringify({signedOut:user?.name||null}));return redirect(res,'/auth/signed-out',{'Set-Cookie':clear});}
+   if(u.pathname==='/auth/signed-out')return page(res,200,'Signed out','You have signed out of CEG Project Control.',['/auth/login','Sign in again']);
   }
-  if(u.pathname==='/api/state'&&req.method==='GET')return send(res,200,{app:'ceg-project-control',projects:projects(mode),mode,connected:connection.connected,configured:connection.configured,syncProjectCodes:settings().syncProjectCodes||[],busy:connection.busy,connection:connection.status(),csrf,now:new Date().toISOString()});
+  if(auth&&!openPaths.has(u.pathname)){
+   if(!user)return req.method==='GET'&&!u.pathname.startsWith('/api/')?redirect(res,'/auth/login?return='+encodeURIComponent(u.pathname+u.search)):send(res,401,{error:'Sign in again.',signIn:'/auth/login'});
+   const needed=requiredRole(req.method,u.pathname);if(!hasRole(user.role,needed))return send(res,403,{error:`This needs the ${needed} role; you are ${user.role}. Ask the administrator if you need it.`});
+  }
+  if(req.method!=='GET'){
+   if(req.headers.origin!==origin||req.headers['x-ceg-token']!==(user?user.csrf:csrf))return send(res,403,{error:'Invalid request origin or token. Reload the page.'});
+  }
+  return await runAs(user,()=>route(req,res,u,mode,user));
+ }catch(e){send(res,e.status||400,{error:e.message});}
+});
+async function route(req,res,u,mode,user){
+ try {
+  if(u.pathname==='/api/state'&&req.method==='GET')return send(res,200,{app:'ceg-project-control',environment:env.name,auth:auth?'entra':'none',user:user?{name:user.name,email:user.email,role:user.role}:null,projects:projects(mode),mode,connected:connection.connected,configured:connection.configured,syncProjectCodes:settings().syncProjectCodes||[],busy:connection.busy,connection:connection.status(),csrf:user?user.csrf:csrf,now:new Date().toISOString()});
   if(u.pathname==='/api/schedule'&&req.method==='GET')return send(res,200,calendarProject(u.searchParams.get('code'),u.searchParams.get('daily')==='1'));
   if(u.pathname==='/api/schedule/portfolio'&&req.method==='GET')return send(res,200,cachedPortfolio());
   if(u.pathname==='/api/schedule'&&req.method==='POST'){
@@ -165,8 +192,8 @@ const server=http.createServer(async(req,res)=>{
   if(req.method==='GET'&&files[u.pathname])return send(res,200,readFileSync(join(dir,'public',files[u.pathname])),u.pathname.endsWith('.svg')?'image/svg+xml':u.pathname.endsWith('.js')?'text/javascript; charset=utf-8':u.pathname.endsWith('.css')?'text/css; charset=utf-8':'text/html; charset=utf-8');
   send(res,404,{error:'Not found'});
  }catch(e){send(res,e.status||400,{error:e.message});}
-});
-server.listen(port,'127.0.0.1',()=>console.log(`CEG Project Control 1.1 · ${env.name} · ${origin}`));
+}
+server.listen(port,listen,()=>console.log(`CEG Project Control 1.1 · ${env.name} · ${origin}`));
 server.on('error',e=>{console.error(e.code==='EADDRINUSE'?`Port ${port} is occupied. Open ${origin} or close the other application.`:e.message);process.exit(1);});
 const backups=createBackupService({store,dir:process.env.CEG_BACKUP_DIR||join(dirname(databaseFile),'backups','auto'),mirror:process.env.CEG_BACKUP_MIRROR||null});
 const timer=setInterval(()=>{connection.tick().catch(()=>{});backups.tick();},15000);timer.unref();
