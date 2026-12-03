@@ -8,7 +8,12 @@
  },
  "scripts": {
   "start": "node server.mjs",
-  "test": "node --test tests/*.test.mjs",
+  "dev": "node server.mjs --env=development",
+  "test-env": "node server.mjs --env=test",
+  "copy-data:dev": "node scripts/copy-data.mjs development",
+  "copy-data:test": "node scripts/copy-data.mjs test",
+  "test": "node --test tests/",
+  "check": "node scripts/check.mjs",
   "migrate": "node scripts/migrate-from-previous.mjs"
  }
 }

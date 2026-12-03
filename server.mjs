@@ -15,8 +15,11 @@ import {createTeamStore,buildTeamFact,teamView} from './team.mjs';
 import {createDialogs} from './dialogs.mjs';
 import {createChat} from './chat.mjs';
 import {calendarToday} from './public/schedule-data.js';
-const root=new URL('./',import.meta.url),dir=fileURLToPath(root),port=Number(process.env.PORT||8765),origin=`http://127.0.0.1:${port}`;
-const databaseFile=process.env.CEG_DB||join(dir,'data','ceg.sqlite'),store=createStore(databaseFile);
+import {environment} from './environments.mjs';
+const env=environment(),root=new URL('./',import.meta.url),dir=fileURLToPath(root),port=Number(process.env.PORT||env.port),origin=`http://127.0.0.1:${port}`;
+const databaseFile=process.env.CEG_DB||join(dir,env.dataDir,'ceg.sqlite'),store=createStore(databaseFile);
+// Outside production every page carries a coloured "DEVELOPMENT"/"TEST" ribbon so nobody mistakes a copy for the real data.
+const indexHtml=()=>{const html=readFileSync(join(dir,'public','index.html'),'utf8');return env.name==='production'?html:html.replace('<body ',`<body data-env="${env.name}" `);};
 const calendarStore=createScheduleStore(store),teamStore=createTeamStore(store),dialogs=createDialogs(store),chat=createChat(store);
 const csrf=randomBytes(32).toString('hex');
 const connection=new LocalConnection({root,store,origin,dataDir:dirname(databaseFile)});
@@ -158,11 +161,12 @@ const server=http.createServer(async(req,res)=>{
    const cell=x=>{const text=String(x??'');const risky=typeof x==='string'&&/^[=+@\-\t\r]/.test(text)&&!/^-?\d+(?:[.,]\d+)?$/.test(text);return '"'+(risky?"'"+text:text).replaceAll('"','""')+'"';};res.setHeader('Content-Disposition',`attachment; filename="CEG-${mode}.csv"`);return send(res,200,'\uFEFF'+rows.map(r=>r.map(cell).join(';')).join('\r\n'),'text/csv; charset=utf-8');
   }
   const files={'/':'index.html','/app.js':'app.js','/project-detail.js':'project-detail.js','/elements.js':'elements.js','/members.js':'members.js','/connection.js':'connection.js','/table-controls.js':'table-controls.js','/table-columns.js':'table-columns.js','/project-data.js':'project-data.js','/style.css':'style.css','/ceg-logo.svg':'ceg-logo.svg','/ceg-mark.svg':'ceg-mark.svg','/schedule.js':'schedule.js','/schedule-data.js':'schedule-data.js','/schedule.css':'schedule.css','/date-field.js':'date-field.js','/project-charts.js':'project-charts.js','/team.js':'team.js','/team-data.js':'team-data.js','/team.css':'team.css','/dialogs.js':'dialogs.js','/chat.js':'chat.js'};
+  if(req.method==='GET'&&u.pathname==='/')return send(res,200,indexHtml(),'text/html; charset=utf-8');
   if(req.method==='GET'&&files[u.pathname])return send(res,200,readFileSync(join(dir,'public',files[u.pathname])),u.pathname.endsWith('.svg')?'image/svg+xml':u.pathname.endsWith('.js')?'text/javascript; charset=utf-8':u.pathname.endsWith('.css')?'text/css; charset=utf-8':'text/html; charset=utf-8');
   send(res,404,{error:'Not found'});
  }catch(e){send(res,e.status||400,{error:e.message});}
 });
-server.listen(port,'127.0.0.1',()=>console.log(`CEG Project Control 1.0 · ${origin}`));
+server.listen(port,'127.0.0.1',()=>console.log(`CEG Project Control 1.1 · ${env.name} · ${origin}`));
 server.on('error',e=>{console.error(e.code==='EADDRINUSE'?`Port ${port} is occupied. Open ${origin} or close the other application.`:e.message);process.exit(1);});
 const backups=createBackupService({store,dir:process.env.CEG_BACKUP_DIR||join(dirname(databaseFile),'backups','auto'),mirror:process.env.CEG_BACKUP_MIRROR||null});
 const timer=setInterval(()=>{connection.tick().catch(()=>{});backups.tick();},15000);timer.unref();

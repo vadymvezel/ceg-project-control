@@ -657,3 +657,7 @@ form.m-edit textarea{width:100%;box-sizing:border-box;font:inherit;padding:6px 8
 .as-user{display:flex;gap:10px;align-items:center;text-align:left;padding:8px 10px;border:1px solid #d5e0ed;border-radius:10px;background:#fff;cursor:pointer;font:inherit}
 .as-user:hover,.as-user:focus-visible{background:#eaf2fb;border-color:#9db3cc}
 .as-user small{display:block;opacity:.65}
+
+/* Development and test copies show a ribbon so nobody mistakes them for the real data. */
+body[data-env]::before{content:attr(data-env);position:fixed;z-index:9999;top:0;left:50%;transform:translateX(-50%);padding:2px 14px;border-radius:0 0 8px 8px;font:700 11px/1.6 system-ui,sans-serif;letter-spacing:.12em;text-transform:uppercase;color:#fff;background:#b45309;pointer-events:none}
+body[data-env="test"]::before{background:#7c3aed}

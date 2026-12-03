@@ -1,0 +1,60 @@
+# Environments, updates and rollback
+
+## Three environments
+
+| Environment | Start | Address | Data | Zoho |
+|---|---|---|---|---|
+| **production** | scheduled task "CEG Project Control" or `npm start` | http://127.0.0.1:8765 | `data/ceg.sqlite` | connected, read-only |
+| **development** | `npm run dev` | http://127.0.0.1:8766 | `data/dev/ceg.sqlite` | not connected |
+| **test** | `npm run test-env` | http://127.0.0.1:8767 | `data/test/ceg.sqlite` | not connected |
+
+The environment is set by `CEG_ENV` or `--env=`; see `environments.mjs`. Development and test pages show an orange "DEVELOPMENT" or purple "TEST" ribbon at the top.
+
+### Copy real data into development or test
+
+```powershell
+npm run copy-data:dev
+npm run copy-data:test
+```
+
+These commands copy only the database, reading production without changing it. Zoho authorization stays with production, so a copy can never change or re-read Zoho. Stop the target environment first. Its previous database is kept as `ceg.sqlite.<time>.old`.
+
+## How a change reaches production
+
+1. **Develop:** make the change and run `npm run check` locally.
+2. **Commit and push to GitHub:** the CI workflow runs the same check on a clean machine, and CodeQL scans the code. Dependabot proposes updates weekly.
+3. **Test:** in the test folder, run `.\update.ps1 -Environment test`, then try the change on a copy of real data.
+4. **Release:** in the production folder, run `.\update.ps1`.
+
+## update.ps1
+
+`update.ps1` does the following, in order:
+
+1. It refuses to run if files in the folder were edited by hand.
+2. It remembers the running version.
+3. It saves a database copy to `data/backups/updates/<time>-before-<version>.sqlite`.
+4. It switches the code to the requested version: `-Ref`, default `origin/main`.
+5. It runs `npm run check`. If the check fails, it goes back to the previous code and does not restart.
+6. It restarts the app and checks that it answers within 30 seconds.
+7. If the app does not answer, it goes back to the previous version, starts it again, and prints the database copy path.
+
+### Roll back to an earlier version on purpose
+
+```powershell
+git log --oneline -10
+.\update.ps1 -Ref <version>
+```
+
+### Restore data
+
+Use this only if an update damaged data; code rollback alone is usually enough.
+
+1. Stop the app.
+2. Copy the chosen file from `data/backups/updates/` or `data/backups/auto/` over `data/ceg.sqlite`.
+3. Start the app.
+
+Changes made after that copy are lost. They remain readable in the copy you replaced, so keep it.
+
+## Current state (December 2026)
+
+Production still runs from the development folder on the director's PC (`main` branch). `update.ps1` is meant for the server, where production gets its own clone of the repository that nobody edits by hand. Until then, update by restarting the app (`RESTART.cmd`) after `npm run check` passes.
