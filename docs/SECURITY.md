@@ -5,7 +5,8 @@
 | What | Where | In git? |
 |---|---|---|
 | Zoho client ID/secret, OAuth tokens | `data/oauth-client.dpapi`, `data/oauth.dpapi`, encrypted with Windows DPAPI for the Windows account | No |
-| Project data, planning, messages | `data/ceg.sqlite` and backups | No |
+| Project data, planning, messages | `data/ceg.sqlite` and backups, or the PostgreSQL database | No |
+| PostgreSQL connection string (contains the password) | `CEG_DATABASE_URL` in the server's protected settings, or `data/database-url.dpapi` (DPAPI) | No |
 | Local settings | `config.local.json` | No (example: `config.example.json`) |
 
 `.gitignore` excludes these files, and `npm run check` fails if any of them is tracked or if a file contains something that looks like a Zoho or GitHub token or a private key. Test files use obviously fake values such as `private-test-secret`.
@@ -15,7 +16,7 @@ Never paste secrets into chat, issues or source code. Whoever owns the account c
 ## Access
 
 - **Today:** the app listens only on `127.0.0.1`, so only the PC it runs on can open it. Every Windows user of that PC who can open the browser can use it. There is no per-person login yet.
-- **Server version:** Microsoft 365 (Entra ID) sign-in, configured by IT ([SERVER_SETUP.md](SERVER_SETUP.md)). It uses OIDC with PKCE and checks the issuer, tenant, audience, nonce and expiry of the ID token. Sessions are kept server-side in SQLite; the browser holds only a random token in an HttpOnly, SameSite=Lax cookie (Secure on https), stored as a SHA-256 hash, valid for 12 hours. Each session gets its own CSRF token. Roles come from Entra app roles: Viewer, Planner, Admin. The app refuses to listen on a network address without sign-in.
+- **Server version:** Microsoft 365 (Entra ID) sign-in, configured by IT ([SERVER_SETUP.md](SERVER_SETUP.md)). It uses OIDC with PKCE and checks the issuer, tenant, audience, nonce and expiry of the ID token. Sessions are kept server-side in the database; the browser holds only a random token in an HttpOnly, SameSite=Lax cookie (Secure on https), stored as a SHA-256 hash, valid for 12 hours. Each session gets its own CSRF token. Roles come from Entra app roles: Viewer, Planner, Admin. The app refuses to listen on a network address without sign-in.
 - Zoho access is read-only (`*.READ` scopes); the app cannot change Zoho.
 
 ## Request protection
@@ -46,11 +47,19 @@ Each entry stores the old and new values. In the server version, each entry also
 | Vulnerable or outdated dependencies and GitHub Actions | weekly | Dependabot (`.github/dependabot.yml`) |
 | Leaked secrets in pushed code | every push | GitHub secret scanning (turn on under Settings → Code security) |
 
-The app has no third-party npm packages, which removes most supply-chain risk. A new package needs a written reason in this file.
+Third-party npm packages are kept to a minimum to limit supply-chain risk. Each one needs a written reason here, versions are pinned in `package-lock.json` and installed with `npm ci`, and `npm audit` runs in every check:
+
+| Package | Why |
+|---|---|
+| `pg` | The standard PostgreSQL client for Node.js; Node has no built-in one. Needed for the server database (Supabase or IT's PostgreSQL). Loaded only when a PostgreSQL address is set. |
+| `@electric-sql/pglite` | Real PostgreSQL compiled to WebAssembly, run inside Node. Lets every test run on PostgreSQL without a database server, and lets a copy of real data be tried on PostgreSQL locally. Not used by production. |
+
+Connections to a PostgreSQL server use TLS, except to `localhost`. Set `CEG_DATABASE_CA` to the provider's CA certificate file (Supabase: Project Settings → Database → SSL certificate) so the server's identity is verified too; without it the traffic is encrypted but the server is not authenticated. Production on a server must set it.
 
 CodeQL and secret scanning on a **private** repository need GitHub Code Security. Without it, CodeQL reports a notice and CI still runs.
 
 ## Backups
 
+- **On PostgreSQL** the database server keeps the backups (Supabase: daily backups and point-in-time recovery on paid plans); the app's own snapshots below apply to SQLite.
 - **Daily:** a consistent snapshot in `data/backups/auto/`. The last 14 daily snapshots are kept, plus one per month for 6 months. Set `CEG_BACKUP_MIRROR` to also copy each snapshot to another drive.
 - **Before every update:** a copy in `data/backups/updates/` (made by `update.ps1`).

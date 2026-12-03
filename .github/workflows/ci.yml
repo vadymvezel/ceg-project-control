@@ -17,4 +17,5 @@ jobs:
         with:
           node-version: '24'
       - run: node --version
+      - run: npm ci --no-audit --no-fund
       - run: npm run check

@@ -13,7 +13,14 @@
   "copy-data:dev": "node scripts/copy-data.mjs development",
   "copy-data:test": "node scripts/copy-data.mjs test",
   "test": "node --test tests/",
+  "test:pg": "node scripts/test-pg.mjs",
+  "copy-to-postgres": "node scripts/copy-to-postgres.mjs",
+  "set-database-url": "node scripts/set-database-url.mjs",
   "check": "node scripts/check.mjs",
   "migrate": "node scripts/migrate-from-previous.mjs"
+ },
+ "dependencies": {
+  "@electric-sql/pglite": "^0.6.1",
+  "pg": "^8.23.1"
  }
 }

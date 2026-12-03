@@ -20,43 +20,49 @@ import {authFromEnv,requiredRole,hasRole} from './auth.mjs';
 import {runAs} from './actor.mjs';
 import {createPeople} from './people.mjs';
 import {userInfo} from 'node:os';
+import {databaseTarget} from './secrets.mjs';
 const env=environment(),root=new URL('./',import.meta.url),dir=fileURLToPath(root),port=Number(process.env.PORT||env.port);
 // Single PC (default): listen on 127.0.0.1 only. Server: CEG_LISTEN=0.0.0.0 and CEG_PUBLIC_URL=https://<name> (the address people open).
 const listen=process.env.CEG_LISTEN||'127.0.0.1',origin=(process.env.CEG_PUBLIC_URL||`http://127.0.0.1:${port}`).replace(/\/+$/,'');
 const allowedHosts=new Set([new URL(origin).host,`127.0.0.1:${port}`]);
-const databaseFile=process.env.CEG_DB||join(dir,env.dataDir,'ceg.sqlite'),store=createStore(databaseFile);
-const auth=authFromEnv({store,publicUrl:origin,dataDir:dirname(databaseFile)});
+// Database: PostgreSQL when CEG_DATABASE_URL (or the encrypted data/database-url.dpapi) is set, otherwise the SQLite file.
+const dataDir=process.env.CEG_DB?dirname(process.env.CEG_DB):join(dir,env.dataDir),databaseUrl=databaseTarget({dataDir,sqliteFile:process.env.CEG_DB||join(dataDir,'ceg.sqlite')});
+const store=await createStore(databaseUrl);
+const auth=authFromEnv({store,publicUrl:origin,dataDir});
 // Never open the app to the network without sign-in, unless explicitly accepted for a closed pilot.
 if(!['127.0.0.1','::1','localhost'].includes(listen)&&!auth&&process.env.CEG_ALLOW_NO_AUTH!=='1'){console.error(`Refusing to listen on ${listen} without Microsoft sign-in. Set CEG_AUTH=entra (see docs/SERVER_SETUP.md), or CEG_ALLOW_NO_AUTH=1 for a closed pilot.`);process.exit(2);}
 // Outside production every page carries a coloured "DEVELOPMENT"/"TEST" ribbon so nobody mistakes a copy for the real data.
 const indexHtml=()=>{const html=readFileSync(join(dir,'public','index.html'),'utf8');return env.name==='production'?html:html.replace('<body ',`<body data-env="${env.name}" `);};
-const calendarStore=createScheduleStore(store),teamStore=createTeamStore(store),people=createPeople(store),dialogs=createDialogs(store,people),chat=createChat(store,people);
+const calendarStore=createScheduleStore(store),teamStore=createTeamStore(store),people=createPeople(store),dialogs=createDialogs(store,people),chat=await createChat(store,people);
 // Who writes in Chat and Dialogs: the signed-in person, or on the single-PC version the one local user (CEG_LOCAL_USER, default the Windows account name).
 const localName=process.env.CEG_LOCAL_USER||userInfo().username||'Local user';
 const personOf=user=>user?people.ensure({account:'entra:'+user.id,name:user.name,email:user.email,role:user.role}):people.ensure({account:'local',name:localName,role:'Admin'});
 const csrf=randomBytes(32).toString('hex');
-const connection=new LocalConnection({root,store,origin,dataDir:dirname(databaseFile)});
+const connection=new LocalConnection({root,store,origin,dataDir});await connection.ready;
 const settings=()=>connection.settings();
-function projects(mode){const cfg=settings();return store.catalog(mode).map(([code,name],i)=>{
- let m=store.manual(mode,code);
- const raw=store.catalogData(code),cached=store.auto(code);
- return {code,name,auto:{client:raw.client_company?.name||null,start:raw.start_date||null,team:cfg.projects[code]?.team||null,...cached},manual:m,lastComment:store.latestComment(mode,code)};
- });}
-function manualHistory(code){
- return store.db.prepare("SELECT at,message FROM events WHERE mode='live' AND code=? AND kind='manual' ORDER BY id").all(code).flatMap(e=>{try{const m=JSON.parse(e.message);return m.before&&m.after?[{day:String(e.at).slice(0,10),before:m.before,after:m.after}]:[];}catch{return [];}});
+async function projects(mode){const cfg=settings(),out=[];for(const [code,name] of await store.catalog(mode)){
+ const m=await store.manual(mode,code),raw=await store.catalogData(code),cached=await store.auto(code);
+ out.push({code,name,auto:{client:raw.client_company?.name||null,start:raw.start_date||null,team:cfg.projects[code]?.team||null,...cached},manual:m,lastComment:await store.latestComment(mode,code)});
+ }return out;}
+const knownProject=async(mode,code)=>{const p=(await store.catalog(mode)).find(p=>p[0]===code);if(!p)throw new Error('Unknown project');return p;};
+async function manualHistory(code){
+ return (await store.db.all("SELECT at,message FROM events WHERE mode='live' AND code=? AND kind='manual' ORDER BY id",code)).flatMap(e=>{try{const m=JSON.parse(e.message);return m.before&&m.after?[{day:String(e.at).slice(0,10),before:m.before,after:m.after}]:[];}catch{return [];}});
 }
-function calendarProject(code,daily=false){
- const entry=store.catalog('live').find(p=>p[0]===code);if(!entry)throw Error('Unknown project');
- const auto=store.auto(code),raw=store.catalogData(code);
- return buildSchedule({project:{code,name:entry[1],manual:store.manual('live',code),auto:{start:raw.start_date||null,team:raw.project_group?.name||null,...auto}},tasks:store.records(code,'tasks'),logs:store.records(code,'logs'),lists:store.records(code,'lists'),mapping:auto.ticketMapping||settings().projects[code]||{},forecasts:calendarStore.read(code),history:manualHistory(code),daily});
+async function calendarProject(code,daily=false){
+ const entry=(await store.catalog('live')).find(p=>p[0]===code);if(!entry)throw Error('Unknown project');
+ const auto=await store.auto(code),raw=await store.catalogData(code);
+ return buildSchedule({project:{code,name:entry[1],manual:await store.manual('live',code),auto:{start:raw.start_date||null,team:raw.project_group?.name||null,...auto}},tasks:await store.records(code,'tasks'),logs:await store.records(code,'logs'),lists:await store.records(code,'lists'),mapping:auto.ticketMapping||settings().projects[code]||{},forecasts:await calendarStore.read(code),history:await manualHistory(code),daily});
 }
 // The portfolio calendar parses every task and time log of every project; keep it until data or settings change.
 let portfolioCache={key:null,value:null};
 // The Team tab reads every project's per-person days; rebuilt only when Zoho data or settings change.
 let teamCache={key:null,value:null};
-function cachedTeamFact(){const today=calendarToday(),key=store.rev+'|'+connection.settingsKey()+'|'+today;if(teamCache.key!==key)teamCache={key,value:buildTeamFact(store.catalog('live').map(([code,name])=>({code,name,team:settings().projects[code]?.team||null,plan:calendarProject(code),daily:calendarProject(code,true)})),today)};return teamCache.value;}
-function cachedPortfolio(){const key=store.rev+'|'+connection.settingsKey();if(portfolioCache.key!==key)portfolioCache={key,value:buildPortfolio(store.catalog('live').map(([code])=>calendarProject(code)))};return portfolioCache.value;}
-const send=(res,status,data,type='application/json; charset=utf-8')=>{res.writeHead(status,{'Content-Type':type,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','Content-Security-Policy':"default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'"});res.end(type.startsWith('application/json')?JSON.stringify(data):data);};
+// A rebuild already running is shared, so ten people opening Team at once cause one rebuild.
+async function cachedTeamFact(){const today=calendarToday(),key=store.rev+'|'+connection.settingsKey()+'|'+today;if(teamCache.key!==key)teamCache={key,value:(async()=>{const list=[];for(const [code,name] of await store.catalog('live'))list.push({code,name,team:settings().projects[code]?.team||null,plan:await calendarProject(code),daily:await calendarProject(code,true)});return buildTeamFact(list,today);})()};try{return await teamCache.value;}catch(e){teamCache={key:null,value:null};throw e;}}
+async function cachedPortfolio(){const key=store.rev+'|'+connection.settingsKey();if(portfolioCache.key!==key)portfolioCache={key,value:(async()=>{const list=[];for(const [code] of await store.catalog('live'))list.push(await calendarProject(code));return buildPortfolio(list);})()};try{return await portfolioCache.value;}catch(e){portfolioCache={key:null,value:null};throw e;}}
+// data may be a promise: every route can hand over the store's answer directly. A refused promise becomes the error answer
+// here, because `return send(...)` hands the promise out of the route's try/catch.
+const send=async(res,status,data,type='application/json; charset=utf-8')=>{try{data=await data;}catch(e){status=e.status||400;data={error:e.message};type='application/json; charset=utf-8';}if(res.headersSent)return;res.writeHead(status,{'Content-Type':type,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','Content-Security-Policy':"default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'"});res.end(type.startsWith('application/json')?JSON.stringify(data):data);};
 async function body(req,max=60000){const chunks=[];let size=0;for await(const c of req){size+=c.length;if(size>max)throw Object.assign(new Error('Request too large'),{status:413});chunks.push(c);}return JSON.parse(Buffer.concat(chunks).toString('utf8')||'{}');}
 const page=(res,status,title,text,link)=>send(res,status,`<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><title>${title}</title><link rel="stylesheet" href="/style.css"></head><body class="auth-page"><main class="auth-card"><img src="/ceg-logo.svg" alt="CEG-UKRAINE" width="178" height="56"><h1>${title}</h1><p>${text.replace(/[<>&]/g,c=>({'<':'&lt;','>':'&gt;','&':'&amp;'}[c]))}</p>${link?`<p><a class="button" href="${link[0]}">${link[1]}</a></p>`:''}</main></body></html>`,'text/html; charset=utf-8');
 const redirect=(res,location,headers={})=>{res.writeHead(303,{Location:location,'Cache-Control':'no-store',...headers});res.end();};
@@ -65,11 +71,11 @@ const openPaths=new Set(['/auth/login','/auth/callback','/auth/logout','/auth/si
 const server=http.createServer(async(req,res)=>{
  try {
   if(!allowedHosts.has(req.headers.host))return send(res,403,{error:'Use '+origin});
-  const u=new URL(req.url,origin),mode='live',user=auth?auth.session(req):null;
+  const u=new URL(req.url,origin),mode='live',user=auth?await auth.session(req):null;
   if(auth&&u.pathname.startsWith('/auth/')){
    if(u.pathname==='/auth/login')return redirect(res,auth.loginUrl(u.searchParams.get('return')));
    if(u.pathname==='/auth/callback'){try{const r=await auth.callback(Object.fromEntries(u.searchParams));return redirect(res,r.returnTo,{'Set-Cookie':r.cookie});}catch(e){return page(res,e.status||400,'Sign-in failed',e.message,['/auth/login','Try again']);}}
-   if(u.pathname==='/auth/logout'){const clear=auth.logout(req);store.log('live',null,'signin',JSON.stringify({signedOut:user?.name||null}));return redirect(res,'/auth/signed-out',{'Set-Cookie':clear});}
+   if(u.pathname==='/auth/logout'){const clear=await auth.logout(req);await store.log('live',null,'signin',JSON.stringify({signedOut:user?.name||null}));return redirect(res,'/auth/signed-out',{'Set-Cookie':clear});}
    if(u.pathname==='/auth/signed-out')return page(res,200,'Signed out','You have signed out of CEG Project Control.',['/auth/login','Sign in again']);
   }
   if(auth&&!openPaths.has(u.pathname)){
@@ -80,51 +86,51 @@ const server=http.createServer(async(req,res)=>{
    if(req.headers.origin!==origin||req.headers['x-ceg-token']!==(user?user.csrf:csrf))return send(res,403,{error:'Invalid request origin or token. Reload the page.'});
   }
   return await runAs(user,()=>route(req,res,u,mode,user));
- }catch(e){send(res,e.status||400,{error:e.message});}
+ }catch(e){if(!res.headersSent)send(res,e.status||400,{error:e.message});}
 });
 async function route(req,res,u,mode,user){
  try {
-  if(u.pathname==='/api/state'&&req.method==='GET')return send(res,200,{app:'ceg-project-control',environment:env.name,auth:auth?'entra':'none',user:user?{name:user.name,email:user.email,role:user.role}:null,projects:projects(mode),mode,connected:connection.connected,configured:connection.configured,syncProjectCodes:settings().syncProjectCodes||[],busy:connection.busy,connection:connection.status(),csrf:user?user.csrf:csrf,now:new Date().toISOString()});
-  if(u.pathname==='/api/schedule'&&req.method==='GET')return send(res,200,calendarProject(u.searchParams.get('code'),u.searchParams.get('daily')==='1'));
+  if(u.pathname==='/api/state'&&req.method==='GET')return send(res,200,{app:'ceg-project-control',environment:env.name,database:store.db.dialect,auth:auth?'entra':'none',user:user?{name:user.name,email:user.email,role:user.role}:null,projects:await projects(mode),mode,connected:connection.connected,configured:connection.configured,syncProjectCodes:settings().syncProjectCodes||[],busy:connection.busy,connection:connection.status(),csrf:user?user.csrf:csrf,now:new Date().toISOString()});
+  if(u.pathname==='/api/schedule'&&req.method==='GET')return send(res,200,await calendarProject(u.searchParams.get('code'),u.searchParams.get('daily')==='1'));
   if(u.pathname==='/api/schedule/portfolio'&&req.method==='GET')return send(res,200,cachedPortfolio());
   if(u.pathname==='/api/schedule'&&req.method==='POST'){
-   const b=await body(req),project=calendarProject(b.code);return send(res,200,calendarStore.save(b.code,b.key,b.forecast,b.version,project.rows.map(r=>r.key)));
+   const b=await body(req),project=await calendarProject(b.code);return send(res,200,calendarStore.save(b.code,b.key,b.forecast,b.version,project.rows.map(r=>r.key)));
   }
-  if(u.pathname==='/api/team'&&req.method==='GET')return send(res,200,{today:calendarToday(),...teamView(cachedTeamFact(),teamStore)});
-  if(u.pathname==='/api/team/assignment'&&req.method==='POST'){const b=await body(req);return send(res,200,b.delete?teamStore.deleteAssignment(b.id,b.version):teamStore.saveAssignment(b,cachedTeamFact().projects));}
+  if(u.pathname==='/api/team'&&req.method==='GET')return send(res,200,{today:calendarToday(),...await teamView(await cachedTeamFact(),teamStore)});
+  if(u.pathname==='/api/team/assignment'&&req.method==='POST'){const b=await body(req);return send(res,200,b.delete?teamStore.deleteAssignment(b.id,b.version):teamStore.saveAssignment(b,(await cachedTeamFact()).projects));}
   if(u.pathname==='/api/team/timeoff'&&req.method==='POST'){const b=await body(req);return send(res,200,b.delete?teamStore.deleteTimeOff(b.id,b.version):teamStore.saveTimeOff(b));}
-  if(u.pathname==='/api/team/holiday'&&req.method==='POST'){const b=await body(req);if(Array.isArray(b.add))return send(res,200,b.add.slice(0,40).map(h=>teamStore.saveHoliday(h)));return send(res,200,b.delete?teamStore.deleteHoliday(b.day):teamStore.saveHoliday(b));}
+  if(u.pathname==='/api/team/holiday'&&req.method==='POST'){const b=await body(req);if(Array.isArray(b.add)){const saved=[];for(const h of b.add.slice(0,40))saved.push(await teamStore.saveHoliday(h));return send(res,200,saved);}return send(res,200,b.delete?teamStore.deleteHoliday(b.day):teamStore.saveHoliday(b));}
   if(u.pathname==='/api/team/person'&&req.method==='POST')return send(res,200,teamStore.savePerson(await body(req)));
   if(u.pathname==='/api/elements'&&req.method==='GET'){
-   const code=u.searchParams.get('code');if(!store.catalog(mode).some(p=>p[0]===code))throw new Error('Unknown project');
-   const auto=store.auto(code);if(!auto.lastSynced||!auto.sourceKind)return send(res,200,{available:false,reason:'No real Zoho import or update is available for this project yet.',items:[],categories:[]});
-   const result=ticketRegister(store.records(code,'tasks'),store.records(code,'lists'),auto.ticketMapping||settings().projects[code]||{});
-   return send(res,200,{...result,project:{code,name:store.catalog(mode).find(p=>p[0]===code)[1]},sourceKind:auto.sourceKind||null,updatedAt:auto.lastSynced||null,period:auto.sourcePeriod||null});
+   const code=u.searchParams.get('code'),project=await knownProject(mode,code);
+   const auto=await store.auto(code);if(!auto.lastSynced||!auto.sourceKind)return send(res,200,{available:false,reason:'No real Zoho import or update is available for this project yet.',items:[],categories:[]});
+   const result=ticketRegister(await store.records(code,'tasks'),await store.records(code,'lists'),auto.ticketMapping||settings().projects[code]||{});
+   return send(res,200,{...result,project:{code,name:project[1]},sourceKind:auto.sourceKind||null,updatedAt:auto.lastSynced||null,period:auto.sourcePeriod||null});
   }
   if(u.pathname==='/api/events'&&req.method==='GET'){
    // Optional filters: ?code=26520&kind=manual&limit=200&before=<event id>. Default stays the latest 100 events.
    const code=u.searchParams.get('code'),kind=u.searchParams.get('kind'),before=Number(u.searchParams.get('before')||0),limit=Math.min(500,Math.max(1,Number(u.searchParams.get('limit')||100)||100));
    const where=['mode=?'],args=[mode];if(code){where.push('code=?');args.push(code);}if(kind){const kinds=kind.split(',').filter(Boolean).slice(0,12);where.push(`kind IN (${kinds.map(()=>'?').join(',')})`);args.push(...kinds);}if(Number.isSafeInteger(before)&&before>0){where.push('id<?');args.push(before);}
-   return send(res,200,store.db.prepare(`SELECT * FROM events WHERE ${where.join(' AND ')} ORDER BY id DESC LIMIT ?`).all(...args,limit));
+   return send(res,200,store.db.all(`SELECT * FROM events WHERE ${where.join(' AND ')} ORDER BY id DESC LIMIT ?`,...args,limit));
   }
   if(u.pathname==='/api/members'&&req.method==='GET'){
-   const code=u.searchParams.get('code'),project=store.catalog(mode).find(row=>row[0]===code);if(!project)throw new Error('Unknown project');
-   const auto=store.auto(code);if(!auto.lastSynced||!auto.sourceKind)return send(res,200,{available:false,reason:'Import this project or connect Zoho to see its contributors and hours.',items:[]});
-   const result=timeLogRegister(store.records(code,'tasks'),store.records(code,'logs'),store.records(code,'lists'),auto.ticketMapping||settings().projects[code]||{});
+   const code=u.searchParams.get('code'),project=await knownProject(mode,code);
+   const auto=await store.auto(code);if(!auto.lastSynced||!auto.sourceKind)return send(res,200,{available:false,reason:'Import this project or connect Zoho to see its contributors and hours.',items:[]});
+   const result=timeLogRegister(await store.records(code,'tasks'),await store.records(code,'logs'),await store.records(code,'lists'),auto.ticketMapping||settings().projects[code]||{});
    return send(res,200,{available:true,items:result.items,counts:{erection:result.erectionModelers,production:result.modelers,all:result.items.length},unassignedMinutes:result.unassignedMinutes,project:{code,name:project[1]},sourceKind:auto.sourceKind,updatedAt:auto.lastSynced,period:auto.sourcePeriod||null});
   }
-  if(u.pathname==='/api/manual'&&req.method==='POST'){const b=await body(req);if(!store.catalog(mode).some(p=>p[0]===b.code))throw new Error('Unknown project');return send(res,200,store.save(mode,b.code,b.manual));}
+  if(u.pathname==='/api/manual'&&req.method==='POST'){const b=await body(req);await knownProject(mode,b.code);return send(res,200,store.save(mode,b.code,b.manual));}
   if(u.pathname==='/api/comments'&&req.method==='GET'){
-   const code=u.searchParams.get('code');if(!store.catalog(mode).some(p=>p[0]===code))throw new Error('Unknown project');return send(res,200,store.comments(mode,code));
+   const code=u.searchParams.get('code');await knownProject(mode,code);return send(res,200,store.comments(mode,code));
   }
   if(u.pathname==='/api/comments'&&req.method==='POST'){
-   const b=await body(req);if(!store.catalog(mode).some(p=>p[0]===b.code))throw new Error('Unknown project');return send(res,200,store.addComment(mode,b.code,b.text,b.requestId));
+   const b=await body(req);await knownProject(mode,b.code);return send(res,200,store.addComment(mode,b.code,b.text,b.requestId));
   }
   if(u.pathname.startsWith('/api/dialogs')){
    // The person is never taken from the browser: user= in the query or body is replaced by the signed-in person.
-   const me=personOf(user).id,q={...Object.fromEntries(u.searchParams),user:me},route=u.pathname.slice(12)||'/';
+   const me=(await personOf(user)).id,q={...Object.fromEntries(u.searchParams),user:me},route=u.pathname.slice(12)||'/';
    if(req.method==='GET'){
-    if(route==='/users')return send(res,200,dialogs.users().map(p=>({...p,me:p.id===me})));
+    if(route==='/users')return send(res,200,(await dialogs.users()).map(p=>({...p,me:p.id===me})));
     if(route==='/config')return send(res,200,dialogs.config());
     if(route==='/notifications')return send(res,200,dialogs.notifications(q.user));
     if(route==='/thread')return send(res,200,dialogs.thread(q.id,q.user));
@@ -137,17 +143,17 @@ async function route(req,res,u,mode,user){
     if(route==='/delete')return send(res,200,dialogs.remove(b));
     if(route==='/message/edit')return send(res,200,dialogs.editMessage(b));
     if(route==='/message/delete')return send(res,200,dialogs.deleteMessage(b));
-    if(route==='/notifications/read'){dialogs.readAll(b.user);return send(res,200,dialogs.notifications(b.user));}
+    if(route==='/notifications/read'){await dialogs.readAll(b.user);return send(res,200,dialogs.notifications(b.user));}
    }
   }
   if(u.pathname.startsWith('/api/chat')){
-   const me=personOf(user).id,q={...Object.fromEntries(u.searchParams),user:me},route=u.pathname.slice(9)||'/';
+   const me=(await personOf(user)).id,q={...Object.fromEntries(u.searchParams),user:me},route=u.pathname.slice(9)||'/';
    if(req.method==='GET'){
     if(route==='/production-options'){
-     const code=q.code,known=store.catalog(mode).some(p=>p[0]===code),auto=known?store.auto(code):{},plain=n=>String(n||'').replace(/^\d+_/,'').trim(),skip=new Set(['foundation','horizontal framing','vertical framing','stair framing','plates']);
+     const code=q.code,known=(await store.catalog(mode)).some(p=>p[0]===code),auto=known?await store.auto(code):{},plain=n=>String(n||'').replace(/^\d+_/,'').trim(),skip=new Set(['foundation','horizontal framing','vertical framing','stair framing','plates']);
      // Element types of this project: its Zoho task lists (minus the five standard ticket packages) and the verified element categories.
-     const fromLists=known?store.records(code,'lists').map(l=>plain(l.name)).filter(n=>n&&!skip.has(n.toLowerCase())):[];let fromRegister=[];
-     if(known&&auto.lastSynced&&auto.sourceKind){try{fromRegister=(ticketRegister(store.records(code,'tasks'),store.records(code,'lists'),auto.ticketMapping||settings().projects[code]||{}).categories||[]).map(c=>plain(c.name));}catch{}}
+     const fromLists=known?(await store.records(code,'lists')).map(l=>plain(l.name)).filter(n=>n&&!skip.has(n.toLowerCase())):[];let fromRegister=[];
+     if(known&&auto.lastSynced&&auto.sourceKind){try{fromRegister=(ticketRegister(await store.records(code,'tasks'),await store.records(code,'lists'),auto.ticketMapping||settings().projects[code]||{}).categories||[]).map(c=>plain(c.name));}catch{}}
      const seen=new Set(),zoho=[...fromLists,...fromRegister].filter(n=>n&&!seen.has(n.toLowerCase())&&seen.add(n.toLowerCase()));
      return send(res,200,{categories:zoho,packages:chat.standardElements(),note:zoho.length?'':'This project has no element lists in Zoho yet, so only the standard precast types are offered.'});
     }
@@ -175,8 +181,8 @@ async function route(req,res,u,mode,user){
   }
   if(u.pathname==='/api/sync'&&req.method==='POST'){const b=await body(req);return send(res,200,await connection.sync(!!b.full));}
   if(u.pathname==='/api/discovery'&&req.method==='GET'){
-   const code=u.searchParams.get('code');if(!store.catalog(mode).some(p=>p[0]===code))throw new Error('Unknown project');
-   return send(res,200,{lists:store.records(code,'lists').map(l=>({id:l.id,name:l.name,milestone:l.milestone})),statuses:[...new Map(store.records(code,'tasks').map(t=>[t.status?.id,t.status])).values()].filter(Boolean)});
+   const code=u.searchParams.get('code');await knownProject(mode,code);
+   return send(res,200,{lists:(await store.records(code,'lists')).map(l=>({id:l.id,name:l.name,milestone:l.milestone})),statuses:[...new Map((await store.records(code,'tasks')).map(t=>[t.status?.id,t.status])).values()].filter(Boolean)});
   }
   if(u.pathname==='/api/connection'&&req.method==='GET')return send(res,200,connection.status());
   if(u.pathname==='/api/connection/config'&&req.method==='POST')return send(res,200,connection.saveClient(await body(req)));
@@ -187,22 +193,22 @@ async function route(req,res,u,mode,user){
    res.writeHead(303,{Location:'/?mode=live&tab=connection'});res.end();
    if(connection.connected)connection.tick().catch(()=>{});return;
   }
-  if(u.pathname==='/api/disconnect'&&req.method==='POST')return send(res,200,connection.disconnect());
+  if(u.pathname==='/api/disconnect'&&req.method==='POST')return send(res,200,await connection.disconnect());
   if(u.pathname==='/api/export'&&req.method==='GET'){
    const toHours=x=>x==null?'':x/60;
-   const rows=[['Mode','Project number','Project','Client','Team','Foundation','Horizontal','Vertical','Stairs','Masters','Tickets total','Drawn','Drawn remaining','Checked','Checked remaining','Submitted / Job use','Job use remaining','Erection hours','Production total hours','Erection modelers','Production modelers','Start','Expected finish','Risk','Last synced',...submissionKeys.map(s=>s+' planned submission'),'Latest note','Latest note at'],...projects(mode).map(p=>[mode,p.code,p.name,clientName(p),p.auto.team,...stages.map(s=>p.manual.erection[s]),p.manual.masters,p.auto.tickets?.total,p.auto.tickets?.drawn,ticketRemaining(p.auto.tickets,'drawn'),p.auto.tickets?.checked,ticketRemaining(p.auto.tickets,'checked'),p.auto.tickets?.jobUse,ticketRemaining(p.auto.tickets,'jobUse'),toHours(p.auto.hours?.erection),toHours(productionMinutes(p.auto.hours)),p.auto.erectionModelers,p.auto.modelers,p.manual.startOverride||p.auto.start,p.manual.expectedFinish,p.manual.risk,p.auto.lastSynced,...submissionKeys.map(s=>p.manual.submissionDates[s]),p.lastComment?.text||p.manual.comment,p.lastComment?.at])];
+   const rows=[['Mode','Project number','Project','Client','Team','Foundation','Horizontal','Vertical','Stairs','Masters','Tickets total','Drawn','Drawn remaining','Checked','Checked remaining','Submitted / Job use','Job use remaining','Erection hours','Production total hours','Erection modelers','Production modelers','Start','Expected finish','Risk','Last synced',...submissionKeys.map(s=>s+' planned submission'),'Latest note','Latest note at'],...(await projects(mode)).map(p=>[mode,p.code,p.name,clientName(p),p.auto.team,...stages.map(s=>p.manual.erection[s]),p.manual.masters,p.auto.tickets?.total,p.auto.tickets?.drawn,ticketRemaining(p.auto.tickets,'drawn'),p.auto.tickets?.checked,ticketRemaining(p.auto.tickets,'checked'),p.auto.tickets?.jobUse,ticketRemaining(p.auto.tickets,'jobUse'),toHours(p.auto.hours?.erection),toHours(productionMinutes(p.auto.hours)),p.auto.erectionModelers,p.auto.modelers,p.manual.startOverride||p.auto.start,p.manual.expectedFinish,p.manual.risk,p.auto.lastSynced,...submissionKeys.map(s=>p.manual.submissionDates[s]),p.lastComment?.text||p.manual.comment,p.lastComment?.at])];
    const cell=x=>{const text=String(x??'');const risky=typeof x==='string'&&/^[=+@\-\t\r]/.test(text)&&!/^-?\d+(?:[.,]\d+)?$/.test(text);return '"'+(risky?"'"+text:text).replaceAll('"','""')+'"';};res.setHeader('Content-Disposition',`attachment; filename="CEG-${mode}.csv"`);return send(res,200,'\uFEFF'+rows.map(r=>r.map(cell).join(';')).join('\r\n'),'text/csv; charset=utf-8');
   }
   const files={'/':'index.html','/app.js':'app.js','/project-detail.js':'project-detail.js','/elements.js':'elements.js','/members.js':'members.js','/connection.js':'connection.js','/table-controls.js':'table-controls.js','/table-columns.js':'table-columns.js','/project-data.js':'project-data.js','/style.css':'style.css','/ceg-logo.svg':'ceg-logo.svg','/ceg-mark.svg':'ceg-mark.svg','/schedule.js':'schedule.js','/schedule-data.js':'schedule-data.js','/schedule.css':'schedule.css','/date-field.js':'date-field.js','/project-charts.js':'project-charts.js','/team.js':'team.js','/team-data.js':'team-data.js','/team.css':'team.css','/dialogs.js':'dialogs.js','/chat.js':'chat.js'};
   if(req.method==='GET'&&u.pathname==='/')return send(res,200,indexHtml(),'text/html; charset=utf-8');
   if(req.method==='GET'&&files[u.pathname])return send(res,200,readFileSync(join(dir,'public',files[u.pathname])),u.pathname.endsWith('.svg')?'image/svg+xml':u.pathname.endsWith('.js')?'text/javascript; charset=utf-8':u.pathname.endsWith('.css')?'text/css; charset=utf-8':'text/html; charset=utf-8');
   send(res,404,{error:'Not found'});
- }catch(e){send(res,e.status||400,{error:e.message});}
+ }catch(e){if(!res.headersSent)send(res,e.status||400,{error:e.message});}
 }
 server.listen(port,listen,()=>console.log(`CEG Project Control 1.1 · ${env.name} · ${origin}`));
 server.on('error',e=>{console.error(e.code==='EADDRINUSE'?`Port ${port} is occupied. Open ${origin} or close the other application.`:e.message);process.exit(1);});
-const backups=createBackupService({store,dir:process.env.CEG_BACKUP_DIR||join(dirname(databaseFile),'backups','auto'),mirror:process.env.CEG_BACKUP_MIRROR||null});
+const backups=createBackupService({store,dir:process.env.CEG_BACKUP_DIR||join(dataDir,'backups','auto'),mirror:process.env.CEG_BACKUP_MIRROR||null});
 const timer=setInterval(()=>{connection.tick().catch(()=>{});backups.tick();},15000);timer.unref();
 const firstBackup=setTimeout(()=>backups.tick(),4000);firstBackup.unref();
 const initial=setTimeout(()=>connection.tick().catch(()=>{}),1000);initial.unref();
-for(const signal of ['SIGINT','SIGTERM'])process.on(signal,()=>{clearTimeout(initial);clearTimeout(firstBackup);clearInterval(timer);server.close(()=>{store.db.close();process.exit(0);});});
+for(const signal of ['SIGINT','SIGTERM'])process.on(signal,()=>{clearTimeout(initial);clearTimeout(firstBackup);clearInterval(timer);server.close(async()=>{await store.db.close();process.exit(0);});});

@@ -45,7 +45,9 @@ async function api(path,body){const r=await fetch(path+(path.includes('?')?'&':'
  if(r.status===401){location.href='/auth/login?return='+encodeURIComponent(location.pathname+location.search);throw Error('Signing in again…');}
  const b=await r.json();if(!r.ok)throw Error(b.error||'Request failed');return b;}
 // Signed-in person (server version only): name, role and Sign out in the header.
-function renderUser(){const chip=$('#userChip');if(!chip)return;chip.hidden=!data.user;if(data.user){chip.querySelector('b').textContent=data.user.name;chip.querySelector('small').textContent=data.user.role;chip.title=data.user.email||'';}document.body.classList.toggle('role-viewer',data.user?.role==='Viewer');}
+// Where the data lives: SQLite on this computer, or the PostgreSQL server.
+function renderDatabase(){const label=$('#databaseLabel');if(label&&data.database)label.textContent=data.database==='postgres'?'Server · PostgreSQL':'Your computer · SQLite';}
+function renderUser(){renderDatabase();const chip=$('#userChip');if(!chip)return;chip.hidden=!data.user;if(data.user){chip.querySelector('b').textContent=data.user.name;chip.querySelector('small').textContent=data.user.role;chip.title=data.user.email||'';}document.body.classList.toggle('role-viewer',data.user?.role==='Viewer');}
 async function load(){data=await api('/api/state');renderUser();render();if(page==='activity')events();if(page==='schedule')schedulePanel.show(data.projects);if(page==='team')teamPanel.show();}
 function render(){
  const imported=data.projects.filter(p=>p.auto.sourceKind==='chatgpt-zoho-import');

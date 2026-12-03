@@ -6,7 +6,7 @@ import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {createStore} from '../store.mjs';
 import {createScheduleStore,buildSchedule,buildPortfolio} from '../schedule.mjs';
-import {snapshotFixture} from './fixtures.mjs';
+import {snapshotFixture,folderDatabase} from './fixtures.mjs';
 import {dayNumber,dayString,addDays,validateForecast,shiftForecast,resizeForecast,calendarExtent,periodDays} from '../public/schedule-data.js';
 
 test('calendar dates and forecast manipulation use whole dates across leap days and DST',()=>{
@@ -40,16 +40,16 @@ test('portfolio has exactly Erection and Production for every project; section f
  const erection=result.rows.find(r=>r.key==='26520|erection:all');assert.equal(erection.forecast.start,'2026-11-10');assert.equal(erection.forecast.end,'2026-12-03');assert.equal(erection.forecastSource,'sections');assert.equal(erection.sourceKey,'erection:all');assert.equal(result.rows.find(r=>r.key==='26520|production:all').manualStatus,'Not in scope');
 });
 
-test('forecasts persist independently from sync and manual fields, with atomic version protection and audit history',()=>{
- const dir=mkdtempSync(join(tmpdir(),'ceg-calendar-')),file=join(dir,'db.sqlite');let s=createStore(file),calendar=createScheduleStore(s);try{
-  const before=s.manual('live','26520');const a=calendar.save('26520','erection:Foundation',{start:'2026-11-20',end:'2026-12-01'},0,['erection:Foundation']);assert.equal(a.version,1);
-  const same=calendar.save('26520','erection:Foundation',{start:'2026-11-20',end:'2026-12-01'},1,['erection:Foundation']);assert.equal(same.version,1);
-  assert.throws(()=>calendar.save('26520','erection:Foundation',{start:'2026-11-21',end:'2026-12-02'},0,['erection:Foundation']),e=>e.status===409);
-  assert.throws(()=>calendar.save('26520','unknown',{start:'2026-11-20',end:'2026-11-21'},0,['erection:Foundation']),/Unknown/);
-  s.commitSync('26520',{summary:{},tasks:[],logs:[],lists:[],full:true},new Date().toISOString());assert.equal(s.manual('live','26520').version,before.version);assert.deepEqual(s.manual('live','26520'),before);
-  s.db.close();s=createStore(file);calendar=createScheduleStore(s);assert.equal(calendar.read('26520')[0].end_day,'2026-12-01');assert.equal(calendar.read('26535').length,0);
-  const cleared=calendar.save('26520','erection:Foundation',{start:null,end:null},1,['erection:Foundation']);assert.equal(cleared.version,2);assert.equal(cleared.start_day,null);assert.equal(s.db.prepare("SELECT count(*) n FROM events WHERE kind='forecast'").get().n,2);
- }finally{s.db.close();rmSync(dir,{recursive:true,force:true});}
+test('forecasts persist independently from sync and manual fields, with atomic version protection and audit history',async()=>{
+ const dir=mkdtempSync(join(tmpdir(),'ceg-calendar-')),file=folderDatabase(dir);let s=await createStore(file),calendar=createScheduleStore(s);try{
+  const before=await s.manual('live','26520');const a=await calendar.save('26520','erection:Foundation',{start:'2026-11-20',end:'2026-12-01'},0,['erection:Foundation']);assert.equal(a.version,1);
+  const same=await calendar.save('26520','erection:Foundation',{start:'2026-11-20',end:'2026-12-01'},1,['erection:Foundation']);assert.equal(same.version,1);
+  await assert.rejects(calendar.save('26520','erection:Foundation',{start:'2026-11-21',end:'2026-12-02'},0,['erection:Foundation']),e=>e.status===409);
+  await assert.rejects(calendar.save('26520','unknown',{start:'2026-11-20',end:'2026-11-21'},0,['erection:Foundation']),/Unknown/);
+  await s.commitSync('26520',{summary:{},tasks:[],logs:[],lists:[],full:true},new Date().toISOString());assert.equal((await s.manual('live','26520')).version,before.version);assert.deepEqual(await s.manual('live','26520'),before);
+  await s.db.close();s=await createStore(file);calendar=createScheduleStore(s);assert.equal((await calendar.read('26520'))[0].end_day,'2026-12-01');assert.equal((await calendar.read('26535')).length,0);
+  const cleared=await calendar.save('26520','erection:Foundation',{start:null,end:null},1,['erection:Foundation']);assert.equal(cleared.version,2);assert.equal(cleared.start_day,null);assert.equal((await s.db.get("SELECT count(*) n FROM events WHERE kind='forecast'")).n,2);
+ }finally{await s.db.close();rmSync(dir,{recursive:true,force:true});}
 });
 
 test('hold and block periods are rebuilt from saved edits; actual work is recorded per day',()=>{

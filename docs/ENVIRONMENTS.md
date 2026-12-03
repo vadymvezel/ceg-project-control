@@ -10,6 +10,26 @@
 
 The environment is set by `CEG_ENV` or `--env=`; see `environments.mjs`. Development and test pages show an orange "DEVELOPMENT" or purple "TEST" ribbon at the top.
 
+### SQLite or PostgreSQL
+
+Each environment uses its SQLite file until it is given a PostgreSQL address. The sidebar shows which one is in use ("Your computer · SQLite" or "Server · PostgreSQL").
+
+| How | Where the address is kept |
+|---|---|
+| `npm run set-database-url -- --env=development` and paste the connection string | `<dataDir>/database-url.dpapi`, encrypted for this Windows account |
+| `CEG_DATABASE_URL` in the service settings (server) | the server's protected settings |
+| `--remove` with the same command | back to SQLite |
+
+The connection string contains the database password: paste it only into your own terminal, never into chat, e-mail or a file in the repository.
+
+Move the data of an environment to its PostgreSQL:
+
+```powershell
+npm run copy-to-postgres -- --env=development
+```
+
+The copy reads a snapshot of the SQLite file (the file itself is not changed), writes everything in one transaction, and then compares every table row by row; it prints OK or DIFF per table and refuses a target that already has data (`--replace` overwrites it). To try PostgreSQL without a server, use PGlite, PostgreSQL inside Node: `--to=pglite:data/dev/pg`, then start with `CEG_DATABASE_URL=pglite:data/dev/pg`. Production can be copied only with `--production`, at the planned switch.
+
 ### Copy real data into development or test
 
 ```powershell
@@ -33,8 +53,8 @@ These commands copy only the database, reading production without changing it. Z
 1. It refuses to run if files in the folder were edited by hand.
 2. It remembers the running version.
 3. It saves a database copy to `data/backups/updates/<time>-before-<version>.sqlite`.
-4. It switches the code to the requested version: `-Ref`, default `origin/main`.
-5. It runs `npm run check`. If the check fails, it goes back to the previous code and does not restart.
+4. It switches the code to the requested version: `-Ref`, default `origin/main`, and installs that version's packages exactly as listed in `package-lock.json` (`npm ci`).
+5. It runs `npm run check`. If the install or the check fails, it goes back to the previous code and does not restart.
 6. It restarts the app and checks that it answers within 30 seconds.
 7. If the app does not answer, it goes back to the previous version, starts it again, and prints the database copy path.
 
@@ -47,7 +67,7 @@ git log --oneline -10
 
 ### Restore data
 
-Use this only if an update damaged data; code rollback alone is usually enough.
+Use this only if an update damaged data; code rollback alone is usually enough. On PostgreSQL, restore the provider's backup (Supabase: point-in-time recovery) instead; the steps below are for SQLite.
 
 1. Stop the app.
 2. Copy the chosen file from `data/backups/updates/` or `data/backups/auto/` over `data/ceg.sqlite`.

@@ -9,15 +9,32 @@ Browser (public/*.html, *.js, *.css)
 server.mjs  ── Node.js http server, routes, caching, static files
    ├─ store.mjs        projects, manual fields, notes, events (audit log)   ┐
    ├─ schedule.mjs     calendar rows, forecasts, portfolio                  │
-   ├─ team.mjs         Team tab: assignments, time off, holidays, people    │  one SQLite file
-   ├─ dialogs.mjs      project dialogs                                      │  data/ceg.sqlite
-   ├─ chat.mjs         chat                                                 │  (node:sqlite)
-   ├─ backup.mjs       daily consistent snapshots                           ┘
+   ├─ team.mjs         Team tab: assignments, time off, holidays, people    │  db.mjs → SQLite file data/ceg.sqlite
+   ├─ dialogs.mjs      project dialogs                                      │        or PostgreSQL (server, Supabase)
+   ├─ chat.mjs         chat                                                 │  schema.mjs: numbered migrations
+   ├─ backup.mjs       daily consistent snapshots (SQLite only)             ┘
    └─ connection.mjs   Zoho OAuth (read-only) and scheduled sync
          └─ zoho.mjs   Zoho Projects REST client, paging, throttling
 ```
 
-No third-party npm packages: only Node.js built-in modules. Node 24+ (currently run on Node 26).
+Node.js built-in modules, plus two packages for PostgreSQL: `pg` (the client) and `@electric-sql/pglite` (PostgreSQL inside Node for tests and local trials); reasons in [SECURITY.md](SECURITY.md). Node 24+ (currently run on Node 26).
+
+## Database
+
+`db.mjs` gives one asynchronous interface over SQLite, PostgreSQL and PGlite: `all`, `get`, `run`, `insert` (returns the new id), `exec` and `tx`. Every store function is `async`. The address comes from `CEG_DATABASE_URL`, then `<dataDir>/database-url.dpapi`, then the SQLite file (`secrets.mjs` → `databaseTarget`).
+
+SQL is written once, in the subset both databases understand:
+- `?` placeholders (converted to `…` for PostgreSQL);
+- `INSERT … ON CONFLICT … DO UPDATE / DO NOTHING`, never `INSERT OR REPLACE / OR IGNORE`;
+- `LOWER(x) LIKE LOWER(?)` for search; no SQLite-only functions such as `julianday`;
+- the column `user` always in double quotes;
+- no reliance on row order without `ORDER BY`.
+
+`tx(fn)` runs `fn` in one transaction; every database call inside it, however deep, joins it. Write transactions take turns (SQLite `BEGIN IMMEDIATE` and a queue; PostgreSQL an advisory lock), so the `version` checks behave the same on both.
+
+`schema.mjs` holds the structure as numbered migrations recorded in `schema_migrations`; each runs once. A change is a new migration, never an edit of one that ran. Migration 1 creates today's structure and, on an older SQLite file, adds the columns it lacks.
+
+The same tests run on both databases: `npm test` (SQLite) and `npm run test:pg` (PGlite); `npm run check` runs both.
 
 ## Shared rules
 
@@ -58,4 +75,4 @@ These boundaries change when the app moves to the server: see [DEPLOYMENT_PLAN.m
 
 ## Tests
 
-`tests/*.test.mjs`, run with `npm test` (built-in `node:test`). The HTTP test starts a real server on a temporary database. `npm run check` adds the syntax check, the private-file and secret scan, and the dependency audit.
+`tests/*.test.mjs`, run with `npm test` on SQLite and `npm run test:pg` on PostgreSQL (built-in `node:test`). The HTTP tests start a real server on a temporary database. `tests/database.test.mjs` covers migrations of old files and the SQLite → PostgreSQL copy. `npm run check` adds the syntax check, the private-file and secret scan, and the dependency audit.

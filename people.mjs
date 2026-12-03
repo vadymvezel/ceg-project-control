@@ -12,20 +12,20 @@ export function handleFor(name,taken){
 }
 export function createPeople(store){
  const {db}=store;
- db.exec('CREATE TABLE IF NOT EXISTS people(id TEXT PRIMARY KEY,name TEXT NOT NULL,email TEXT,role TEXT,account TEXT UNIQUE NOT NULL,updated_at TEXT NOT NULL)');
  const shape=r=>r&&{id:r.id,name:r.name,email:r.email||null,role:r.role||''};
  return {
-  list:()=>db.prepare('SELECT * FROM people ORDER BY name').all().map(shape),
-  has:id=>!!db.prepare('SELECT 1 x FROM people WHERE id=?').get(String(id||'')),
-  name:id=>db.prepare('SELECT name FROM people WHERE id=?').get(String(id||''))?.name||id,
-  get:id=>shape(db.prepare('SELECT * FROM people WHERE id=?').get(String(id||''))),
+  list:async()=>(await db.all('SELECT * FROM people ORDER BY name')).map(shape),
+  has:async id=>!!(await db.get('SELECT 1 x FROM people WHERE id=?',String(id||''))),
+  name:async id=>(await db.get('SELECT name FROM people WHERE id=?',String(id||'')))?.name||id,
+  get:async id=>shape(await db.get('SELECT * FROM people WHERE id=?',String(id||''))),
   // The person behind an account, created on first use; name, e-mail and role follow the latest sign-in.
-  ensure({account,name,email=null,role=''}){
-   const old=db.prepare('SELECT * FROM people WHERE account=?').get(String(account)),clean=String(name||'User').trim().slice(0,120)||'User';
-   if(old){if(old.name!==clean||(old.email||null)!==email||(old.role||'')!==role)db.prepare('UPDATE people SET name=?,email=?,role=?,updated_at=? WHERE id=?').run(clean,email,role,new Date().toISOString(),old.id);return shape({...old,name:clean,email,role});}
-   const id=handleFor(clean,new Set(db.prepare('SELECT id FROM people').all().map(r=>r.id)));
-   db.prepare('INSERT INTO people(id,name,email,role,account,updated_at) VALUES(?,?,?,?,?,?)').run(id,clean,email,role,String(account),new Date().toISOString());
-   return {id,name:clean,email,role};
+  async ensure({account,name,email=null,role=''}){
+   const old=await db.get('SELECT * FROM people WHERE account=?',String(account)),clean=String(name||'User').trim().slice(0,120)||'User';
+   if(old){if(old.name!==clean||(old.email||null)!==email||(old.role||'')!==role)await db.run('UPDATE people SET name=?,email=?,role=?,updated_at=? WHERE id=?',clean,email,role,new Date().toISOString(),old.id);return shape({...old,name:clean,email,role});}
+   return db.tx(async()=>{const again=await db.get('SELECT * FROM people WHERE account=?',String(account));if(again)return shape(again);
+    const id=handleFor(clean,new Set((await db.all('SELECT id FROM people')).map(r=>r.id)));
+    await db.run('INSERT INTO people(id,name,email,role,account,updated_at) VALUES(?,?,?,?,?,?)',id,clean,email,role,String(account),new Date().toISOString());
+    return {id,name:clean,email,role};});
   }
  };
 }

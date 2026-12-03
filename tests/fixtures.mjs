@@ -8,6 +8,15 @@ export function snapshotFixture(){
  return {schemaVersion:1,code:'26520',project,mapping,tasks,logs,lists:[list,plates,erection],verification:{taskCount:tasks.length,logCount:3,reportedTotalMinutes:240},source:{kind:'chatgpt-zoho-import',portalId:'123',portalName:'cegukraine',projectId:'10',importedAt:'2026-11-17T12:00:00.000Z',allPagesRead:true,taskTimeLogsOnly:true,period:{from:'2026-11-01',to:'2026-11-17'},windows:[{start:'2026-11-01',end:'2026-11-17',pages:1,records:3,totalMinutes:240}]}};
 }
 
+// The database the store tests run on. `npm test` uses SQLite; `npm run test:pg` sets CEG_TEST_DB=pglite and runs
+// the same tests on PostgreSQL (PGlite, in memory), so every query is proven on both databases.
+import {createStore} from '../store.mjs';
+export const testDatabase=()=>process.env.CEG_TEST_DB==='pglite'?'pglite:memory':':memory:';
+export const onPostgres=process.env.CEG_TEST_DB==='pglite';
+export const newStore=()=>createStore(testDatabase());
+// A database kept in a folder, for tests that close and reopen it.
+export const folderDatabase=dir=>onPostgres?'pglite:'+dir.replaceAll('\\','/')+'/pg':dir+'/test.sqlite';
+
 // Three people for Chat and Dialogs tests (@you, @master, @vadym), as if they had signed in.
 import {createPeople} from '../people.mjs';
-export function seedPeople(store){const p=createPeople(store);for(const name of ['You','Master','Vadym'])p.ensure({account:'test:'+name,name,role:'Planner'});return store;}
+export async function seedPeople(store){const p=createPeople(store);for(const name of ['You','Master','Vadym'])await p.ensure({account:'test:'+name,name,role:'Planner'});return store;}

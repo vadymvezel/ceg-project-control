@@ -10,7 +10,8 @@ const step=(name,fn)=>{process.stdout.write(`• ${name} … `);try{const note=f
 const walk=dir=>readdirSync(dir).flatMap(n=>{const p=join(dir,n);if(['node_modules','data','.git'].includes(n))return [];return statSync(p).isDirectory()?walk(p):[p];});
 const sources=walk(root).filter(f=>/\.(mjs|js)$/.test(f));
 step(`Syntax of ${sources.length} scripts`,()=>{const bad=sources.filter(f=>spawnSync(process.execPath,['--check',f]).status!==0).map(f=>relative(root,f));if(bad.length)throw Error(bad.join(', '));});
-step('Tests',()=>{const r=spawnSync(process.execPath,['--test','tests/'],{cwd:root,encoding:'utf8'});const summary=(r.stdout.match(/^ℹ (tests|pass|fail) \d+/gm)||[]).join(', ').replace(/ℹ /g,'');if(r.status!==0){console.log('\n'+r.stdout.split('\n').filter(l=>/not ok|Error|actual|expected/.test(l)).slice(0,20).join('\n'));throw Error(summary||'tests did not run');}return summary;});
+// The same tests run twice: on SQLite (today's single PC) and on PostgreSQL (PGlite, as on the server).
+for(const [name,db] of [['Tests on SQLite',''],['Tests on PostgreSQL','pglite']])step(name,()=>{const r=spawnSync(process.execPath,['--test','tests/'],{cwd:root,encoding:'utf8',env:{...process.env,CEG_TEST_DB:db}});const summary=(r.stdout.match(/^ℹ (tests|pass|fail) \d+/gm)||[]).join(', ').replace(/ℹ /g,'');if(r.status!==0){console.log('\n'+r.stdout.split('\n').filter(l=>/not ok|Error|actual|expected/.test(l)).slice(0,20).join('\n'));throw Error(summary||'tests did not run');}return summary;});
 step('No private files or secrets in git',()=>{
  let tracked;try{tracked=execFileSync('git',['ls-files'],{cwd:root,encoding:'utf8'}).split('\n').filter(Boolean);}catch{return 'skipped (no git)';}
  const privateFiles=tracked.filter(f=>/^data\/|config\.local\.json$|\.dpapi$|\.sqlite(-wal|-shm)?$|(^|\/)\.env(\.|$)/.test(f));if(privateFiles.length)throw Error('tracked: '+privateFiles.join(', '));

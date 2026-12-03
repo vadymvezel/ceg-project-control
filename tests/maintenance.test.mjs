@@ -8,17 +8,19 @@ import {DatabaseSync} from 'node:sqlite';
 import {createStore} from '../store.mjs';
 import {createBackup,listBackups,backupsToDelete,createBackupService} from '../backup.mjs';
 import {LocalConnection} from '../connection.mjs';
+import {newStore,onPostgres} from './fixtures.mjs';
 
 const temp=()=>mkdtempSync(join(tmpdir(),'ceg-maint-'));
 
-test('backup is a consistent, readable copy and includes data still in the WAL',()=>{
- const dir=temp(),s=createStore(join(dir,'ceg.sqlite'));
- s.addComment('live','26520','note kept in backup','backup-note-1');
+// Backups are a SQLite feature (a PostgreSQL server keeps its own), so these tests always use a SQLite file.
+test('backup is a consistent, readable copy and includes data still in the WAL',async()=>{
+ const dir=temp(),s=await createStore(join(dir,'ceg.sqlite'));
+ await s.addComment('live','26520','note kept in backup','backup-note-1');
  const result=createBackup(s.db,join(dir,'b'),{now:new Date('2026-11-21T10:00:00Z')});
  assert.equal(result.created,true);assert.match(result.file,/auto-2026-11-21T10-00-00Z\.sqlite$/);
  const copy=new DatabaseSync(result.file,{readOnly:true});assert.equal(copy.prepare('SELECT text FROM comments').get().text,'note kept in backup');copy.close();
  assert.equal(createBackup(s.db,join(dir,'b'),{now:new Date('2026-11-21T10:00:00Z')}).created,false);
- s.db.close();rmSync(dir,{recursive:true,force:true});
+ await s.db.close();rmSync(dir,{recursive:true,force:true});
 });
 
 test('rotation keeps the newest daily snapshots and one per recent month',()=>{
@@ -31,36 +33,37 @@ test('rotation keeps the newest daily snapshots and one per recent month',()=>{
  assert.equal(removed.length,names.length-3);
 });
 
-test('backup service runs once per day, logs it and prunes',()=>{
- const dir=temp(),s=createStore(join(dir,'ceg.sqlite')),b=join(dir,'b');let current=new Date('2026-11-21T08:00:00Z');
+test('backup service runs once per day, logs it and prunes; not used on PostgreSQL',async()=>{
+ const dir=temp(),s=await createStore(join(dir,'ceg.sqlite')),b=join(dir,'b');let current=new Date('2026-11-21T08:00:00Z');
  const service=createBackupService({store:s,dir:b,now:()=>current});
- assert.ok(service.tick());assert.equal(service.tick(),null);
- current=new Date('2026-11-21T20:00:00Z');assert.equal(service.tick(),null,'less than 24 hours since the last snapshot');
- current=new Date('2026-11-22T09:00:00Z');assert.ok(service.tick());assert.equal(listBackups(b).length,2);
- assert.equal(s.db.prepare("SELECT COUNT(*) n FROM events WHERE kind='backup'").get().n,2);
- s.db.close();rmSync(dir,{recursive:true,force:true});
+ assert.ok(await service.tick());assert.equal(await service.tick(),null);
+ current=new Date('2026-11-21T20:00:00Z');assert.equal(await service.tick(),null,'less than 24 hours since the last snapshot');
+ current=new Date('2026-11-22T09:00:00Z');assert.ok(await service.tick());assert.equal(listBackups(b).length,2);
+ assert.equal((await s.db.get("SELECT COUNT(*) n FROM events WHERE kind='backup'")).n,2);
+ await s.db.close();
+ const pg=createBackupService({store:{db:{dialect:'postgres'}},dir:b,now:()=>new Date('2027-01-01T00:00:00Z')});assert.equal(await pg.tick(),null);rmSync(dir,{recursive:true,force:true});
 });
 
-test('settings are cached until config.local.json changes',()=>{
- const dir=temp(),file=join(dir,'config.local.json'),s=createStore(join(dir,'ceg.sqlite'));
+test('settings are cached until config.local.json changes',async()=>{
+ const dir=temp(),file=join(dir,'config.local.json'),s=await newStore();
  writeFileSync(file,JSON.stringify({region:'eu',portalName:'one',projects:{}}));
  const connection=new LocalConnection({root:new URL('../',import.meta.url),store:s,origin:'http://127.0.0.1:1',dataDir:dir,configFile:file,vaultFactory:()=>({read:()=>null,write(){},remove(){}})});
  const first=connection.baseConfig();assert.equal(connection.baseConfig(),first,'same object while the file is unchanged');
  writeFileSync(file,JSON.stringify({region:'eu',portalName:'two-longer',projects:{}}));
- assert.equal(connection.settings().portalName,'two-longer');
- s.db.close();rmSync(dir,{recursive:true,force:true});
+ assert.equal(connection.settings().portalName,'two-longer');await connection.ready;
+ await s.db.close();rmSync(dir,{recursive:true,force:true});
 });
 
-test('store revision changes on every write that affects derived views',()=>{
- const dir=temp(),s=createStore(join(dir,'ceg.sqlite')),start=s.rev;
- s.addComment('live','26520','revision','revision-note-1');assert.ok(s.rev>start);
- const afterNote=s.rev;s.save('live','26520',{...s.manual('live','26520'),risk:'At risk'});assert.ok(s.rev>afterNote);
- s.db.close();rmSync(dir,{recursive:true,force:true});
+test('store revision changes on every write that affects derived views',async()=>{
+ const s=await newStore(),start=s.rev;
+ await s.addComment('live','26520','revision','revision-note-1');assert.ok(s.rev>start);
+ const afterNote=s.rev;await s.save('live','26520',{...await s.manual('live','26520'),risk:'At risk'});assert.ok(s.rev>afterNote);
+ await s.db.close();
 });
 
-test('migration script copies data without changing the source',()=>{
- const from=temp(),to=temp(),source=createStore(join(from,'data','ceg.sqlite'));
- source.addComment('live','26520','migrated note','migrate-note-1');source.db.close();
+test('migration script copies data without changing the source',async()=>{
+ const from=temp(),to=temp(),source=await createStore(join(from,'data','ceg.sqlite'));
+ await source.addComment('live','26520','migrated note','migrate-note-1');await source.db.close();
  writeFileSync(join(from,'data','oauth.dpapi'),'token-placeholder');writeFileSync(join(from,'config.local.json'),'{"region":"eu"}');
  const run=args=>spawnSync(process.execPath,['scripts/migrate-from-previous.mjs',...args],{cwd:new URL('..',import.meta.url),encoding:'utf8'});
  const ok=run([from,'--to',to]);assert.equal(ok.status,0,ok.stderr);
@@ -73,7 +76,7 @@ test('migration script copies data without changing the source',()=>{
 
 test('HTTP: events filters, portfolio calendar cache invalidation and CSV numbers',async()=>{
  const dir=temp(),port=18766,origin=`http://127.0.0.1:${port}`;
- const child=spawn(process.execPath,['server.mjs'],{cwd:new URL('..',import.meta.url),env:{...process.env,PORT:String(port),CEG_DB:join(dir,'test.sqlite'),CEG_CONFIG_FILE:join(dir,'config.local.json'),ZOHO_CLIENT_ID:'',ZOHO_CLIENT_SECRET:''},stdio:['ignore','pipe','pipe']});
+ const child=spawn(process.execPath,['server.mjs'],{cwd:new URL('..',import.meta.url),env:{...process.env,PORT:String(port),CEG_DB:join(dir,'test.sqlite'),...(onPostgres?{CEG_DATABASE_URL:'pglite:memory'}:{}),CEG_CONFIG_FILE:join(dir,'config.local.json'),ZOHO_CLIENT_ID:'',ZOHO_CLIENT_SECRET:''},stdio:['ignore','pipe','pipe']});
  try{
   await new Promise((resolve,reject)=>{child.stdout.once('data',resolve);child.once('error',reject);child.once('exit',code=>reject(Error('Server exited '+code)));});
   const state=await (await fetch(origin+'/api/state')).json();
@@ -94,25 +97,25 @@ test('HTTP: events filters, portfolio calendar cache invalidation and CSV number
  }finally{child.kill();await new Promise(resolve=>child.once('exit',resolve));rmSync(dir,{recursive:true,force:true});}
 });
 
-test('closing the last package sets project health to Complete once, and manual choice always wins',()=>{
- const dir=temp(),s=createStore(join(dir,'ceg.sqlite'));
- const open=s.manual('live','26520'),closed=status=>({...open,erection:{Foundation:'Done',Horizontal:'Submitted',Vertical:'Done',Stairs:status},masters:'Done'});
+test('closing the last package sets project health to Complete once, and manual choice always wins',async()=>{
+ const s=await newStore();
+ const open=await s.manual('live','26520'),closed=status=>({...open,erection:{Foundation:'Done',Horizontal:'Submitted',Vertical:'Done',Stairs:status},masters:'Done'});
  // 1. last package closes while health was set manually -> Complete, recorded as automatic
- s.save('live','26520',{...open,risk:'On hold',erection:{Foundation:'Done',Horizontal:'Done',Vertical:'Done',Stairs:'In progress'},masters:'Done'});
- assert.equal(s.manual('live','26520').risk,'On hold','nothing is closed yet, health is untouched');
- const before=s.manual('live','26520');
- const after=s.save('live','26520',{...before,erection:{...before.erection,Stairs:'Done'}});
+ await s.save('live','26520',{...open,risk:'On hold',erection:{Foundation:'Done',Horizontal:'Done',Vertical:'Done',Stairs:'In progress'},masters:'Done'});
+ assert.equal((await s.manual('live','26520')).risk,'On hold','nothing is closed yet, health is untouched');
+ const before=await s.manual('live','26520');
+ const after=await s.save('live','26520',{...before,erection:{...before.erection,Stairs:'Done'}});
  assert.equal(after.risk,'Complete');
- assert.match(s.db.prepare("SELECT message FROM events WHERE kind='manual' ORDER BY id DESC LIMIT 1").get().message,/"automatic":"Project health set to Complete/);
+ assert.match((await s.db.get("SELECT message FROM events WHERE kind='manual' ORDER BY id DESC LIMIT 1")).message,/"automatic":"Project health set to Complete/);
  // 2. health stays manually editable afterwards
- assert.equal(s.save('live','26520',{...after,risk:'At risk'}).risk,'At risk');
+ assert.equal((await s.save('live','26520',{...after,risk:'At risk'})).risk,'At risk');
  // 3. already closed + unrelated edit: no automatic change
- assert.equal(s.save('live','26520',{...s.manual('live','26520'),expectedFinish:'2026-12-12'}).risk,'At risk');
+ assert.equal((await s.save('live','26520',{...await s.manual('live','26520'),expectedFinish:'2026-12-12'})).risk,'At risk');
  // 4. explicit health choice in the same save is never overridden
- const s2=createStore(join(dir,'two.sqlite')),base=s2.manual('live','26520');
- const chosen=s2.save('live','26520',{...base,...closed('Done'),risk:'Blocked'});assert.equal(chosen.risk,'Blocked');
+ const s2=await newStore(),base=await s2.manual('live','26520');
+ const chosen=await s2.save('live','26520',{...base,...closed('Done'),risk:'Blocked'});assert.equal(chosen.risk,'Blocked');
  // 5. everything "Not in scope" is not a delivered project
- const s3=createStore(join(dir,'three.sqlite')),b3=s3.manual('live','26520');
- const none=s3.save('live','26520',{...b3,risk:'On track',erection:{Foundation:'Not in scope',Horizontal:'Not in scope',Vertical:'Not in scope',Stairs:'Not in scope'},masters:'Not in scope'});assert.equal(none.risk,'On track');
- for(const x of [s,s2,s3])x.db.close();rmSync(dir,{recursive:true,force:true});
+ const s3=await newStore(),b3=await s3.manual('live','26520');
+ const none=await s3.save('live','26520',{...b3,risk:'On track',erection:{Foundation:'Not in scope',Horizontal:'Not in scope',Vertical:'Not in scope',Stairs:'Not in scope'},masters:'Not in scope'});assert.equal(none.risk,'On track');
+ for(const x of [s,s2,s3])await x.db.close();
 });

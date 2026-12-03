@@ -3,7 +3,7 @@
 #   .\update.ps1 -Ref ae839e7            -> go to (or back to) a specific version
 #   .\update.ps1 -Environment test       -> same for the test copy
 # Steps: refuse if files were edited by hand -> remember the running version -> copy the database ->
-# switch the code -> npm run check -> restart -> health check. If the check or the health check fails,
+# switch the code -> install its packages (npm ci) -> npm run check -> restart -> health check. If the check or the health check fails,
 # the previous version is restored and started again; the database copy path is printed for a manual restore.
 # Run it in the folder that serves the environment (on the server: a separate clone used only for production).
 param(
@@ -19,6 +19,12 @@ $git = (Get-Command git -ErrorAction SilentlyContinue).Source
 if (-not $git) { $git = Join-Path $env:LOCALAPPDATA 'Programs\Git\cmd\git.exe' }
 
 function Invoke-Git { & $git @args; if ($LASTEXITCODE -ne 0) { throw "git $($args -join ' ') failed" } }
+# Installs exactly the package versions in package-lock.json (versions before 2026-12-04 have none and need none).
+function Install-Packages {
+  if (-not (Test-Path package-lock.json)) { return $true }
+  & npm ci --no-audit --no-fund --loglevel=error | Out-Host
+  return ($LASTEXITCODE -eq 0)
+}
 function Stop-App {
   $ids = Get-NetTCPConnection -LocalPort $port -State Listen -ErrorAction SilentlyContinue | Select-Object -ExpandProperty OwningProcess -Unique
   foreach ($id in $ids) { if ((Get-Process -Id $id).ProcessName -eq 'node') { Stop-Process -Id $id -Force } }
@@ -51,10 +57,12 @@ $backup = & $node scripts/snapshot-db.mjs $Environment "before-$($target.Substri
 Write-Host "Database copy: $backup"
 
 Invoke-Git checkout --quiet --detach $target
-& $node scripts/check.mjs
-if ($LASTEXITCODE -ne 0) {
+$installed = Install-Packages
+if ($installed) { & $node scripts/check.mjs }
+if (-not $installed -or $LASTEXITCODE -ne 0) {
   Invoke-Git checkout --quiet --detach $previous
-  Write-Host "Check failed: stayed on $($previous.Substring(0,7)). Nothing was restarted." -ForegroundColor Red
+  $null = Install-Packages
+  Write-Host "Package install or check failed: stayed on $($previous.Substring(0,7)). Nothing was restarted." -ForegroundColor Red
   exit 1
 }
 Stop-App; Start-App
@@ -63,8 +71,9 @@ if (Test-Health) { Write-Host "Updated to $($target.Substring(0,7)) and running.
 Write-Host 'The new version did not start. Rolling back.' -ForegroundColor Red
 Stop-App
 Invoke-Git checkout --quiet --detach $previous
+$null = Install-Packages
 Start-App
 if (Test-Health) { Write-Host "Rolled back to $($previous.Substring(0,7)); it is running again." -ForegroundColor Yellow }
 else { Write-Host 'The previous version did not start either. Check the server log.' -ForegroundColor Red }
-Write-Host "If the data must also go back, stop the app and copy $backup over $Environment's ceg.sqlite."
+Write-Host "If the data must also go back, stop the app and copy $backup over $Environment's ceg.sqlite (on PostgreSQL: restore the provider's backup from before the update)."
 exit 1

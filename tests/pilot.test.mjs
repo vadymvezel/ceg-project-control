@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {mkdtempSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {snapshotFixture} from './fixtures.mjs';
+import {snapshotFixture,newStore} from './fixtures.mjs';
 import {ticketRegister} from '../tickets.mjs';
 import {importSnapshot,validateSnapshot} from '../snapshot.mjs';
 import {createStore,pilots} from '../store.mjs';
@@ -25,17 +25,17 @@ test('Zoho register counts root elements once, follows parent IDs and separates 
  assert.equal(ticketRegister(s.tasks,s.lists,{}).available,false);
 });
 
-test('verified snapshot import reconciles every log and preserves all manual data and notes',()=>{
- const dir=mkdtempSync(join(tmpdir(),'ceg-import-')),store=createStore(join(dir,'test.sqlite')),snapshot=snapshotFixture();
- store.save('live','26520',{...store.manual('live','26520'),clientOverride:'Director client',risk:'On hold',submissionDates:{Foundation:'2026-12-01'}});store.addComment('live','26520','Keep this note','keep-note-id');
- const manual=store.manual('live','26520'),result=importSnapshot(store,snapshot,'example-hash');
- assert.equal(result.totalMinutes,240);assert.equal(result.tickets.total,2);assert.equal(result.tickets.jobUse,1);assert.deepEqual(store.manual('live','26520'),manual);assert.equal(store.comments('live','26520').length,1);
- assert.equal(store.auto('26520').tickets.jobUse,1);assert.equal(store.manual('live','26520').submitted,null);
- assert.equal(store.auto('26520').sourceKind,'chatgpt-zoho-import');assert.equal(store.auto('26520').sourceProof.sha256,'example-hash');assert.equal(store.db.prepare("SELECT count(*) n FROM events WHERE kind='import'").get().n,1);
- const bad=structuredClone(snapshot);bad.verification.reportedTotalMinutes=239;assert.throws(()=>importSnapshot(store,bad),/does not match/);assert.equal(store.auto('26520').tickets.total,2);
+test('verified snapshot import reconciles every log and preserves all manual data and notes',async()=>{
+ const store=await newStore(),snapshot=snapshotFixture();
+ await store.save('live','26520',{...await store.manual('live','26520'),clientOverride:'Director client',risk:'On hold',submissionDates:{Foundation:'2026-12-01'}});await store.addComment('live','26520','Keep this note','keep-note-id');
+ const manual=await store.manual('live','26520'),result=await importSnapshot(store,snapshot,'example-hash');
+ assert.equal(result.totalMinutes,240);assert.equal(result.tickets.total,2);assert.equal(result.tickets.jobUse,1);assert.deepEqual(await store.manual('live','26520'),manual);assert.equal((await store.comments('live','26520')).length,1);
+ const auto=await store.auto('26520');assert.equal(auto.tickets.jobUse,1);assert.equal((await store.manual('live','26520')).submitted,null);
+ assert.equal(auto.sourceKind,'chatgpt-zoho-import');assert.equal(auto.sourceProof.sha256,'example-hash');assert.equal((await store.db.get("SELECT count(*) n FROM events WHERE kind='import'")).n,1);
+ const bad=structuredClone(snapshot);bad.verification.reportedTotalMinutes=239;await assert.rejects(importSnapshot(store,bad),/does not match/);assert.equal((await store.auto('26520')).tickets.total,2);
  const duplicate=structuredClone(snapshot);duplicate.logs.push(duplicate.logs[0]);assert.throws(()=>validateSnapshot(duplicate),/duplicate/);
  const gap=structuredClone(snapshot);gap.source.windows[0].start='2026-11-02';assert.throws(()=>validateSnapshot(gap),/Gap/);
- store.db.close();rmSync(dir,{recursive:true});
+ await store.db.close();
 });
 
 test('multiple status choices use OR and combine with search and team filters',()=>{
@@ -47,12 +47,12 @@ test('multiple status choices use OR and combine with search and team filters',(
 });
 
 test('OAuth pilot scope updates only the selected project and uses explicit date windows',async()=>{
- const dir=mkdtempSync(join(tmpdir(),'ceg-scope-')),store=createStore(join(dir,'test.sqlite')),today=new Date().toISOString().slice(0,10),calls=[];
+ const store=await newStore(),today=new Date().toISOString().slice(0,10),calls=[];
  const z=new Zoho({region:'eu',portalId:'123',syncProjectCodes:['26520'],projects:{}},{},()=>{});
  z.all=async(path,key,params={})=>{calls.push({path,key,params});if(key==='projects')return pilots.map(([code,name])=>({id:code,name:code+' '+name,start_date:today+'T00:00:00.000Z'}));if(key==='tasks')return [];if(key==='tasklists')return [];return [];};
  assert.deepEqual(await z.sync(store),{ok:1,total:1});assert.equal(calls.filter(call=>call.key==='tasks').length,1);assert.ok(calls.filter(call=>call.key==='tasks').every(call=>call.path.includes('/26520/')));
- const timeCall=calls.find(call=>call.key==='time_logs');assert.equal(timeCall.params.view_type,'customdate');assert.equal(timeCall.params.start_date,today);assert.equal(store.auto('26520').sourceKind,'zoho-oauth');
- assert.deepEqual(store.auto('26545'),{});store.db.close();rmSync(dir,{recursive:true});
+ const timeCall=calls.find(call=>call.key==='time_logs');assert.equal(timeCall.params.view_type,'customdate');assert.equal(timeCall.params.start_date,today);assert.equal((await store.auto('26520')).sourceKind,'zoho-oauth');
+ assert.deepEqual(await store.auto('26545'),{});await store.db.close();
 });
 
 test('Zoho responses accept named arrays, the connector wrapper and direct OAuth bare arrays',async()=>{

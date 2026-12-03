@@ -34,7 +34,7 @@ test('HTTP local app: real-only workspace, manual persistence, CSRF, registers a
   const html=await fetch(origin+'/');assert.equal(html.status,200);const markup=await html.text();assert.match(markup,/CEG Project Control/);assert.doesNotMatch(markup,/DEMO|workspaceSwitch/);
   const emptyRegister=await (await fetch(origin+'/api/elements?mode=live&code=26520')).json();assert.equal(emptyRegister.available,false);
   const emptyMembers=await (await fetch(origin+'/api/members?mode=live&code=26520')).json();assert.equal(emptyMembers.available,false);
-  const fixtureStore=createStore(join(dir,'test.sqlite'));importSnapshot(fixtureStore,snapshotFixture());fixtureStore.db.close();
+  const fixtureStore=await createStore(join(dir,'test.sqlite'));await importSnapshot(fixtureStore,snapshotFixture());await fixtureStore.db.close();
   const register=await (await fetch(origin+'/api/elements?mode=live&code=26520')).json();assert.equal(register.available,true);assert.equal(register.items.length,2);assert.equal(register.totals.total,2);assert.equal(register.sourceKind,'chatgpt-zoho-import');
   const importedState=await (await fetch(origin+'/api/state?mode=live')).json();assert.equal(importedState.projects.find(p=>p.code==='26520').auto.tickets.jobUse,1);assert.equal(importedState.projects.find(p=>p.code==='26520').manual.submitted,99);
   const importedCsv=(await (await fetch(origin+'/api/export?mode=live')).text()).split('\r\n'),headers=importedCsv[0].split(';'),pilotRow=importedCsv.find(line=>line.includes('"26520"')).split(';');assert.equal(pilotRow[headers.indexOf('"Submitted / Job use"')],'"1"');assert.equal(pilotRow[headers.indexOf('"Job use remaining"')],'"1"');assert.ok(!headers.includes('"Unmapped hours"'));

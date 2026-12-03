@@ -2,6 +2,13 @@
 
 Newest first. Each entry says what changed for users, then technical notes.
 
+## 2026-12-04 — PostgreSQL support (phase 4, code)
+- **Database:** the app can store its data in PostgreSQL (Supabase or IT's server) instead of the SQLite file. Nothing changes until an address is set; production stays on SQLite for now. The sidebar shows which database is in use.
+- **Moving data:** `npm run copy-to-postgres` copies everything from SQLite in one transaction and checks every table row by row. Tried on a copy of the real data: complete and identical.
+- **Connection string:** `npm run set-database-url` saves it encrypted (DPAPI); on a server, `CEG_DATABASE_URL`. `CEG_DATABASE_CA` turns on certificate checking.
+- **Technical:** new `db.mjs` (one async interface for SQLite, PostgreSQL and PGlite) and `schema.mjs` (numbered migrations in `schema_migrations`); all stores are async; portable SQL only. Two packages with written reasons: `pg` and `@electric-sql/pglite`. `npm run check` runs every test on SQLite and on PostgreSQL. `update.ps1` and CI install packages with `npm ci`.
+- **Concurrency:** write transactions take turns on both databases, and a call from outside an open transaction waits for it, so two people saving at once still get the 409 protection.
+
 ## 2026-12-03 — real people in Chat and Dialogs
 - **People:** the built-in test users (You, Test Master, Vadym) are removed. Chat and Dialogs use the signed-in person on the server, or the one local user on the single PC. The local user's name is set by `CEG_LOCAL_USER`, by default the Windows account name.
 - **Security:** the browser can no longer choose who it writes as; the server sets it.

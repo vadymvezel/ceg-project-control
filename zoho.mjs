@@ -77,13 +77,14 @@ export class Zoho {
   if(!/^\d+$/.test(String(portal)))throw new Error('portalId must be numeric');
   const projects=await this.all(`/portal/${portal}/projects`,'projects');
   const scope=this.c.syncProjectCodes||[];
-  store.registerProjects(scope.length?projects.filter(p=>scope.some(code=>this.c.projects[code]?.zohoId?String(p.id)===String(this.c.projects[code].zohoId):new RegExp(`^${code}(?:\\D|$)`).test(p.name))):projects);let ok=0;
-  const catalog=store.catalog().filter(([code])=>!scope.length||scope.includes(code)).sort((a,b)=>Number(!!store.auto(a[0]).lastSynced)-Number(!!store.auto(b[0]).lastSynced));
+  await store.registerProjects(scope.length?projects.filter(p=>scope.some(code=>this.c.projects[code]?.zohoId?String(p.id)===String(this.c.projects[code].zohoId):new RegExp(`^${code}(?:\\D|$)`).test(p.name))):projects);let ok=0;
+  const synced=new Map();for(const [code] of await store.catalog())synced.set(code,!!(await store.auto(code)).lastSynced);
+  const catalog=(await store.catalog()).filter(([code])=>!scope.length||scope.includes(code)).sort((a,b)=>Number(synced.get(a[0]))-Number(synced.get(b[0])));
   for(const [code] of catalog){
    try {
     const map=this.c.projects[code]||{};const matches=projects.filter(p=>map.zohoId?String(p.id)===String(map.zohoId):code.startsWith('Z')?String(p.id)===code.slice(1):new RegExp(`^${code}(?:\\D|$)`).test(p.name));
     if(matches.length!==1)throw new Error('Project match missing or ambiguous; configure zohoId');
-    const p=matches[0],path=`/portal/${portal}/projects/${p.id}`,old=store.auto(code),stamp=new Date().toISOString();
+    const p=matches[0],path=`/portal/${portal}/projects/${p.id}`,old=await store.auto(code),stamp=new Date().toISOString();
     const lastFull=old.lastFull;const full=force||old.sourceKind==='chatgpt-zoho-import'||!old.lastSynced||!lastFull||Date.now()-Date.parse(lastFull)>86400000;
     const modifiedDay=full?null:new Date(Date.parse(old.lastSynced)-86400000).toISOString().slice(0,10);
     const taskParams={sort_by:'ASC(id)',...(!full?{filter:JSON.stringify({criteria:[{field_name:'last_updated_time',criteria_condition:'greater_than_or_equal',value:[modifiedDay]}],pattern:'1'})}:{})};
@@ -106,10 +107,10 @@ export class Zoho {
      logs=flattenLogs(await this.all(path+'/timelogs','time_logs',{view_type:'customdate',start_date:start,end_date:end,fetch_by_modified_time:true,module:JSON.stringify({type:'task'})}));
     }
     const merge=(old,delta)=>[...new Map([...old,...delta].map(x=>[String(x.id),x])).values()];
-    const allTasks=full?tasks:merge(store.records(code,'tasks'),tasks),allLogs=full?logs:merge(store.records(code,'logs'),logs);
+    const allTasks=full?tasks:merge(await store.records(code,'tasks'),tasks),allLogs=full?logs:merge(await store.records(code,'logs'),logs);
     const summary={...aggregate(allTasks,allLogs,lists,map),client:p.client_company?.name||p.client?.name||null,team:map.team||p.project_group?.name||null,start:p.start_date||null,zohoFinish:p.end_date||null,lastFull:full?stamp:lastFull,zohoId:String(p.id),sourceKind:'zoho-oauth',sourcePeriod:{from:logStart||old.sourcePeriod?.from,to:logEnd},sourceCounts:{tasks:allTasks.length,timeLogs:allLogs.length}};
-    store.commitSync(code,{summary,tasks,logs,lists,full},stamp);ok++;
-   }catch(e){store.log('live',code,'error',e.message);if(['ZOHO_REAUTH_REQUIRED','ZOHO_RATE_LIMIT'].includes(e.code))throw e;}
+    await store.commitSync(code,{summary,tasks,logs,lists,full},stamp);ok++;
+   }catch(e){await store.log('live',code,'error',e.message);if(['ZOHO_REAUTH_REQUIRED','ZOHO_RATE_LIMIT'].includes(e.code))throw e;}
   }
   return {ok,total:catalog.length};
  }

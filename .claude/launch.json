@@ -1,0 +1,18 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "dev",
+      "runtimeExecutable": "node",
+      "runtimeArgs": ["server.mjs", "--env=development"],
+      "port": 8766
+    },
+    {
+      "name": "dev-postgres",
+      "runtimeExecutable": "node",
+      "runtimeArgs": ["server.mjs", "--env=development"],
+      "env": { "CEG_DATABASE_URL": "pglite:data/dev/pg" },
+      "port": 8766
+    }
+  ]
+}

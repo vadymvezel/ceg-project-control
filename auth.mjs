@@ -29,8 +29,6 @@ export function createAuth({store,tenantId,clientId,clientSecret,publicUrl,autho
  if(!tenantId||!clientId||!clientSecret)throw Error('Microsoft sign-in needs CEG_ENTRA_TENANT_ID, CEG_ENTRA_CLIENT_ID and the client secret.');
  if(defaultRole&&!roles.includes(defaultRole))throw Error('CEG_DEFAULT_ROLE must be Viewer, Planner or Admin.');
  const {db}=store,base=authority.replace(/\/+$/,'')+'/'+tenantId,issuer=base+'/v2.0',redirectUri=publicUrl+'/auth/callback',secure=publicUrl.startsWith('https:');
- db.exec(`CREATE TABLE IF NOT EXISTS auth_users(id TEXT PRIMARY KEY,name TEXT NOT NULL,email TEXT,role TEXT NOT NULL,first_seen TEXT NOT NULL,last_seen TEXT NOT NULL);
- CREATE TABLE IF NOT EXISTS auth_sessions(token_hash TEXT PRIMARY KEY,user_id TEXT NOT NULL,csrf TEXT NOT NULL,created_at TEXT NOT NULL,expires_at TEXT NOT NULL);`);
  const pending=new Map();
  const cookie=(value,maxAge)=>`${COOKIE}=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${secure?'; Secure':''}`;
  return {
@@ -62,21 +60,21 @@ export function createAuth({store,tenantId,clientId,clientSecret,publicUrl,autho
    const granted=(Array.isArray(c.roles)?c.roles:[]).filter(r=>roles.includes(r)).sort((a,b)=>roles.indexOf(b)-roles.indexOf(a))[0]||defaultRole;
    if(!granted)throw fail(403,'Your Microsoft account has no role in CEG Project Control yet. Ask the administrator to assign Viewer, Planner or Admin.');
    const stamp=new Date(now()).toISOString(),name=String(c.name||c.preferred_username||'User').slice(0,120),email=c.preferred_username||c.email||null;
-   db.prepare('INSERT INTO auth_users(id,name,email,role,first_seen,last_seen) VALUES(?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name,email=excluded.email,role=excluded.role,last_seen=excluded.last_seen').run(c.oid,name,email,granted,stamp,stamp);
-   db.prepare('DELETE FROM auth_sessions WHERE expires_at<?').run(stamp);
+   await db.run('INSERT INTO auth_users(id,name,email,role,first_seen,last_seen) VALUES(?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name,email=excluded.email,role=excluded.role,last_seen=excluded.last_seen',c.oid,name,email,granted,stamp,stamp);
+   await db.run('DELETE FROM auth_sessions WHERE expires_at<?',stamp);
    const session=b64url(randomBytes(32));
-   db.prepare('INSERT INTO auth_sessions(token_hash,user_id,csrf,created_at,expires_at) VALUES(?,?,?,?,?)').run(hash(session),c.oid,randomBytes(32).toString('hex'),stamp,new Date(now()+SESSION_HOURS*3600000).toISOString());
-   store.log('live',null,'signin',JSON.stringify({name,email,role:granted}));
+   await db.run('INSERT INTO auth_sessions(token_hash,user_id,csrf,created_at,expires_at) VALUES(?,?,?,?,?)',hash(session),c.oid,randomBytes(32).toString('hex'),stamp,new Date(now()+SESSION_HOURS*3600000).toISOString());
+   await store.log('live',null,'signin',JSON.stringify({name,email,role:granted}));
    return {cookie:cookie(session,SESSION_HOURS*3600),returnTo:p.returnTo};
   },
   // The signed-in person of a request, or null. The role is the one granted at sign-in (re-read at the next sign-in).
-  session(req){
+  async session(req){
    const token=cookies(req)[COOKIE];if(!token)return null;
-   const row=db.prepare('SELECT s.csrf,s.expires_at,u.id,u.name,u.email,u.role FROM auth_sessions s JOIN auth_users u ON u.id=s.user_id WHERE s.token_hash=?').get(hash(token));
+   const row=await db.get('SELECT s.csrf,s.expires_at,u.id,u.name,u.email,u.role FROM auth_sessions s JOIN auth_users u ON u.id=s.user_id WHERE s.token_hash=?',hash(token));
    if(!row||row.expires_at<new Date(now()).toISOString())return null;
    return {id:row.id,name:row.name,email:row.email,role:row.role,csrf:row.csrf};
   },
-  logout(req){const token=cookies(req)[COOKIE];if(token)db.prepare('DELETE FROM auth_sessions WHERE token_hash=?').run(hash(token));return cookie('',0);}
+  async logout(req){const token=cookies(req)[COOKIE];if(token)await db.run('DELETE FROM auth_sessions WHERE token_hash=?',hash(token));return cookie('',0);}
  };
 }
 

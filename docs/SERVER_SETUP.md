@@ -69,7 +69,9 @@ The app reads its settings from environment variables. Set them in the scheduled
 | `CEG_ENTRA_TENANT_ID` | the Directory (tenant) ID |
 | `CEG_ENTRA_CLIENT_ID` | the Application (client) ID |
 | `CEG_DEFAULT_ROLE` | optional: `Viewer` gives every company account read access without an assignment. Leave it unset if Assignment required = Yes |
-| `CEG_BACKUP_MIRROR` | optional: a folder on another disk for a second copy of the daily backups |
+| `CEG_BACKUP_MIRROR` | optional: a folder on another disk for a second copy of the daily backups (SQLite only) |
+| `CEG_DATABASE_URL` | optional: the PostgreSQL connection string, `postgresql://user:password@host:5432/db`. Without it the app uses the SQLite file in `data\`. It contains a password: keep it in the service's protected settings only |
+| `CEG_DATABASE_CA` | with PostgreSQL: path to the provider's CA certificate file, so the database server's certificate is verified |
 
 **Safety guard:** the app refuses to start on a network address without `CEG_AUTH=entra`. `CEG_ALLOW_NO_AUTH=1` overrides this. Use it only for a short closed pilot.
 
@@ -86,6 +88,13 @@ The Zoho connection is per server, because its tokens are encrypted for the serv
 2. In the app, a user with the **Admin** role opens **Zoho connection**, enters the client ID and secret, and approves read-only access.
 
 To move the current data, stop the app on the director's PC and copy `data\ceg.sqlite` into the server's `data\` folder before the first start. Do not copy `*.dpapi` files: they only work for the Windows account that created them.
+
+### With PostgreSQL (Supabase or the company's PostgreSQL)
+1. Create the database: in Supabase, one project per environment (production, test; development optional), region **EU (Frankfurt)**. Or IT creates a PostgreSQL 15+ database and a user that owns it.
+2. Use the direct connection or the **session** pooler (port 5432). The transaction pooler (port 6543) does not keep a transaction on one connection and must not be used.
+3. Set `CEG_DATABASE_URL` and `CEG_DATABASE_CA` for the service. On first start the app creates its tables.
+4. Move the data from SQLite once, with the app stopped: `npm run copy-to-postgres -- --env=production --production`. It prints OK for every table when the copy is complete and identical; do not start the app on PostgreSQL otherwise.
+5. Keep the SQLite file as it was at the switch; it is the way back.
 
 ## 6. Start and update
 - **Start:** a scheduled task "CEG Project Control" at startup that runs `node server.mjs` in the app folder, under the service account, with the variables above. Alternatively, a Windows service via NSSM.

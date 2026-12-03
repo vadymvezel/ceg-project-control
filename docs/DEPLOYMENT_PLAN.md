@@ -19,6 +19,11 @@ The code for the server version and for Microsoft 365 sign-in is ready and teste
 
 IT follows [SERVER_SETUP.md](SERVER_SETUP.md). Chat and Dialogs use the signed-in person.
 
+## PostgreSQL in the app (done, December 2026)
+The app runs on SQLite (today's single PC) or on PostgreSQL (Supabase or IT's PostgreSQL), chosen by one setting; the code is the same. Every test runs on both. `npm run copy-to-postgres` moves the data and proves the copy identical table by table; it was tried on a copy of the real data (49,629 Zoho records, 33,200 log entries, 48 Team assignments): all tables identical, and all 98 compared screens and exports gave the same answers on both databases. Production stays on SQLite until the planned switch.
+
+What is needed to switch: Supabase projects (EU region) for production and test, or a PostgreSQL database from IT; the connection strings are entered by the director or IT ([ENVIRONMENTS.md](ENVIRONMENTS.md)), never sent in chat.
+
 ## Phase 1 — run on the company server
 Questions for IT:
 - **Server.** Is it Windows or Linux, and what are its name or address?
@@ -52,7 +57,7 @@ Changes in the app:
 - The log records sign-ins, failed sign-ins and permission denials.
 
 ## Phase 4 — database and mobile
-- **PostgreSQL** (Supabase or the company's own PostgreSQL) replaces SQLite. It is needed only when more than ~30 people edit at once, or when a second server must share data. SQLite on one server comfortably serves a team of this size, so this phase can wait.
+- **PostgreSQL:** the code is ready (see above); the switch is a setting plus one data copy.
 - **PWA:** install on phone or desktop, with a read-only offline view.
 
 ## Decisions needed
@@ -60,5 +65,5 @@ Changes in the app:
 |---|---|---|
 | Server: Windows or Linux, and how it is reached | IT | Windows server with IIS reverse proxy and company certificate |
 | Entra ID app registration and groups | IT / M365 admin | Groups `CEG-Control-Viewers`, `-Planners`, `-Admins` |
-| Database | Director + IT | Stay on SQLite for phases 1–3, then decide |
+| Database | Director + IT | Supabase (EU) or IT's PostgreSQL; switch together with the move to the server |
 | Who may update production | Director | One named person runs `update.ps1` after a test check |

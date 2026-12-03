@@ -59,17 +59,18 @@ export function buildPortfolio(schedules){
  return {portfolio:true,project:{code:'all',name:'All projects',team:null},projects:schedules.map(s=>s.project),rows,totals,source:{updatedAt:updates.at(-1)||null},forecastCount:rows.filter(r=>r.summary&&r.forecast).length};
 }
 export function createScheduleStore(store){
- const {db}=store;db.exec('CREATE TABLE IF NOT EXISTS calendar_forecasts(code TEXT NOT NULL,row_key TEXT NOT NULL,start_day TEXT,end_day TEXT,version INTEGER NOT NULL,updated_at TEXT NOT NULL,PRIMARY KEY(code,row_key));');
+ const {db}=store;
  return {
-  read(code){return db.prepare('SELECT * FROM calendar_forecasts WHERE code=?').all(code);},
-  save(code,key,period,version,allowedKeys){
+  read(code){return db.all('SELECT * FROM calendar_forecasts WHERE code=?',code);},
+  async save(code,key,period,version,allowedKeys){
    if(!allowedKeys.includes(key))throw Error('Unknown calendar section. Reload the project.');
    const {start,end}=validateForecast(period?.start,period?.end);if(!Number.isSafeInteger(version)||version<0)throw Error('Invalid forecast version.');
-   db.exec('BEGIN IMMEDIATE');try{const old=db.prepare('SELECT * FROM calendar_forecasts WHERE code=? AND row_key=?').get(code,key);if((old?.version||0)!==version)throw Object.assign(Error('This forecast changed in another window. Reloaded the latest dates; adjust it again.'),{status:409});
-    if((old?.start_day||null)===start&&(old?.end_day||null)===end){db.exec('COMMIT');return old||{code,row_key:key,start_day:null,end_day:null,version:0,updated_at:null};}
-    const stamp=new Date().toISOString();db.prepare('INSERT INTO calendar_forecasts VALUES(?,?,?,?,?,?) ON CONFLICT(code,row_key) DO UPDATE SET start_day=excluded.start_day,end_day=excluded.end_day,version=excluded.version,updated_at=excluded.updated_at').run(code,key,start,end,version+1,stamp);
-    store.log('live',code,'forecast',JSON.stringify({section:key,before:old?{start:old.start_day,end:old.end_day}:null,after:{start,end}}));db.exec('COMMIT');store.touch?.();return db.prepare('SELECT * FROM calendar_forecasts WHERE code=? AND row_key=?').get(code,key);
-   }catch(error){db.exec('ROLLBACK');throw error;}
+   const get=()=>db.get('SELECT * FROM calendar_forecasts WHERE code=? AND row_key=?',code,key);
+   return db.tx(async()=>{const old=await get();if((old?.version||0)!==version)throw Object.assign(Error('This forecast changed in another window. Reloaded the latest dates; adjust it again.'),{status:409});
+    if((old?.start_day||null)===start&&(old?.end_day||null)===end)return old||{code,row_key:key,start_day:null,end_day:null,version:0,updated_at:null};
+    const stamp=new Date().toISOString();await db.run('INSERT INTO calendar_forecasts(code,row_key,start_day,end_day,version,updated_at) VALUES(?,?,?,?,?,?) ON CONFLICT(code,row_key) DO UPDATE SET start_day=excluded.start_day,end_day=excluded.end_day,version=excluded.version,updated_at=excluded.updated_at',code,key,start,end,version+1,stamp);
+    await store.log('live',code,'forecast',JSON.stringify({section:key,before:old?{start:old.start_day,end:old.end_day}:null,after:{start,end}}));store.touch?.();return get();
+   });
   }
  };
 }

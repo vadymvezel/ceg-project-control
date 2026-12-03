@@ -15,6 +15,15 @@ export function atomicWrite(file,text){
  try{writeFileSync(temporary,text,{mode:0o600});renameSync(temporary,file);}finally{if(existsSync(temporary))unlinkSync(temporary);}
 }
 
+// Which database this environment uses: CEG_DATABASE_URL, else the encrypted <dataDir>/database-url.dpapi
+// (written by scripts/set-database-url.mjs), else the SQLite file. The URL holds a password, so it never goes in source.
+export function databaseTarget({dataDir,sqliteFile,env=process.env,crypt=windowsProtect}){
+ if(env.CEG_DATABASE_URL)return env.CEG_DATABASE_URL;
+ const file=dataDir+'/database-url.dpapi';
+ if(existsSync(file))return protectedStore(file,crypt).read()?.url||sqliteFile;
+ return sqliteFile;
+}
+
 export function protectedStore(file,crypt=windowsProtect){
  return {
   read(){return existsSync(file)?JSON.parse(crypt(readFileSync(file,'utf8'),true)):null;},

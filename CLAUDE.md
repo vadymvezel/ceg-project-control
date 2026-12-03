@@ -21,8 +21,9 @@ CEG Project Control is used daily by CEG-UKRAINE staff. Real project data, Zoho 
 - Write to Zoho. The connection is read-only by design.
 
 ## Code conventions
-- Node.js with built-in modules only (`node:sqlite`, `node:http`, `node:test`); no third-party packages without a reason written in docs.
+- Node.js built-in modules (`node:sqlite`, `node:http`, `node:test`) plus `pg` and `@electric-sql/pglite` for PostgreSQL; no other third-party packages without a reason written in docs/SECURITY.md.
+- Database access goes through `db.mjs` and is `async`. SQL must run on SQLite and PostgreSQL: `?` placeholders, `INSERT … ON CONFLICT`, `LOWER(x) LIKE LOWER(?)`, the column `"user"` quoted, `ORDER BY` whenever order matters, no SQLite-only functions. Writes that belong together go in `db.tx`. `npm run check` runs the tests on both databases.
 - `public/*.js` modules are shared by the server and the browser; validation lives there so both sides apply the same rules.
 - The Content Security Policy forbids inline styles: set geometry through `el.style` in code, never `style="…"` in markup.
-- Schema changes are additive (`CREATE TABLE IF NOT EXISTS`, `ADD COLUMN`) so a rollback to the previous version still runs on the newer database.
+- Schema changes are additive and go in a new numbered migration in `schema.mjs` (never edit one that has run), so a rollback to the previous version still runs on the newer database.
 - Edits by several people are protected by a `version` column and HTTP 409 on conflict; every data change is written to the `events` audit log.

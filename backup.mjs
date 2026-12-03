@@ -23,7 +23,7 @@ export function createBackup(db,dir,{now=new Date(),mirror=null}={}){
  mkdirSync(dir,{recursive:true});
  const name=PREFIX+stamp(now)+SUFFIX,file=join(dir,name);
  if(existsSync(file))return {file,created:false};
- db.exec('VACUUM INTO '+quote(file));
+ (db.raw||db).exec('VACUUM INTO '+quote(file)); // node:sqlite handle: VACUUM INTO must run outside any transaction
  if(mirror){try{mkdirSync(mirror,{recursive:true});copyFileSync(file,join(mirror,name));}catch(error){return {file,created:true,mirrorError:error.message};}}
  return {file,created:true};
 }
@@ -38,19 +38,21 @@ export function pruneBackups(dir,{mirror=null,...options}={}){
 }
 
 // Runs at most one automatic backup per `everyHours`; safe to call on every timer tick.
+// Only for SQLite: a PostgreSQL server (Supabase, IT) keeps its own backups and point-in-time recovery.
 export function createBackupService({store,dir,mirror=null,everyHours=24,now=()=>new Date()}){
  let lastCheck=0;
  return {
-  tick(){
+  async tick(){
+   if(store.db.dialect&&store.db.dialect!=='sqlite')return null;
    const current=now();if(current.getTime()-lastCheck<600000)return null;lastCheck=current.getTime();
    try{
     const latest=listBackups(dir).at(-1),latestTime=latest?Date.parse(latest.slice(PREFIX.length,-SUFFIX.length).replace(/T(\d{2})-(\d{2})-(\d{2})Z/,'T$1:$2:$3Z')):0;
     if(latest&&current.getTime()-latestTime<everyHours*3600000)return null;
     const result=createBackup(store.db,dir,{now:current,mirror});
     const removed=pruneBackups(dir,{mirror});
-    store.log('live',null,'backup',`Automatic backup ${result.file.split(/[\\/]/).at(-1)}${removed.length?` · removed ${removed.length} old`:''}${result.mirrorError?` · mirror failed: ${result.mirrorError}`:''}`);
+    await store.log('live',null,'backup',`Automatic backup ${result.file.split(/[\\/]/).at(-1)}${removed.length?` · removed ${removed.length} old`:''}${result.mirrorError?` · mirror failed: ${result.mirrorError}`:''}`);
     return result;
-   }catch(error){try{store.log('live',null,'error','Automatic backup failed: '+error.message);}catch{}return null;}
+   }catch(error){try{await store.log('live',null,'error','Automatic backup failed: '+error.message);}catch{}return null;}
   }
  };
 }

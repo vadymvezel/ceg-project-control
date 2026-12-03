@@ -6,47 +6,48 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {createStore} from '../store.mjs';
 import {productionMinutes,clientName,submissionKeys} from '../public/project-data.js';
-const fixture=()=>{const dir=mkdtempSync(join(tmpdir(),'ceg-coordination-'));return {dir,file:join(dir,'test.sqlite')};};
+import {folderDatabase,newStore} from './fixtures.mjs';
+const fixture=()=>{const dir=mkdtempSync(join(tmpdir(),'ceg-coordination-'));return {dir,file:folderDatabase(dir)};};
 
-test('client, On hold and all submission dates survive sync, legacy clients and reopening',()=>{
- const f=fixture();let s=createStore(f.file);
- const value={...s.manual('live','26520'),clientOverride:'  Client entered by director  ',masters:'On hold',risk:'On hold',submissionDates:Object.fromEntries(submissionKeys.map((key,i)=>[key,`2026-12-${String(i+1).padStart(2,'0')}`]))};value.erection.Foundation='On hold';
- const saved=s.save('live','26520',value);
- s.commitSync('26520',{summary:{client:'New Zoho client'},tasks:[],logs:[],lists:[],full:true},new Date().toISOString());
- assert.equal(clientName({manual:s.manual('live','26520'),auto:s.auto('26520')}),'Client entered by director');
- const legacy={...saved};delete legacy.clientOverride;delete legacy.submissionDates;s.save('live','26520',legacy);
- s.db.close();s=createStore(f.file);const reopened=s.manual('live','26520');
+test('client, On hold and all submission dates survive sync, legacy clients and reopening',async()=>{
+ const f=fixture();let s=await createStore(f.file);
+ const value={...await s.manual('live','26520'),clientOverride:'  Client entered by director  ',masters:'On hold',risk:'On hold',submissionDates:Object.fromEntries(submissionKeys.map((key,i)=>[key,`2026-12-${String(i+1).padStart(2,'0')}`]))};value.erection.Foundation='On hold';
+ const saved=await s.save('live','26520',value);
+ await s.commitSync('26520',{summary:{client:'New Zoho client'},tasks:[],logs:[],lists:[],full:true},new Date().toISOString());
+ assert.equal(clientName({manual:await s.manual('live','26520'),auto:await s.auto('26520')}),'Client entered by director');
+ const legacy={...saved};delete legacy.clientOverride;delete legacy.submissionDates;await s.save('live','26520',legacy);
+ await s.db.close();s=await createStore(f.file);const reopened=await s.manual('live','26520');
  assert.equal(reopened.clientOverride,'Client entered by director');assert.equal(reopened.risk,'On hold');assert.equal(reopened.erection.Foundation,'HOLD (CEG)');
- assert.deepEqual(reopened.submissionDates,value.submissionDates);assert.equal(s.manual('demo','26520').clientOverride,'');
- assert.equal(s.manual('demo','26520').submissionDates.Foundation,'');
- assert.throws(()=>s.save('live','26520',{...reopened,submissionDates:{Foundation:'2026-02-30'}}),/Invalid date/);
- assert.throws(()=>s.save('live','26520',{...reopened,clientOverride:'x'.repeat(256)}),/255/);
- s.save('live','26520',{...reopened,clientOverride:'',submissionDates:{...reopened.submissionDates,Foundation:''}});
- assert.equal(clientName({manual:s.manual('live','26520'),auto:s.auto('26520')}),'New Zoho client');
- s.db.close();rmSync(f.dir,{recursive:true});
+ assert.deepEqual(reopened.submissionDates,value.submissionDates);assert.equal((await s.manual('demo','26520')).clientOverride,'');
+ assert.equal((await s.manual('demo','26520')).submissionDates.Foundation,'');
+ await assert.rejects(s.save('live','26520',{...reopened,submissionDates:{Foundation:'2026-02-30'}}),/Invalid date/);
+ await assert.rejects(s.save('live','26520',{...reopened,clientOverride:'x'.repeat(256)}),/255/);
+ await s.save('live','26520',{...reopened,clientOverride:'',submissionDates:{...reopened.submissionDates,Foundation:''}});
+ assert.equal(clientName({manual:await s.manual('live','26520'),auto:await s.auto('26520')}),'New Zoho client');
+ await s.db.close();rmSync(f.dir,{recursive:true,force:true});
 });
 
-test('project messages are append-only, dated, idempotent and independent of manual edits',()=>{
- const f=fixture();let s=createStore(f.file);const before=s.manual('live','26520');
- const one=s.addComment('live','26520','First coordination note','request-first');
- const two=s.addComment('live','26520','Second note\nwith a next step','request-second');
- assert.equal(s.addComment('live','26520','First coordination note','request-first').id,one.id);
- assert.equal(s.comments('live','26520').length,2);assert.ok(two.id>one.id);assert.ok(Number.isFinite(Date.parse(one.at)));
- assert.equal(s.manual('live','26520').version,before.version);assert.equal(s.comments('demo','26520').length,0);assert.equal(s.comments('live','26545').length,0);
- assert.throws(()=>s.addComment('live','26520','Different text','request-first'),/already used/);
- assert.throws(()=>s.addComment('live','26520','   '),/message/);
- s.commitSync('26520',{summary:{},tasks:[],logs:[],lists:[],full:true},new Date().toISOString());
- s.db.close();s=createStore(f.file);assert.deepEqual(s.comments('live','26520').map(n=>n.text),['First coordination note','Second note\nwith a next step']);
- assert.equal(s.latestComment('live','26520').id,two.id);s.db.close();rmSync(f.dir,{recursive:true});
+test('project messages are append-only, dated, idempotent and independent of manual edits',async()=>{
+ const f=fixture();let s=await createStore(f.file);const before=await s.manual('live','26520');
+ const one=await s.addComment('live','26520','First coordination note','request-first');
+ const two=await s.addComment('live','26520','Second note\nwith a next step','request-second');
+ assert.equal((await s.addComment('live','26520','First coordination note','request-first')).id,one.id);
+ assert.equal((await s.comments('live','26520')).length,2);assert.ok(two.id>one.id);assert.ok(Number.isFinite(Date.parse(one.at)));
+ assert.equal((await s.manual('live','26520')).version,before.version);assert.equal((await s.comments('demo','26520')).length,0);assert.equal((await s.comments('live','26545')).length,0);
+ await assert.rejects(s.addComment('live','26520','Different text','request-first'),/already used/);
+ await assert.rejects(s.addComment('live','26520','   '),/message/);
+ await s.commitSync('26520',{summary:{},tasks:[],logs:[],lists:[],full:true},new Date().toISOString());
+ await s.db.close();s=await createStore(f.file);assert.deepEqual((await s.comments('live','26520')).map(n=>n.text),['First coordination note','Second note\nwith a next step']);
+ assert.equal((await s.latestComment('live','26520')).id,two.id);await s.db.close();rmSync(f.dir,{recursive:true,force:true});
 });
 
-test('existing notes migrate once with their audit timestamp',()=>{
- const f=fixture();let s=createStore(f.file);
- s.save('live','26520',{...s.manual('live','26520'),comment:'Keep the existing project note'});
- const at='2026-11-16T09:15:00.000Z';s.db.prepare("UPDATE events SET at=? WHERE kind='manual'").run(at);
- s.save('live','26520',{...s.manual('live','26520'),risk:'On hold'});s.db.close();
- s=createStore(f.file);assert.equal(s.comments('live','26520').length,1);assert.equal(s.comments('live','26520')[0].text,'Keep the existing project note');assert.equal(s.comments('live','26520')[0].at,at);assert.equal(s.comments('live','26520')[0].source,'legacy');
- s.db.close();s=createStore(f.file);assert.equal(s.comments('live','26520').length,1);s.db.close();rmSync(f.dir,{recursive:true});
+test('existing notes migrate once with their audit timestamp',async()=>{
+ const f=fixture();let s=await createStore(f.file);
+ await s.save('live','26520',{...await s.manual('live','26520'),comment:'Keep the existing project note'});
+ const at='2026-11-16T09:15:00.000Z';await s.db.run("UPDATE events SET at=? WHERE kind='manual'",at);
+ await s.save('live','26520',{...await s.manual('live','26520'),risk:'On hold'});await s.db.close();
+ s=await createStore(f.file);const notes=await s.comments('live','26520');assert.equal(notes.length,1);assert.equal(notes[0].text,'Keep the existing project note');assert.equal(notes[0].at,at);assert.equal(notes[0].source,'legacy');
+ await s.db.close();s=await createStore(f.file);assert.equal((await s.comments('live','26520')).length,1);await s.db.close();rmSync(f.dir,{recursive:true,force:true});
 });
 
 test('Production total includes modeling and checking once and never invents missing totals',()=>{
@@ -62,10 +63,10 @@ test('inline package and date edits change only their own manual field and retai
  assert.throws(()=>editManualField(manual,'erection.Foundation','Invented'));assert.throws(()=>editManualField(manual,'auto.hours',900));
 });
 
-test('Not in scope is a gray package status and persists for erection, production and masters independently',()=>{
- const f=fixture(),s=createStore(f.file);try{let m=s.manual('live','26520');for(const stage of ['Foundation','Horizontal','Vertical','Stairs'])m=editManualField(m,'erection.'+stage,'Not in scope');m=editManualField(m,'productionStatus','Not in scope');m=editManualField(m,'masters','Not in scope');const saved=s.save('live','26520',m);assert.equal(saved.erection.Foundation,'Not in scope');assert.equal(saved.productionStatus,'Not in scope');assert.equal(saved.masters,'Not in scope');assert.equal(saved.erectionStatus,'Not in scope');assert.equal(statusTone('Not in scope'),'scope');assert(packageStatuses.includes('Not in scope'));
- const legacy={...saved};delete legacy.productionStatus;delete legacy.erectionStatus;const again=s.save('live','26520',legacy);assert.equal(again.productionStatus,'Not in scope');assert.equal(again.erectionStatus,'Not in scope');
- }finally{s.db.close();rmSync(f.dir,{recursive:true,force:true});}
+test('Not in scope is a gray package status and persists for erection, production and masters independently',async()=>{
+ const s=await newStore();try{let m=await s.manual('live','26520');for(const stage of ['Foundation','Horizontal','Vertical','Stairs'])m=editManualField(m,'erection.'+stage,'Not in scope');m=editManualField(m,'productionStatus','Not in scope');m=editManualField(m,'masters','Not in scope');const saved=await s.save('live','26520',m);assert.equal(saved.erection.Foundation,'Not in scope');assert.equal(saved.productionStatus,'Not in scope');assert.equal(saved.masters,'Not in scope');assert.equal(saved.erectionStatus,'Not in scope');assert.equal(statusTone('Not in scope'),'scope');assert(packageStatuses.includes('Not in scope'));
+ const legacy={...saved};delete legacy.productionStatus;delete legacy.erectionStatus;const again=await s.save('live','26520',legacy);assert.equal(again.productionStatus,'Not in scope');assert.equal(again.erectionStatus,'Not in scope');
+ }finally{await s.db.close();}
 });
 test('overall Erection status is calculated from the packages',async()=>{
  const {deriveErectionStatus}=await import('../store.mjs');const m=e=>({erection:Object.fromEntries(['Foundation','Horizontal','Vertical','Stairs'].map((s,i)=>[s,e[i]]))});

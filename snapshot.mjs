@@ -22,11 +22,11 @@ export function validateSnapshot(snapshot) {
  if(!Number.isFinite(Date.parse(snapshot.source.importedAt)))throw new Error('Invalid source timestamp');
  return {totalMinutes:total,tasks:snapshot.tasks.length,timeLogs:snapshot.logs.length};
 }
-export function importSnapshot(store,snapshot,sha256=null) {
- const proof=validateSnapshot(snapshot),manualBefore=JSON.stringify(store.manual('live',snapshot.code));
+export async function importSnapshot(store,snapshot,sha256=null) {
+ const proof=validateSnapshot(snapshot),manualBefore=JSON.stringify(await store.manual('live',snapshot.code));
  const summary={...aggregate(snapshot.tasks,snapshot.logs,snapshot.lists,snapshot.mapping),client:snapshot.project.client_company?.name||null,team:snapshot.project.project_group?.name||snapshot.mapping.team||null,start:snapshot.project.start_date||null,zohoFinish:snapshot.project.end_date||null,zohoId:snapshot.project.id,lastFull:snapshot.source.importedAt,sourceKind:'chatgpt-zoho-import',sourcePeriod:snapshot.source.period,sourceCounts:{tasks:proof.tasks,timeLogs:proof.timeLogs},sourceProof:{totalMinutes:proof.totalMinutes,windows:snapshot.source.windows,sha256}};
- store.registerProjects([snapshot.project]);
- store.commitSync(snapshot.code,{summary,tasks:snapshot.tasks,logs:snapshot.logs,lists:snapshot.lists,full:true},snapshot.source.importedAt);
- if(JSON.stringify(store.manual('live',snapshot.code))!==manualBefore)throw new Error('Manual data changed during snapshot import');
+ await store.registerProjects([snapshot.project]);
+ await store.commitSync(snapshot.code,{summary,tasks:snapshot.tasks,logs:snapshot.logs,lists:snapshot.lists,full:true},snapshot.source.importedAt);
+ if(JSON.stringify(await store.manual('live',snapshot.code))!==manualBefore)throw new Error('Manual data changed during snapshot import');
  return {code:snapshot.code,...proof,tickets:summary.tickets,coverage:summary.ticketCoverage,manualDataPreserved:true,sourceKind:summary.sourceKind};
 }

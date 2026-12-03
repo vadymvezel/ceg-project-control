@@ -9,6 +9,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {createHash} from 'node:crypto';
 import {requiredRole,hasRole} from '../auth.mjs';
+import {onPostgres} from './fixtures.mjs';
 
 const TENANT='tenant-test',CLIENT='client-test';
 const jwt=claims=>['{"alg":"none"}',JSON.stringify(claims),''].map(s=>Buffer.from(s).toString('base64url')).join('.');
@@ -29,7 +30,7 @@ test('Microsoft sign-in: PKCE, token checks, sessions, roles, CSRF and audit act
   else{res.writeHead(400,{'Content-Type':'application/json'});res.end('{"error":"invalid_client"}');}});
  await new Promise(r=>idp.listen(0,'127.0.0.1',r));const authority=`http://127.0.0.1:${idp.address().port}`;
  const dir=mkdtempSync(join(tmpdir(),'ceg-auth-')),port=18766,origin=`http://127.0.0.1:${port}`;
- const child=spawn(process.execPath,['server.mjs'],{cwd:new URL('..',import.meta.url),env:{...process.env,PORT:String(port),CEG_DB:join(dir,'a.sqlite'),CEG_CONFIG_FILE:join(dir,'config.local.json'),CEG_AUTH:'entra',CEG_ENTRA_TENANT_ID:TENANT,CEG_ENTRA_CLIENT_ID:CLIENT,CEG_ENTRA_CLIENT_SECRET:'fake-secret',CEG_ENTRA_AUTHORITY:authority},stdio:['ignore','pipe','pipe'],windowsHide:true});
+ const child=spawn(process.execPath,['server.mjs'],{cwd:new URL('..',import.meta.url),env:{...process.env,PORT:String(port),CEG_DB:join(dir,'a.sqlite'),...(onPostgres?{CEG_DATABASE_URL:'pglite:memory'}:{}),CEG_CONFIG_FILE:join(dir,'config.local.json'),CEG_AUTH:'entra',CEG_ENTRA_TENANT_ID:TENANT,CEG_ENTRA_CLIENT_ID:CLIENT,CEG_ENTRA_CLIENT_SECRET:'fake-secret',CEG_ENTRA_AUTHORITY:authority},stdio:['ignore','pipe','pipe'],windowsHide:true});
  const get=(path,cookie)=>fetch(origin+path,{redirect:'manual',headers:cookie?{Cookie:cookie}:{}});
  const post=(path,body,cookie,csrf)=>fetch(origin+path,{method:'POST',redirect:'manual',headers:{Origin:origin,'Content-Type':'application/json','X-CEG-Token':csrf,Cookie:cookie},body:JSON.stringify(body)});
  // Full sign-in as a person with the given app roles; returns the session cookie (or the failed callback response).

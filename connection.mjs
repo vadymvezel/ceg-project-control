@@ -9,9 +9,14 @@ export class LocalConnection {
  constructor({root,store,origin,dataDir,configFile=process.env.CEG_CONFIG_FILE||fileURLToPath(new URL('config.local.json',root)),vaultFactory=protectedStore,zohoFactory=(...args)=>new Zoho(...args),now=Date.now}){
   Object.assign(this,{root,store,origin,configFile,zohoFactory,now});this.clientVault=vaultFactory(join(dataDir,'oauth-client.dpapi'));this.tokenVault=vaultFactory(join(dataDir,'oauth.dpapi'));this.busy=false;this.checking=false;this.pending=null;this.lastError=null;this.reauthRequired=false;this.nextSyncAt=null;this.lastAttemptAt=null;
   try{this.client=this.clientVault.read()||{};this.tokens=this.tokenVault.read();}catch(error){this.client={};this.tokens=null;this.lastError=error.message;}
-  const lastComplete=store.db.prepare("SELECT at,message FROM events WHERE mode='live' AND kind='sync-summary' ORDER BY id DESC LIMIT 100").all().find(event=>{const match=event.message.match(/^(\d+)\/(\d+) projects updated$/);return match&&Number(match[1])>0&&match[1]===match[2];});
+  this.lastSuccessfulSyncAt=null;
+  // The last complete update and any Zoho cooldown come from the database; await connection.ready before use.
+  this.ready=this.load().catch(error=>{this.lastError=error.message;});
+ }
+ async load(){
+  const lastComplete=(await this.store.db.all("SELECT at,message FROM events WHERE mode='live' AND kind='sync-summary' ORDER BY id DESC LIMIT 100")).find(event=>{const match=event.message.match(/^(\d+)\/(\d+) projects updated$/);return match&&Number(match[1])>0&&match[1]===match[2];});
   this.lastSuccessfulSyncAt=lastComplete?.at||null;
-  if(this.tokens?.refresh_token){const cooldown=Number(store.db.prepare("SELECT value FROM meta WHERE key='zoho-cooldown-until'").get()?.value||0);this.retryAt=cooldown;this.nextSyncAt=Math.max(this.now(),cooldown);}
+  if(this.tokens?.refresh_token){const cooldown=Number(await this.store.meta('zoho-cooldown-until')||0);this.retryAt=cooldown;this.nextSyncAt=Math.max(this.now(),cooldown);}
  }
  settingsKey(){try{const s=statSync(this.configFile);return s.mtimeMs+':'+s.size;}catch{return 'none';}}
  // config.local.json is re-read only when the file changes (it was parsed on every API call before).
@@ -51,7 +56,7 @@ export class LocalConnection {
   try{await this.adapter.token({grant_type:'authorization_code',code,redirect_uri:this.origin+'/oauth/callback'});this.tokens={...this.adapter.tokens,authorizedScopes:pending.scope};this.adapter.tokens=this.tokens;this.tokenVault.write(this.tokens);await this.test();this.nextSyncAt=pending.images?(this.nextSyncAt||this.now()+Math.max(5,Number(this.settings().syncMinutes)||15)*60000):this.now();return {connected:true,imagesAuthorized:this.status().images.authorized};}
   catch(error){this.recordError(error);throw Object.assign(error,{oauthHandled:true});}
  }
- recordError(error){this.lastError=error.message;if(error.code==='ZOHO_REAUTH_REQUIRED')this.reauthRequired=true;if(error.code==='ZOHO_RATE_LIMIT'){this.retryAt=this.now()+error.retryAfterMs;this.store.db.prepare("INSERT INTO meta VALUES('zoho-cooldown-until',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").run(String(this.retryAt));}}
+ recordError(error){this.lastError=error.message;if(error.code==='ZOHO_REAUTH_REQUIRED')this.reauthRequired=true;if(error.code==='ZOHO_RATE_LIMIT'){this.retryAt=this.now()+error.retryAfterMs;this.saving=this.store.setMeta('zoho-cooldown-until',String(this.retryAt)).catch(()=>{});}}
  async test(){
   if(this.busy||this.checking)throw new Error('An update or connection check is already running.');
   if(!this.tokens?.refresh_token)throw new Error('Click Connect Zoho and authorize this application first.');
@@ -65,11 +70,11 @@ export class LocalConnection {
   if(!this.tokens.verifiedAt)await this.test();
   this.busy=true;this.lastAttemptAt=new Date(this.now()).toISOString();
   try{
-   const result=await this.adapter.sync(this.store,full);this.store.log('live',null,'sync-summary',`${result.ok}/${result.total} projects updated`);
+   const result=await this.adapter.sync(this.store,full);await this.store.log('live',null,'sync-summary',`${result.ok}/${result.total} projects updated`);
    if(result.total&&result.ok===result.total){this.lastSuccessfulSyncAt=new Date(this.now()).toISOString();this.lastError=null;}
    else this.lastError=`${result.ok} of ${result.total} projects updated. Cached data was kept for projects that failed. See Activity log.`;
    return result;
-  }catch(error){this.recordError(error);this.store.log('live',null,'error',error.message);throw error;}
+  }catch(error){this.recordError(error);await this.saving;await this.store.log('live',null,'error',error.message).catch(()=>{});throw error;}
   finally{this.busy=false;this.nextSyncAt=this.retryAt>this.now()?this.retryAt:this.now()+Math.max(5,Number(this.settings().syncMinutes)||15)*60000;}
  }
  async tick(){if(this.pending&&this.now()<=this.pending.expires)return;if(this.pending)this.pending=null;if(this.tokens?.refresh_token&&!this.reauthRequired&&!this.busy&&!this.checking&&this.nextSyncAt!=null&&this.now()>=this.nextSyncAt)await this.sync();}
