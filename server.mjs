@@ -18,6 +18,8 @@ import {calendarToday} from './public/schedule-data.js';
 import {environment} from './environments.mjs';
 import {authFromEnv,requiredRole,hasRole} from './auth.mjs';
 import {runAs} from './actor.mjs';
+import {createPeople} from './people.mjs';
+import {userInfo} from 'node:os';
 const env=environment(),root=new URL('./',import.meta.url),dir=fileURLToPath(root),port=Number(process.env.PORT||env.port);
 // Single PC (default): listen on 127.0.0.1 only. Server: CEG_LISTEN=0.0.0.0 and CEG_PUBLIC_URL=https://<name> (the address people open).
 const listen=process.env.CEG_LISTEN||'127.0.0.1',origin=(process.env.CEG_PUBLIC_URL||`http://127.0.0.1:${port}`).replace(/\/+$/,'');
@@ -28,7 +30,10 @@ const auth=authFromEnv({store,publicUrl:origin,dataDir:dirname(databaseFile)});
 if(!['127.0.0.1','::1','localhost'].includes(listen)&&!auth&&process.env.CEG_ALLOW_NO_AUTH!=='1'){console.error(`Refusing to listen on ${listen} without Microsoft sign-in. Set CEG_AUTH=entra (see docs/SERVER_SETUP.md), or CEG_ALLOW_NO_AUTH=1 for a closed pilot.`);process.exit(2);}
 // Outside production every page carries a coloured "DEVELOPMENT"/"TEST" ribbon so nobody mistakes a copy for the real data.
 const indexHtml=()=>{const html=readFileSync(join(dir,'public','index.html'),'utf8');return env.name==='production'?html:html.replace('<body ',`<body data-env="${env.name}" `);};
-const calendarStore=createScheduleStore(store),teamStore=createTeamStore(store),dialogs=createDialogs(store),chat=createChat(store);
+const calendarStore=createScheduleStore(store),teamStore=createTeamStore(store),people=createPeople(store),dialogs=createDialogs(store,people),chat=createChat(store,people);
+// Who writes in Chat and Dialogs: the signed-in person, or on the single-PC version the one local user (CEG_LOCAL_USER, default the Windows account name).
+const localName=process.env.CEG_LOCAL_USER||userInfo().username||'Local user';
+const personOf=user=>user?people.ensure({account:'entra:'+user.id,name:user.name,email:user.email,role:user.role}):people.ensure({account:'local',name:localName,role:'Admin'});
 const csrf=randomBytes(32).toString('hex');
 const connection=new LocalConnection({root,store,origin,dataDir:dirname(databaseFile)});
 const settings=()=>connection.settings();
@@ -116,15 +121,16 @@ async function route(req,res,u,mode,user){
    const b=await body(req);if(!store.catalog(mode).some(p=>p[0]===b.code))throw new Error('Unknown project');return send(res,200,store.addComment(mode,b.code,b.text,b.requestId));
   }
   if(u.pathname.startsWith('/api/dialogs')){
-   const q=Object.fromEntries(u.searchParams),route=u.pathname.slice(12)||'/';
+   // The person is never taken from the browser: user= in the query or body is replaced by the signed-in person.
+   const me=personOf(user).id,q={...Object.fromEntries(u.searchParams),user:me},route=u.pathname.slice(12)||'/';
    if(req.method==='GET'){
-    if(route==='/users')return send(res,200,dialogs.users());
+    if(route==='/users')return send(res,200,dialogs.users().map(p=>({...p,me:p.id===me})));
     if(route==='/config')return send(res,200,dialogs.config());
     if(route==='/notifications')return send(res,200,dialogs.notifications(q.user));
     if(route==='/thread')return send(res,200,dialogs.thread(q.id,q.user));
     if(route==='/')return send(res,200,dialogs.list(q));
    }else{
-    const b=await body(req,route==='/'||route==='/message'?1900000:60000);
+    const b={...await body(req,route==='/'||route==='/message'?1900000:60000),user:me};
     if(route==='/')return send(res,200,dialogs.create(b));
     if(route==='/message')return send(res,200,dialogs.reply(b));
     if(route==='/update')return send(res,200,dialogs.update(b));
@@ -135,7 +141,7 @@ async function route(req,res,u,mode,user){
    }
   }
   if(u.pathname.startsWith('/api/chat')){
-   const q=Object.fromEntries(u.searchParams),route=u.pathname.slice(9)||'/';
+   const me=personOf(user).id,q={...Object.fromEntries(u.searchParams),user:me},route=u.pathname.slice(9)||'/';
    if(req.method==='GET'){
     if(route==='/production-options'){
      const code=q.code,known=store.catalog(mode).some(p=>p[0]===code),auto=known?store.auto(code):{},plain=n=>String(n||'').replace(/^\d+_/,'').trim(),skip=new Set(['foundation','horizontal framing','vertical framing','stair framing','plates']);
@@ -153,7 +159,7 @@ async function route(req,res,u,mode,user){
     if(route==='/messages')return send(res,200,chat.messages(q.user,q.id));
     if(route==='/dm')return send(res,200,chat.dm(q.user,q.with));
    }else{
-    const b=await body(req,/^\/(message|task\/reply)$/.test(route)?1900000:60000);
+    const b={...await body(req,/^\/(message|task\/reply)$/.test(route)?1900000:60000),user:me};
     if(route==='/message')return send(res,200,chat.send(b));
     if(route==='/task/update')return send(res,200,chat.updateTask(b));
     if(route==='/task/reply')return send(res,200,chat.replyTask(b));

@@ -1,6 +1,6 @@
 import test from 'node:test';import assert from 'node:assert/strict';
-import {createStore} from '../store.mjs';import {createDialogs} from '../dialogs.mjs';import {createChat} from '../chat.mjs';
-const make=()=>{const s=createStore(':memory:');createDialogs(s);return {s,chat:createChat(s)};};
+import {createStore} from '../store.mjs';import {seedPeople} from './fixtures.mjs';import {createDialogs} from '../dialogs.mjs';import {createChat} from '../chat.mjs';
+const make=()=>{const s=createStore(':memory:');createDialogs(seedPeople(s));return {s,chat:createChat(s)};};
 test('chat seeds CEG-UKRAINE channels and one project channel with sub-channels',()=>{const {s,chat}=make(),t=chat.tree('you');
  const ws=t.groups.find(g=>!g.code);assert.ok(ws);assert.deepEqual(ws.children.map(c=>c.name),['General','Tekla','Revit','Design']);
  const pg=t.groups.filter(g=>g.code);assert.equal(pg.length,s.catalog('live').length?1:0);if(pg.length)assert.deepEqual(pg[0].children.map(c=>c.name),['Tickets','Erection','Incoming']);});
@@ -11,7 +11,7 @@ test('create channel: new project group, then add to existing, duplicates and un
 test('messages, unread counts and direct messages between two users',()=>{const {chat}=make(),ch=chat.tree('you').groups[0].children[0].id;
  chat.send({user:'you',id:ch,body:'Hello @master'});assert.equal(chat.tree('master').groups.flatMap(g=>g.children).find(c=>c.id===ch).unread,1);
  assert.equal(chat.messages('master',ch).messages.length,1);assert.equal(chat.tree('master').groups.flatMap(g=>g.children).find(c=>c.id===ch).unread,0);
- const dm=chat.dm('you','master');chat.send({user:'you',id:dm.channel.id,body:'private'});assert.equal(chat.tree('master').dms[0].unread,1);assert.equal(chat.tree('master').dms[0].id,dm.channel.id);
+ const dm=chat.dm('you','master');chat.send({user:'you',id:dm.channel.id,body:'private'});const toYou=()=>chat.tree('master').dms.find(d=>d.user==='you');assert.equal(toYou().unread,1);assert.equal(toYou().id,dm.channel.id);
  assert.throws(()=>chat.send({user:'you',id:ch,body:'  '}),/Write/);});
 test('element sub-channels only under Tickets; Columns/Beams/Production are not presets',async()=>{const {chat}=make();const m=await import('../chat.mjs');for(const n of ['Columns','Beams','Production'])assert.ok(!m.projectPresets.includes(n));assert.ok(m.standardElements.includes("DT's")&&m.standardElements.includes('Walls'));
  const g=chat.tree('you').groups.find(x=>x.code);if(!g)return;const tickets=g.children.find(c=>c.name==='Tickets');
@@ -50,7 +50,7 @@ test('renaming Tickets keeps the roll-up and element sub-channels; tree reports 
  assert.equal(chat.createProduction({by:'you',parentId:tk.id,names:['Walls']}).created.length,1);});
 test('Task@Vadym creates a task for the real user Vadym',()=>{const {chat}=make(),ch=chat.tree('you').groups[0].children[0].id;const r=chat.send({user:'you',id:ch,body:'Task@Vadym check DT-15'});assert.equal(r.tasks.length,1);assert.deepEqual(r.unknown,[]);assert.equal(chat.tasks('vadym','mine').tasks.length,1);assert.equal(chat.tree('vadym').dms.length,2);});
 test('edit and delete: only the author; deleting a message removes its tasks; task and issue delete',()=>{
- const s=createStore(':memory:'),d=createDialogs(s),chat=createChat(s),ch=chat.tree('you').groups[0].children[0].id;
+ const s=createStore(':memory:'),d=createDialogs(seedPeople(s)),chat=createChat(s),ch=chat.tree('you').groups[0].children[0].id;
  const r=chat.send({user:'you',id:ch,body:'Task@master check the beams'});const tid=r.tasks[0];
  chat.replyTask({user:'master',id:tid,body:'ok'});
  assert.throws(()=>chat.editMessage({user:'master',id:r.id,body:'x'}),/own/);assert.throws(()=>chat.deleteMessage({user:'master',id:r.id}),/own/);

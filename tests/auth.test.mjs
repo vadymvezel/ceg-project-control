@@ -58,6 +58,11 @@ test('Microsoft sign-in: PKCE, token checks, sessions, roles, CSRF and audit act
   const [ev]=await (await get('/api/events?kind=holiday',planner.cookie)).json();assert.equal(ev.actor,'Olena Planner <olena@ceg.example>','audit log records who changed it');
   const note=await (await post('/api/comments',{code:'26520',text:'From the server',requestId:'request-0001'},planner.cookie,state.csrf)).json();assert.equal(note.author,'Olena Planner');
   assert.equal((await post('/api/connection/config',{clientId:'x',clientSecret:'y'},planner.cookie,state.csrf)).status,403,'Zoho settings need Admin');
+  // Chat: the author is the signed-in person, whatever user= the browser sends.
+  const people=await (await get('/api/dialogs/users',planner.cookie)).json();assert.deepEqual(people.map(p=>[p.id,p.name,p.me]),[['olena','Olena Planner',true]]);
+  const channel=(await (await get('/api/chat/tree',planner.cookie)).json()).groups[0].children[0].id;
+  assert.equal((await post('/api/chat/message',{user:'vadym',id:channel,body:'Hello from the server'},planner.cookie,state.csrf)).status,200);
+  const said=(await (await get(`/api/chat/messages?id=${channel}&user=vadym`,planner.cookie)).json()).messages.at(-1);assert.deepEqual([said.author,said.body],['olena','Hello from the server']);
 
   const viewer=await signIn({oid:'u-2',name:'Ivan Viewer',roles:['Viewer']});const vs=await (await get('/api/state',viewer.cookie)).json();
   assert.equal((await post('/api/team/holiday',{day:'2026-12-31',name:'X'},viewer.cookie,vs.csrf)).status,403,'Viewer cannot edit plans');

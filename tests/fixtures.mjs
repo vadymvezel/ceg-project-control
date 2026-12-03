@@ -7,3 +7,7 @@ export function snapshotFixture(){
  const mapping={zohoId:'10',team:'Revit',milestones:{'60':'production','61':'erection'},ticketTasklistIds:['20'],ticketIdentity:'root-task',ticketSteps:{drawn:{suffixes:['_DRAWING'],statusIds:['2']},checked:{suffixes:['_CHECK','CHECK'],statusIds:['3','4']}},ticketRootStatuses:{jobUse:['8']},ticketCheckStatuses:{ukr:['3'],usa:['4']}};
  return {schemaVersion:1,code:'26520',project,mapping,tasks,logs,lists:[list,plates,erection],verification:{taskCount:tasks.length,logCount:3,reportedTotalMinutes:240},source:{kind:'chatgpt-zoho-import',portalId:'123',portalName:'cegukraine',projectId:'10',importedAt:'2026-11-17T12:00:00.000Z',allPagesRead:true,taskTimeLogsOnly:true,period:{from:'2026-11-01',to:'2026-11-17'},windows:[{start:'2026-11-01',end:'2026-11-17',pages:1,records:3,totalMinutes:240}]}};
 }
+
+// Three people for Chat and Dialogs tests (@you, @master, @vadym), as if they had signed in.
+import {createPeople} from '../people.mjs';
+export function seedPeople(store){const p=createPeople(store);for(const name of ['You','Master','Vadym'])p.ensure({account:'test:'+name,name,role:'Planner'});return store;}

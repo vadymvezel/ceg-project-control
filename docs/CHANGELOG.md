@@ -2,6 +2,11 @@
 
 Newest first. Each entry says what changed for users, then technical notes.
 
+## 2026-12-03 — real people in Chat and Dialogs
+- **People:** the built-in test users (You, Test Master, Vadym) are removed. Chat and Dialogs use the signed-in person on the server, or the one local user on the single PC. The local user's name is set by `CEG_LOCAL_USER`, by default the Windows account name.
+- **Security:** the browser can no longer choose who it writes as; the server sets it.
+- **Data cleanup:** the test content was deleted from the working database (3 issues with 19 messages, 37 chat messages, 6 tasks, 3 direct chats); channels were kept. The copy made before the cleanup is in `data/backups/updates/`.
+
 ## 2026-12-03 — server version with Microsoft 365 sign-in (phases 1–2, code)
 - **Server settings:** the app can run on the company server: `CEG_LISTEN`, `CEG_PUBLIC_URL`.
 - **Sign-in:** Microsoft 365 sign-in (`CEG_AUTH=entra`) with Viewer / Planner / Admin roles; the person's name, role and Sign out appear in the header.

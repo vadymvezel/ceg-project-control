@@ -17,7 +17,7 @@ The code for the server version and for Microsoft 365 sign-in is ready and teste
 - the person's name in the audit log and in notes;
 - refusal to start on the network without sign-in.
 
-IT follows [SERVER_SETUP.md](SERVER_SETUP.md). Still open: Chat and Dialogs must use the signed-in person instead of the built-in test users.
+IT follows [SERVER_SETUP.md](SERVER_SETUP.md). Chat and Dialogs use the signed-in person.
 
 ## Phase 1 — run on the company server
 Questions for IT:

@@ -1,7 +1,6 @@
 // Chat: channels per project (a project channel has sub-channels as a branch), workspace channels and direct messages.
-// Stored locally in SQLite. Users are the same built-in test users as in Dialogs.
-import {dialogUsers} from './dialogs.mjs';
-const userIds=dialogUsers.map(u=>u.id);
+// Stored locally in SQLite. People are the same as in Dialogs (people.mjs).
+import {createPeople} from './people.mjs';
 export const workspaceChannel={name:'CEG-UKRAINE',presets:['General','Tekla','Revit','Design','Info']};
 export const projectPresets=['Tickets','Erection','Incoming','Plates'];
 // “Tickets” is the production channel: its sub-channels are the precast elements being produced.
@@ -9,7 +8,7 @@ export const standardElements=["DT's",'Walls','Ramp walls','Columns','Beams','Sp
 const isProduction=c=>!!(c&&c.parent_id&&c.production);
 const clean=(v,max)=>String(v??'').replace(/\s+/g,' ').trim().slice(0,max);
 const bad=(m,status=400)=>Object.assign(new Error(m),{status});
-export function createChat(store){
+export function createChat(store,people=createPeople(store)){
  const {db}=store;
  db.exec(`CREATE TABLE IF NOT EXISTS chat_channels(id INTEGER PRIMARY KEY,parent_id INTEGER,kind TEXT NOT NULL,code TEXT,name TEXT NOT NULL,dm_key TEXT,created_by TEXT,created_at TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS chat_messages(id INTEGER PRIMARY KEY,channel_id INTEGER NOT NULL,author TEXT NOT NULL,body TEXT NOT NULL,created_at TEXT NOT NULL);
@@ -21,7 +20,7 @@ export function createChat(store){
  db.exec("UPDATE chat_channels SET production=1 WHERE kind='channel' AND parent_id IS NOT NULL AND production IS NULL AND (LOWER(name) IN ('tickets','production') OR id IN (SELECT parent_id FROM chat_channels WHERE parent_id IS NOT NULL AND kind='channel'))");
  db.exec(`CREATE TABLE IF NOT EXISTS chat_tasks(id INTEGER PRIMARY KEY,message_id INTEGER NOT NULL,channel_id INTEGER NOT NULL,author TEXT NOT NULL,assignee TEXT NOT NULL,title TEXT NOT NULL,priority TEXT NOT NULL DEFAULT 'Normal',status TEXT NOT NULL DEFAULT 'Open',due TEXT,created_at TEXT NOT NULL,updated_at TEXT NOT NULL);
  CREATE INDEX IF NOT EXISTS chat_tasks_assignee ON chat_tasks(assignee,status);CREATE INDEX IF NOT EXISTS chat_tasks_message ON chat_tasks(message_id);CREATE INDEX IF NOT EXISTS chat_messages_task ON chat_messages(task_id);`);
- const now=()=>new Date().toISOString(),user=id=>{if(!userIds.includes(id))throw bad('Unknown user');return id;};
+ const now=()=>new Date().toISOString(),user=id=>{if(!(seeding&&id==='system')&&!people.has(id))throw bad('Unknown user');return id;};let seeding=false;
  const audit=message=>{store.touch?.();db.prepare("INSERT INTO events(at,mode,code,kind,message) VALUES(?,?,?,?,?)").run(now(),'live',null,'chat',message);};
  const channel=id=>{const c=db.prepare('SELECT * FROM chat_channels WHERE id=?').get(Number(id));if(!c)throw bad('Channel not found',404);return c;};
  const insert=(parent,kind,code,name,by,dm)=>Number(db.prepare('INSERT INTO chat_channels(parent_id,kind,code,name,dm_key,created_by,created_at,production) VALUES(?,?,?,?,?,?,?,?)').run(parent,kind,code,name,dm||null,by,now(),parent&&kind==='channel'&&String(name).toLowerCase()==='tickets'?1:null).lastInsertRowid);
@@ -30,12 +29,12 @@ export function createChat(store){
  const groupOf=code=>db.prepare("SELECT * FROM chat_channels WHERE kind='channel' AND parent_id IS NULL AND COALESCE(code,'')=?").get(code||'');
  const markRead=(by,id)=>{const last=db.prepare('SELECT MAX(id) m FROM chat_messages WHERE channel_id=?').get(id).m||0;db.prepare('INSERT INTO chat_reads(user,channel_id,last_message_id) VALUES(?,?,?) ON CONFLICT(user,channel_id) DO UPDATE SET last_message_id=excluded.last_message_id').run(by,id,last);};
  const priorities=['Low','Normal','High','Urgent'],statuses=['Open','Done','Rejected'];
- const userName=id=>dialogUsers.find(u=>u.id===id)?.name||id;
+ const userName=id=>people.name(id);
  const access=(by,c)=>{if(c.kind==='dm'&&!c.dm_key.split('|').includes(by))throw bad('Not your conversation',403);};
  const imageOf=v=>{if(!v)return null;const t=String(v);if(t.length>1400000||!/^data:image\/(png|jpeg|webp|gif);base64,[A-Za-z0-9+/=]+$/.test(t))throw bad('The image must be a PNG, JPEG, WebP or GIF under 1 MB');return t;};
  // Task@name inside a message creates a task for that person; the name is the user id or the first name.
  const taskRe=/\bTask\s*@([\p{L}\d._-]+)/giu;
- const resolveUser=n=>{const k=String(n).toLowerCase();return dialogUsers.find(u=>u.id===k||u.name.toLowerCase()===k||u.name.toLowerCase().split(/\s+/).includes(k));};
+ const resolveUser=n=>{const k=String(n).toLowerCase();return people.list().find(u=>u.id===k||u.name.toLowerCase()===k||u.name.toLowerCase().split(/\s+/).includes(k));};
  const rootOf=c=>{let x=c;while(x.parent_id)x=channel(x.parent_id);return x;};
  const pathOf=c=>{const p=[];for(let x=c;x;x=x.parent_id?channel(x.parent_id):null)p.unshift(x);return p;};
  const decorate=t=>{const c=channel(t.channel_id),chain=pathOf(c),root=chain[0];const dm=c.kind==='dm';return {...t,authorName:userName(t.author),assigneeName:userName(t.assignee),project:dm?'':root.code||'',projectName:dm?'Direct messages':root.name,path:dm?['Direct message']:chain.slice(1).map(x=>x.name),channelName:dm?'Direct message':c.name,hasImage:!!db.prepare('SELECT 1 x FROM chat_messages WHERE id=? AND image IS NOT NULL').get(t.message_id),replies:db.prepare("SELECT COUNT(*) n FROM chat_messages WHERE task_id=? AND body NOT LIKE '⚙%'").get(t.id).n};};
@@ -62,7 +61,7 @@ export function createChat(store){
  }
  // First run: CEG-UKRAINE with its channels and one project (the newest in the system).
  if(!db.prepare("SELECT value FROM meta WHERE key='chat_seeded'").get()){
-  try{addChannels({by:'you',code:'',names:['General','Tekla','Revit','Design']});const p=store.catalog('live')[0];if(p)addChannels({by:'you',code:p[0],names:['Tickets','Erection','Incoming']});}catch{}
+  seeding=true;try{addChannels({by:'system',code:'',names:['General','Tekla','Revit','Design']});const p=store.catalog('live')[0];if(p)addChannels({by:'system',code:p[0],names:['Tickets','Erection','Incoming']});}catch{}finally{seeding=false;}
   db.prepare("INSERT OR REPLACE INTO meta(key,value) VALUES('chat_seeded','1')").run();
  }
  const unreadSql='(SELECT COUNT(*) FROM chat_messages m WHERE m.channel_id=c.id AND m.author<>? AND m.id>COALESCE((SELECT last_message_id FROM chat_reads r WHERE r.user=? AND r.channel_id=c.id),0))';
@@ -73,7 +72,7 @@ export function createChat(store){
    const openTasks=g=>{const ids=family(g.id);return db.prepare(`SELECT COUNT(*) n FROM chat_tasks WHERE status='Open' AND channel_id IN (${ids.map(()=>'?').join(',')})`).get(...ids).n;};
    const groups=rows.filter(r=>!r.parent_id).map(g=>({...g,tasks:openTasks(g),issues:g.code?db.prepare("SELECT COUNT(*) n FROM dialog_threads WHERE code=? AND status<>'Closed'").get(g.code).n:0,children:rows.filter(r=>r.parent_id===g.id).map(c=>({...c,production:isProduction(c),children:rows.filter(x=>x.parent_id===c.id)}))}));
    groups.sort((a,b)=>(a.code?1:0)-(b.code?1:0)||b.code.localeCompare(a.code));
-   const dms=dialogUsers.filter(u=>u.id!==by).map(u=>{const key=[by,u.id].sort().join('|'),c=db.prepare(`SELECT c.id,${unreadSql} unread,(SELECT body FROM chat_messages m WHERE m.channel_id=c.id ORDER BY id DESC LIMIT 1) preview FROM chat_channels c WHERE c.kind='dm' AND c.dm_key=?`).get(by,by,key);return {user:u.id,name:u.name,role:u.role,id:c?.id||null,unread:c?.unread||0,preview:c?.preview||''};});
+   const dms=people.list().filter(u=>u.id!==by).map(u=>{const key=[by,u.id].sort().join('|'),c=db.prepare(`SELECT c.id,${unreadSql} unread,(SELECT body FROM chat_messages m WHERE m.channel_id=c.id ORDER BY id DESC LIMIT 1) preview FROM chat_channels c WHERE c.kind='dm' AND c.dm_key=?`).get(by,by,key);return {user:u.id,name:u.name,role:u.role,id:c?.id||null,unread:c?.unread||0,preview:c?.preview||''};});
    return {groups,dms};
   },
   messages(by,id){const c=channel(id);user(by);if(c.kind==='dm'&&!c.dm_key.split('|').includes(by))throw bad('Not your conversation',403);markRead(by,c.id);

@@ -12,7 +12,7 @@ function readImage(file){return new Promise((res,rej)=>{if(!file||!/^image\//.te
 const store={get(k,d){try{return localStorage.getItem(k)||d;}catch{return d;}},set(k,v){try{localStorage.setItem(k,v);}catch{}}};
 export function createDialogs({api,projects,onOpenProject,rootSelector='#dialogs',onUser}){
  const $=s=>document.querySelector(s),rootEl=()=>$(rootSelector);
- let users=[],me=store.get('ceg.dialogUser','you'),filters={code:'',kind:'',status:'',classification:'',mine:false,q:''},board=true,pimg={},selected=null,creating=false,timer=null,visible=false;
+ let users=[],me=null,filters={code:'',kind:'',status:'',classification:'',mine:false,q:''},board=true,pimg={},selected=null,creating=false,timer=null,visible=false;
  const name=id=>users.find(u=>u.id===id)?.name||'—',initials=id=>name(id).split(/\s+/).map(w=>w[0]).join('').slice(0,2).toUpperCase();
  const q=params=>Object.entries(params).filter(([,v])=>v!==''&&v!==false&&v!==undefined).map(([k,v])=>k+'='+encodeURIComponent(v===true?'1':v)).join('&');
  const projectOptions=(sel,all)=>(all?'<option value="">All projects</option>':'')+projects().map(p=>`<option value="${esc(p.code)}" ${p.code===sel?'selected':''}>${esc(p.code)} · ${esc(p.name)}</option>`).join('');
@@ -80,12 +80,11 @@ export function createDialogs({api,projects,onOpenProject,rootSelector='#dialogs
    const sync=()=>{$('#dlgRevision').hidden=$('#dlgCreate').kind.value!=='input';};$$('#dlgCreate [name=kind]').forEach(r=>r.onchange=sync);sync();
    $('#dlgCancel').onclick=()=>{creating=false;renderMain();};
    $('#dlgCreate').onsubmit=async e=>{e.preventDefault();const f=Object.fromEntries(new FormData(e.target));try{const t=await api('/api/dialogs',{user:me,...f,package:f.package==='General'?'':f.package});await open(t.id);}catch(err){$('#dlgError').textContent=err.message;}};
-  }else if(selected)renderThread();else if(board)refreshList();else $('#dlgMain').innerHTML='<div class="dlg-empty big"><h2>Issues</h2><p>Issues, input data (with revisions) and comments for every project, in one place.</p><p>Use <b>Signed in as</b> in the top bar to switch between the two test users and see how notifications work.</p></div>';
+  }else if(selected)renderThread();else if(board)refreshList();else $('#dlgMain').innerHTML='<div class="dlg-empty big"><h2>Issues</h2><p>Issues, input data (with revisions) and comments for every project, in one place.</p></div>';
  }
- // Top bar: test user switch and notification bell.
+ // Top bar: notification bell. Who you are comes from the sign-in (server) or the local user (single PC).
  function mountBar(){
-  const right=$('.header-right');right.insertAdjacentHTML('afterbegin',`<label class="dlg-user">Signed in as <select id="dlgUser" aria-label="Signed in as"></select></label><span class="dlg-bellwrap"><button id="dlgBell" class="dlg-bell" aria-label="Notifications" aria-haspopup="true">🔔<b id="dlgBellCount" hidden>0</b></button><div id="dlgBellMenu" class="dlg-bellmenu" hidden></div></span>`);
-  $('#dlgUser').innerHTML=userOptions(me);$('#dlgUser').onchange=e=>{me=e.target.value;store.set('ceg.dialogUser',me);selected=null;creating=false;bell();onUser?.(me);if(visible){shell();renderMain();refreshList();}};
+  const right=$('.header-right');right.insertAdjacentHTML('afterbegin',`<span class="dlg-bellwrap"><button id="dlgBell" class="dlg-bell" aria-label="Notifications" aria-haspopup="true">🔔<b id="dlgBellCount" hidden>0</b></button><div id="dlgBellMenu" class="dlg-bellmenu" hidden></div></span>`);
   $('#dlgBell').onclick=async e=>{e.stopPropagation();const menu=$('#dlgBellMenu');if(!menu.hidden){menu.hidden=true;return;}const n=await api('/api/dialogs/notifications?user='+me);
    const label={mention:'mentioned you',assigned:'assigned this to you',reply:'replied',status:'changed this',solution:'proposed a solution'};
    menu.innerHTML=`<div class="dlg-bellhead"><strong>Notifications</strong><button class="linkbutton" id="dlgReadAll">Mark all read</button></div>${n.items.length?n.items.map(i=>`<button class="dlg-note ${i.read_at?'':'unread'}" data-id="${i.thread_id}"><b>${esc(name(i.from_user)||'Someone')}</b> ${label[i.reason]||i.reason}<span>${esc(i.title)}</span><small>${esc(i.code)} · ${when(i.created_at)}</small></button>`).join(''):'<p class="dlg-empty">Nothing yet.</p>'}`;menu.hidden=false;
@@ -96,7 +95,7 @@ export function createDialogs({api,projects,onOpenProject,rootSelector='#dialogs
  let showPageFn=null,jump=false;const go=id=>{selected=id;creating=false;jump=true;showPageFn('dialogs');};
  async function bell(){const n=await api('/api/dialogs/notifications?user='+me).catch(()=>null);if(!n)return;const c=$('#dlgBellCount');c.hidden=!n.unread;c.textContent=n.unread>99?'99+':n.unread;}
  return {
-  async init(showPage){users=await api('/api/dialogs/users');showPageFn=showPage;mountBar();bell();if(visible)this.show();timer=setInterval(()=>{bell();if(visible){refreshList();if(selected&&document.activeElement?.id!=='dlgText')renderThread();}},15000);},
+  async init(showPage){users=await api('/api/dialogs/users');me=users.find(u=>u.me)?.id||null;showPageFn=showPage;mountBar();bell();if(visible)this.show();timer=setInterval(()=>{bell();if(visible){refreshList();if(selected&&document.activeElement?.id!=='dlgText')renderThread();}},15000);},
   async show(){visible=true;if(!users.length)return;shell();renderMain();await refreshList();bell();},
   hide(){visible=false;},
   me:()=>me,users:()=>users,takeJump(){const j=jump;jump=false;return j?(selected||true):0;},bell

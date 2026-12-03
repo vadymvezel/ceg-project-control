@@ -1,17 +1,16 @@
 // Dialogs: per-project problems, input data and comments with @mentions and notifications.
-// Stored locally in SQLite. Built-in users (two test ones and Vadym) let one person try the flow from several sides.
-export const dialogUsers=[{id:'you',name:'You',role:'CEG'},{id:'master',name:'Test Master',role:'Foreman'},{id:'vadym',name:'Vadym',role:'Director'}];
+// Stored locally in SQLite. People come from people.mjs: whoever signed in (server) or the local user (single PC).
+import {createPeople} from './people.mjs';
 export const dialogKinds=['problem','input','comment'];
 export const dialogStatuses=['Open','OVV to check','Sent to CEG-TX','Sent to A/E/GC','Closed'];
 // Same picklist as the Classification field of Zoho Projects issues (the project-specific values, without Zoho's defaults).
 export const dialogClassifications=['Architectural','STRUCTURAL','MEP','ELEVATOR','Embeds & inserts','Precast','Eng: connections','Eng: design','STEEL','MODEL'];
 const IMG=/^data:image\/(png|jpeg|webp|gif);base64,[A-Za-z0-9+/=]+$/;
 const imageOf=v=>{if(!v)return null;const t=String(v);if(t.length>1400000||!IMG.test(t))throw bad('The image must be a PNG, JPEG, WebP or GIF under 1 MB');return t;};
-const userIds=dialogUsers.map(u=>u.id);
 const clean=(v,max)=>String(v??'').trim().slice(0,max);
 const bad=(m,status=400)=>Object.assign(new Error(m),{status});
-export function mentionsOf(text){return [...new Set([...String(text).matchAll(/@([a-z]+)\b/gi)].map(m=>m[1].toLowerCase()).filter(id=>userIds.includes(id)))];}
-export function createDialogs(store){
+export function mentionsOf(text,isPerson){return [...new Set([...String(text).matchAll(/@([a-z]+)\b/gi)].map(m=>m[1].toLowerCase()).filter(id=>isPerson(id)))];}
+export function createDialogs(store,people=createPeople(store)){
  const {db}=store;
  db.exec(`CREATE TABLE IF NOT EXISTS dialog_threads(id INTEGER PRIMARY KEY,code TEXT NOT NULL,kind TEXT NOT NULL,title TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'Open',assignee TEXT,package TEXT,revision TEXT,author TEXT NOT NULL,created_at TEXT NOT NULL,updated_at TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS dialog_messages(id INTEGER PRIMARY KEY,thread_id INTEGER NOT NULL,author TEXT NOT NULL,body TEXT NOT NULL,created_at TEXT NOT NULL);
@@ -20,11 +19,11 @@ export function createDialogs(store){
  CREATE INDEX IF NOT EXISTS dialog_threads_code ON dialog_threads(code,updated_at);CREATE INDEX IF NOT EXISTS dialog_messages_thread ON dialog_messages(thread_id,id);CREATE INDEX IF NOT EXISTS dialog_notifications_user ON dialog_notifications(user,read_at);`);
  for(const col of ['dialog_threads ADD COLUMN classification TEXT','dialog_messages ADD COLUMN image TEXT','dialog_messages ADD COLUMN kind TEXT','dialog_messages ADD COLUMN edited_at TEXT','dialog_threads ADD COLUMN location TEXT','dialog_threads ADD COLUMN product TEXT','dialog_threads ADD COLUMN source_message INTEGER']){try{db.exec('ALTER TABLE '+col);}catch{}}
  db.exec("UPDATE dialog_threads SET status='OVV to check' WHERE status='In progress'");db.exec("UPDATE dialog_threads SET status='Closed' WHERE status='Resolved'");
- const now=()=>new Date().toISOString(),user=id=>{if(!userIds.includes(id))throw bad('Unknown user');return id;};
+ const now=()=>new Date().toISOString(),user=id=>{if(!people.has(id))throw bad('Unknown user');return id;};
  const audit=(code,message)=>{store.touch?.();db.prepare("INSERT INTO events(at,mode,code,kind,message) VALUES(?,?,?,?,?)").run(now(),'live',code,'dialog',message);};
  const notify=(to,thread,messageId,reason,at)=>db.prepare('INSERT INTO dialog_notifications(user,thread_id,message_id,reason,created_at) VALUES(?,?,?,?,?)').run(to,thread,messageId,reason,at);
  function notifyAbout(thread,message,by,text,extra={}){
-  const sent=new Map();for(const id of mentionsOf(text))if(id!==by)sent.set(id,'mention');
+  const sent=new Map();for(const id of mentionsOf(text,people.has))if(id!==by)sent.set(id,'mention');
   if(extra.assigned&&extra.assigned!==by)sent.set(extra.assigned,'assigned');
   for(const id of [thread.author,thread.assignee])if(id&&id!==by&&!sent.has(id))sent.set(id,extra.status?'status':extra.solution?'solution':'reply');
   const at=now();for(const [to,reason] of sent)notify(to,thread.id,message,reason,at);
@@ -32,7 +31,7 @@ export function createDialogs(store){
  const row=id=>{const t=db.prepare('SELECT * FROM dialog_threads WHERE id=?').get(Number(id));if(!t)throw Object.assign(new Error('Dialog not found'),{status:404});return t;};
  const markRead=(by,threadId)=>{const last=db.prepare('SELECT MAX(id) m FROM dialog_messages WHERE thread_id=?').get(threadId).m||0;db.prepare('INSERT INTO dialog_reads(user,thread_id,last_message_id) VALUES(?,?,?) ON CONFLICT(user,thread_id) DO UPDATE SET last_message_id=excluded.last_message_id').run(by,threadId,last);db.prepare("UPDATE dialog_notifications SET read_at=? WHERE user=? AND thread_id=? AND read_at IS NULL").run(now(),by,threadId);};
  return {
-  users:()=>dialogUsers,
+  users:()=>people.list(),
   config:()=>({statuses:dialogStatuses,classifications:dialogClassifications}),
   list({user:by,code,kind,status,q,mine,classification}){
    user(by);const where=[],args=[];if(code){where.push('t.code=?');args.push(code);}if(dialogKinds.includes(kind)){where.push('t.kind=?');args.push(kind);}if(dialogStatuses.includes(status)){where.push('t.status=?');args.push(status);}if(dialogClassifications.includes(classification)){where.push('t.classification=?');args.push(classification);}

@@ -99,5 +99,5 @@ To move the current data, stop the app on the director's PC and copy `data\ceg.s
 4. Use **Sign out**, then reopen the address: Microsoft sign-in appears again.
 
 ## Known limits
-- **Chat and Dialogs** still use the built-in test users (You / Test Master / Vadym) and do not yet follow the signed-in person. Linking them to real accounts is the next development step, needed before people use Chat on the server.
+- **Chat and Dialogs** use the signed-in person. Each person gets an @handle from their first name, transliterated to Latin if needed (Олена → @olena). A person appears in the list of people after their first sign-in.
 - **Role changes** take effect at the person's next sign-in. Sessions last up to 12 hours.
