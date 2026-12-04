@@ -2,6 +2,12 @@
 
 Newest first. Each entry says what changed for users, then technical notes.
 
+## 2026-12-04 — the server runs CEG One as a Windows service
+- **Service:** on the server, CEG One runs as the Windows service `CEGOne` ("CEG One") under `CEG-UKR\svc-cegone`, as IT asked; no batch logon right is needed.
+- **update.ps1:** uses the service (Stop-Service / Start-Service); the scheduled task only on the director's PC; never starts production as the person running the update (Zoho secrets belong to the service account, and new files in data\ would get the wrong owner). It stops the app and waits for the port before copying the database and switching code, so the copy is consistent and `npm ci` never changes files of a running app. Start failures roll back. New `-ServiceName`/`-TaskName`.
+- **Health check:** `GET /api/health` answers without sign-in; `update.ps1` used `/api/state`, which needs sign-in on the server, so every server update would have rolled back.
+- **IT guide:** rights for the service account, `CEG_CONFIG_FILE` in data\ so the app writes only there, install as administrator.
+
 ## 2026-12-04 — CEG One logo
 - **Logo:** the CEG One logo (building of lines, "CEG One") is at the top of the sidebar and on the sign-in and "No access" pages; the CEG-UKRAINE logo stays smaller below it.
 - **Tab icon:** the browser tab and Windows notifications show the building mark (`public/ceg-one-mark.svg`).

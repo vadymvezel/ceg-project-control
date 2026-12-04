@@ -69,7 +69,7 @@ async function body(req,max=60000){const chunks=[];let size=0;for await(const c 
 const page=(res,status,title,text,link)=>send(res,status,`<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><title>${title}</title><link rel="stylesheet" href="/style.css"></head><body class="auth-page"><main class="auth-card"><span class="brand-one"><img src="/ceg-one-logo.webp" alt="CEG One" width="1536" height="1024"></span><h1>${title}</h1><p>${text.replace(/[<>&]/g,c=>({'<':'&lt;','>':'&gt;','&':'&amp;'}[c]))}</p>${link?`<p><a class="button" href="${link[0]}">${link[1]}</a></p>`:''}</main></body></html>`,'text/html; charset=utf-8');
 const redirect=(res,location,headers={})=>{res.writeHead(303,{Location:location,'Cache-Control':'no-store',...headers});res.end();};
 // Sign-in pages and the files they need are open; everything else needs a session when sign-in is on.
-const openPaths=new Set(['/auth/login','/auth/callback','/auth/logout','/auth/signed-out','/style.css','/ceg-logo.svg','/ceg-mark.svg','/ceg-one-logo.webp','/ceg-one-mark.svg']);
+const openPaths=new Set(['/auth/login','/auth/callback','/auth/logout','/auth/signed-out','/style.css','/ceg-logo.svg','/ceg-mark.svg','/ceg-one-logo.webp','/ceg-one-mark.svg','/api/health']);
 const server=http.createServer(async(req,res)=>{
  try {
   if(!allowedHosts.has(req.headers.host))return send(res,403,{error:'Use '+origin});
@@ -102,6 +102,8 @@ const server=http.createServer(async(req,res)=>{
 });
 async function route(req,res,u,mode,user){
  try {
+  // For update.ps1 and monitoring: answers without sign-in and says nothing about the data.
+  if(u.pathname==='/api/health'&&req.method==='GET')return send(res,200,{app:'ceg-project-control',environment:env.name,ok:true});
   if(u.pathname==='/api/state'&&req.method==='GET')return send(res,200,{app:'ceg-project-control',environment:env.name,database:store.db.dialect,auth:auth?auth.kind:'none',user:user?{name:user.name,email:user.email,role:user.role,...(user.login?{login:user.login}:{}),hiddenTabs:user.hiddenTabs||[]}:null,manageAccess:!!(auth?.access&&user?.role==='Admin'),projects:await projects(mode),mode,connected:connection.connected,configured:connection.configured,syncProjectCodes:settings().syncProjectCodes||[],busy:connection.busy,connection:connection.status(),csrf:user?user.csrf:csrf,now:new Date().toISOString()});
   // Users & access (Windows sign-in, administrator only: requiredRole makes /api/access Admin).
   if(u.pathname==='/api/access'&&auth?.access){

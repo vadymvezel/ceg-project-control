@@ -4,7 +4,7 @@
 
 | Environment | Start | Address | Data | Zoho |
 |---|---|---|---|---|
-| **production** | scheduled task "CEG Project Control" (technical name, kept after the rename to CEG One) or `npm start` | http://127.0.0.1:8765 | `data/ceg.sqlite` | connected, read-only |
+| **production** | server: Windows service `CEGOne` ("CEG One"); director's PC: scheduled task "CEG Project Control" (technical name, kept after the rename) or `npm start` | http://127.0.0.1:8765 | `data/ceg.sqlite` | connected, read-only |
 | **development** | `npm run dev` | http://127.0.0.1:8766 | `data/dev/ceg.sqlite` | not connected |
 | **test** | `npm run test-env` | http://127.0.0.1:8767 | `data/test/ceg.sqlite` | not connected |
 
@@ -51,12 +51,15 @@ These commands copy only the database, reading production without changing it. Z
 `update.ps1` does the following, in order:
 
 1. It refuses to run if files in the folder were edited by hand.
-2. It remembers the running version.
-3. It saves a database copy to `data/backups/updates/<time>-before-<version>.sqlite`.
-4. It switches the code to the requested version: `-Ref`, default `origin/main`, and installs that version's packages exactly as listed in `package-lock.json` (`npm ci`).
-5. It runs `npm run check`. If the install or the check fails, it goes back to the previous code and does not restart.
-6. It restarts the app and checks that it answers within 30 seconds.
-7. If the app does not answer, it goes back to the previous version, starts it again, and prints the database copy path.
+2. It remembers the running version and checks that it can start the app the right way: the Windows service (`CEGOne`, test `CEGOneTest`), else on the director's PC the scheduled task. Production is never started as the person running the update; without a service or task it stops here, before changing anything.
+3. It stops the app and waits until its port is free (at most 30 seconds).
+4. It saves a database copy to `data/backups/updates/<time>-before-<version>.sqlite` (consistent, because the app is stopped).
+5. It switches the code to the requested version: `-Ref`, default `origin/main`, and installs that version's packages exactly as listed in `package-lock.json` (`npm ci`).
+6. It runs `npm run check`. If the install or the check fails, it goes back to the previous code and starts that again.
+7. It starts the app and checks `/api/health` within 30 seconds.
+8. If the app does not answer, it goes back to the previous version, starts it again, and prints the database copy path.
+
+`-ServiceName` and `-TaskName` override the names.
 
 ### Roll back to an earlier version on purpose
 

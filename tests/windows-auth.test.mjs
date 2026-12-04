@@ -89,6 +89,7 @@ test('Windows sign-in on the server: IIS header, Users & access, closed tabs, au
  const state=async account=>(await get('/api/state',account)).json();
  try{
   for(let i=0;i<100;i++){try{await get('/style.css');break;}catch{await new Promise(r=>setTimeout(r,100));}}
+  const health=await get('/api/health');assert.equal(health.status,200,'the health check needs no sign-in');assert.deepEqual(await health.json(),{app:'ceg-project-control',environment:'test',ok:true});
   const none=await get('/');assert.equal(none.status,401);assert.match(await none.text(),/Windows sign-in did not reach CEG One/);
   assert.equal((await get('/api/state')).status,401);
   const guest=await get('/','CEG-UKR\\guest');assert.equal(guest.status,403);assert.match(await guest.text(),/not in the CEG One group/);

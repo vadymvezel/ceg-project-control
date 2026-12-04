@@ -85,14 +85,26 @@ In **Enterprise applications → CEG One**:
 API permissions: the default `User.Read` (delegated) is enough. The app asks only for `openid profile email`.
 
 ## 3. Install and configure
-Signed in as the service account:
+As an administrator (the code, git and `npm ci` belong to the administrators; the service account only reads them):
 
 ```powershell
 git clone https://github.com/vadymvezel/ceg-project-control.git C:\CEG\ceg-project-control
 cd C:\CEG\ceg-project-control
+npm ci
 ```
 
-With Microsoft 365 only: run `node scripts/set-entra-secret.mjs production` and paste the client secret when the script asks. It is saved encrypted in `data\entra-client.dpapi` and never in plain text.
+**Rights for the service account** (`CEG-UKR\svc-cegone`):
+
+| Where | Right | Why |
+|---|---|---|
+| `C:\CEG\ceg-project-control` (code) | Read & execute | runs the app |
+| `C:\CEG\ceg-project-control\data` | Modify | database (`ceg.sqlite` with its `-wal` and `-shm` files), daily backups in `data\backups\auto`, encrypted Zoho and other secrets (`*.dpapi`) |
+| the folder in `CEG_BACKUP_MIRROR`, if set | Modify | second copy of the daily backups |
+| its own profile (`%TEMP%`, `%APPDATA%\Microsoft\Protect`) | (default) | Windows DPAPI keys for the secrets; PowerShell, used for DPAPI and the AD lookup, writes temporary files there |
+
+The app writes nowhere else, provided `CEG_CONFIG_FILE` points into `data` (table below): otherwise it writes the Zoho connection settings to `config.local.json` in the code folder. It keeps no log files; what it prints goes to the service's output, which the service wrapper may write to a file (give that folder Modify too). When moving from the director's PC, copy `config.local.json` to `data\config.local.json`.
+
+With Microsoft 365 only: as the service account (`runas /user:CEG-UKR\svc-cegone powershell`, since the secret is encrypted for it), run `node scripts/set-entra-secret.mjs production` and paste the client secret when the script asks. It is saved encrypted in `data\entra-client.dpapi` and never in plain text.
 
 The app reads its settings from environment variables. Set them in the scheduled task (or service) that starts `node server.mjs`:
 
@@ -108,6 +120,7 @@ The app reads its settings from environment variables. Set them in the scheduled
 | `CEG_ENTRA_TENANT_ID` | Microsoft 365: the Directory (tenant) ID |
 | `CEG_ENTRA_CLIENT_ID` | Microsoft 365: the Application (client) ID |
 | `CEG_DEFAULT_ROLE` | Microsoft 365, optional: `Viewer` gives every company account read access without an assignment. Leave it unset if Assignment required = Yes |
+| `CEG_CONFIG_FILE` | `C:\CEG\ceg-project-control\data\config.local.json`, so the service writes only into `data` |
 | `CEG_BACKUP_MIRROR` | optional: a folder on another disk for a second copy of the daily backups (SQLite only) |
 | `CEG_DATABASE_URL` | optional: the PostgreSQL connection string, `postgresql://user:password@host:5432/db`. Without it the app uses the SQLite file in `data\`. It contains a password: keep it in the service's protected settings only |
 | `CEG_DATABASE_CA` | with PostgreSQL: path to the provider's CA certificate file, so the database server's certificate is verified |
@@ -136,9 +149,10 @@ To move the current data, stop the app on the director's PC and copy `data\ceg.s
 5. Keep the SQLite file as it was at the switch; it is the way back.
 
 ## 6. Start and update
-- **Start:** a scheduled task named exactly "CEG Project Control" (the technical name `update.ps1` uses) at startup that runs `node server.mjs` in the app folder, under the service account, with the variables above. Alternatively, a Windows service via NSSM.
-- **Updates:** `.\update.ps1` in the app folder, as described in [ENVIRONMENTS.md](ENVIRONMENTS.md). It backs up the database, runs all checks and rolls back by itself if the new version fails.
-- **Test copy:** a second clone with the variable `CEG_ENV=test` on port 8767, behind its own IIS site such as `https://ceg-one-test.ceg-ukr.local` (with Microsoft 365: its own app registration or a second redirect URI).
+- **Start:** a Windows service, name **`CEGOne`**, display name **CEG One**, automatic start, log on as `CEG-UKR\svc-cegone` (needs *Log on as a service* on this server only), running `node server.mjs` in the app folder with the variables above. Node is not a service program itself, so a wrapper such as NSSM or WinSW starts it; the wrapper must stop node when the service stops. `update.ps1` uses this service; the scheduled task "CEG Project Control" is only for the director's PC.
+- **Health check:** `http://127.0.0.1:8765/api/health` answers `{"app":"ceg-project-control",…,"ok":true}` without sign-in, for `update.ps1` and monitoring.
+- **Updates:** as an administrator, `.\update.ps1` in the app folder, as described in [ENVIRONMENTS.md](ENVIRONMENTS.md). It stops the service and waits until port 8765 is free, copies the database, switches the code, runs `npm ci` and all checks, starts the service again and rolls back by itself if anything fails. It never starts node as the administrator: without the service it stops with an error. Users are without the app for about 2 minutes.
+- **Test copy:** a second clone with the variable `CEG_ENV=test` on port 8767, run by a second service `CEGOneTest` (`.\update.ps1 -Environment test`), behind its own IIS site such as `https://ceg-one-test.ceg-ukr.local` (with Microsoft 365: its own app registration or a second redirect URI).
 
 ## 7. Check after setup
 1. Open the address from a domain PC: your name and role appear at the top right (with Microsoft 365, after signing in). A person outside the CEG One group sees "No access to CEG One". As the administrator, open **Users & access**: everyone who has opened the app is listed.
