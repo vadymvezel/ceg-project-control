@@ -1,4 +1,4 @@
-# Stops the running CEG Project Control server (only the process listening on its port) and starts it again hidden.
+# Stops the running CEG One server (only the process listening on its port) and starts it again hidden.
 $ErrorActionPreference = 'SilentlyContinue'
 Set-Location -LiteralPath $PSScriptRoot
 $port = if ($env:PORT) { [int]$env:PORT } else { 8765 }

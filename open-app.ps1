@@ -1,6 +1,6 @@
-# Opens CEG Project Control in its own Edge app window (no tabs).
+# Opens CEG One in its own Edge app window (no tabs).
 # Starts the server hidden in the background if it is not running yet.
-# Used by the "CEG Project Control" desktop / Start menu shortcuts.
+# Used by the desktop / Start menu shortcuts.
 $ErrorActionPreference = 'Stop'
 Set-Location -LiteralPath $PSScriptRoot
 $port = if ($env:PORT) { $env:PORT } else { '8765' }
@@ -15,7 +15,7 @@ if (-not (Test-CegServer)) {
   $node = (Get-Command node -ErrorAction SilentlyContinue).Source
   if (-not $node) {
     Add-Type -AssemblyName PresentationFramework
-    [System.Windows.MessageBox]::Show('Install Node.js 24 LTS from https://nodejs.org', 'CEG Project Control') | Out-Null
+    [System.Windows.MessageBox]::Show('Install Node.js 24 LTS from https://nodejs.org', 'CEG One') | Out-Null
     exit 1
   }
   Start-Process -FilePath $node -ArgumentList "`"$(Join-Path $PSScriptRoot 'server.mjs')`"" -WorkingDirectory $PSScriptRoot -WindowStyle Hidden

@@ -1,4 +1,4 @@
-# CEG Project Control 1.0
+# CEG One 1.1
 
 Local project control for the director of CEG-UKRAINE. Windows, Node.js 24+, SQLite, English interface. No AI calls, hosting fees or external application server.
 

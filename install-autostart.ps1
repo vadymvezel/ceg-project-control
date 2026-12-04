@@ -1,4 +1,4 @@
-# Starts CEG Project Control automatically when you sign in to Windows (hidden window).
+# Starts CEG One automatically when you sign in to Windows (hidden window). The task keeps its original name.
 # Run once:  powershell -ExecutionPolicy Bypass -File .\install-autostart.ps1
 # Remove:    powershell -ExecutionPolicy Bypass -File .\install-autostart.ps1 -Remove
 param([switch]$Remove)

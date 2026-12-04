@@ -1,6 +1,6 @@
 # Working rules for this repository
 
-CEG Project Control is used daily by CEG-UKRAINE staff. Real project data, Zoho access and manual planning must never be put at risk by development work.
+CEG One (formerly CEG Project Control) is used daily by CEG-UKRAINE staff. Real project data, Zoho access and manual planning must never be put at risk by development work.
 
 ## Environments
 - **production** (port 8765, `data/`) is real data. Never test, experiment or write test records there.

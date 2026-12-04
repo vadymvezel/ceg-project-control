@@ -31,7 +31,7 @@ test('HTTP local app: real-only workspace, manual persistence, CSRF, registers a
   const noAuth=await post('/api/sync?mode=live',{});assert.equal(noAuth.status,400);
   const csv=await fetch(origin+'/api/export?mode=live');assert.equal(csv.status,200);assert.match(csv.headers.get('content-type'),/text\/csv/);const csvText=await csv.text();assert.match(csvText,/Message sent through HTTP/);assert.match(csvText,/HTTP client/);assert.match(csvText,/2026-12-03/);assert.match(csvText,/Production total hours/);assert.doesNotMatch(csvText,/Checking hours/);
   const legacyCsv=await (await fetch(origin+'/api/export?mode=demo')).text();const csvLines=legacyCsv.split('\r\n'),totalColumn=csvLines[0].split(';').indexOf('"Production total hours"');assert.equal(csvLines.find(line=>line.includes('"26520"')).split(';')[totalColumn],'""');
-  const html=await fetch(origin+'/');assert.equal(html.status,200);const markup=await html.text();assert.match(markup,/CEG Project Control/);assert.doesNotMatch(markup,/DEMO|workspaceSwitch/);
+  const html=await fetch(origin+'/');assert.equal(html.status,200);const markup=await html.text();assert.match(markup,/<title>CEG One/);assert.doesNotMatch(markup,/DEMO|workspaceSwitch/);
   const emptyRegister=await (await fetch(origin+'/api/elements?mode=live&code=26520')).json();assert.equal(emptyRegister.available,false);
   const emptyMembers=await (await fetch(origin+'/api/members?mode=live&code=26520')).json();assert.equal(emptyMembers.available,false);
   const fixtureStore=await createStore(join(dir,'test.sqlite'));await importSnapshot(fixtureStore,snapshotFixture());await fixtureStore.db.close();

@@ -58,7 +58,7 @@ export function createAuth({store,tenantId,clientId,clientSecret,publicUrl,autho
    if(!(c.exp*1000>now()-120000))throw fail(401,'The sign-in token has expired. Sign in again.');
    if(!c.oid)throw fail(401,'The sign-in token has no user id.');
    const granted=(Array.isArray(c.roles)?c.roles:[]).filter(r=>roles.includes(r)).sort((a,b)=>roles.indexOf(b)-roles.indexOf(a))[0]||defaultRole;
-   if(!granted)throw fail(403,'Your Microsoft account has no role in CEG Project Control yet. Ask the administrator to assign Viewer, Planner or Admin.');
+   if(!granted)throw fail(403,'Your Microsoft account has no role in CEG One yet. Ask the administrator to assign Viewer, Planner or Admin.');
    const stamp=new Date(now()).toISOString(),name=String(c.name||c.preferred_username||'User').slice(0,120),email=c.preferred_username||c.email||null;
    await db.run('INSERT INTO auth_users(id,name,email,role,first_seen,last_seen) VALUES(?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name,email=excluded.email,role=excluded.role,last_seen=excluded.last_seen',c.oid,name,email,granted,stamp,stamp);
    await db.run('DELETE FROM auth_sessions WHERE expires_at<?',stamp);

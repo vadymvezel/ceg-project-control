@@ -1,9 +1,9 @@
-# Server setup with Microsoft 365 sign-in — guide for IT
+# CEG One: server setup with Microsoft 365 sign-in — guide for IT
 
-This page is for the IT administrator. The app is ready for the server; IT completes the steps below. No step needs a code change.
+This page is for the IT administrator. CEG One is the internal project and team planning app of CEG-UKRAINE (it reads Zoho Projects, read-only). The app is ready for the server; IT completes the steps below. No step needs a code change.
 
 ## What you get
-- **Address.** People open e.g. `https://ceg-control.<company domain>` from the office or VPN.
+- **Address.** People open e.g. `https://ceg-one.<company domain>` from the office or VPN.
 - **Sign-in.** Everyone signs in with their Microsoft 365 work account.
 - **Roles.** Access depends on the role you assign in Entra ID:
 
@@ -25,9 +25,9 @@ This page is for the IT administrator. The app is ready for the server; IT compl
 
 ## 2. Register the app in Microsoft Entra ID
 In the Entra admin center, go to **App registrations → New registration**:
-- **Name:** `CEG Project Control`.
+- **Name:** `CEG One`.
 - **Supported account types:** *Accounts in this organizational directory only* (single tenant).
-- **Redirect URI:** platform **Web**, `https://ceg-control.<domain>/auth/callback`.
+- **Redirect URI:** platform **Web**, `https://ceg-one.<domain>/auth/callback`.
 
 Then, in the app registration:
 - **Certificates & secrets → New client secret.** Copy the value now; Entra shows it only once.
@@ -41,8 +41,8 @@ Then, in the app registration:
 
 - **Overview.** Note the **Directory (tenant) ID** and **Application (client) ID**.
 
-In **Enterprise applications → CEG Project Control**:
-- **Users and groups.** Assign people or groups to the roles. Groups are easiest, e.g. `CEG-Control-Planners`.
+In **Enterprise applications → CEG One**:
+- **Users and groups.** Assign people or groups to the roles. Groups are easiest, e.g. `CEG-One-Planners`.
 - **Properties → Assignment required? = Yes.** People without an assignment are then stopped by Microsoft already.
 
 API permissions: the default `User.Read` (delegated) is enough. The app asks only for `openid profile email`.
@@ -64,7 +64,7 @@ The app reads its settings from environment variables. Set them in the scheduled
 |---|---|
 | `CEG_LISTEN` | `0.0.0.0`, or the server's own IP |
 | `PORT` | `8765`. Behind IIS, keep it internal and let IIS listen on 443 |
-| `CEG_PUBLIC_URL` | `https://ceg-control.<domain>`: the exact address people open, no trailing slash |
+| `CEG_PUBLIC_URL` | `https://ceg-one.<domain>`: the exact address people open, no trailing slash |
 | `CEG_AUTH` | `entra` |
 | `CEG_ENTRA_TENANT_ID` | the Directory (tenant) ID |
 | `CEG_ENTRA_CLIENT_ID` | the Application (client) ID |
@@ -77,14 +77,14 @@ The app reads its settings from environment variables. Set them in the scheduled
 
 ## 4. HTTPS
 Microsoft sign-in requires HTTPS. Recommended setup: IIS with URL Rewrite and Application Request Routing as a reverse proxy.
-- Site binding: `https://ceg-control.<domain>`, certificate from the company CA.
+- Site binding: `https://ceg-one.<domain>`, certificate from the company CA.
 - Rewrite every request to `http://127.0.0.1:8765/{R:1}`, and set `CEG_LISTEN=127.0.0.1` so only IIS can reach Node.
 - In ARR, turn **preserveHostHeader** on, or leave it off. The app accepts both the public host and `127.0.0.1:8765`.
 - Open port 443 for the office/VPN only.
 
 ## 5. Zoho
 The Zoho connection is per server, because its tokens are encrypted for the service account.
-1. In https://api-console.zoho.eu, add the redirect URI `https://ceg-control.<domain>/oauth/callback` to the existing client, or create a server-based client.
+1. In https://api-console.zoho.eu, add the redirect URI `https://ceg-one.<domain>/oauth/callback` to the existing client, or create a server-based client.
 2. In the app, a user with the **Admin** role opens **Zoho connection**, enters the client ID and secret, and approves read-only access.
 
 To move the current data, stop the app on the director's PC and copy `data\ceg.sqlite` into the server's `data\` folder before the first start. Do not copy `*.dpapi` files: they only work for the Windows account that created them.
@@ -97,9 +97,9 @@ To move the current data, stop the app on the director's PC and copy `data\ceg.s
 5. Keep the SQLite file as it was at the switch; it is the way back.
 
 ## 6. Start and update
-- **Start:** a scheduled task "CEG Project Control" at startup that runs `node server.mjs` in the app folder, under the service account, with the variables above. Alternatively, a Windows service via NSSM.
+- **Start:** a scheduled task named exactly "CEG Project Control" (the technical name `update.ps1` uses) at startup that runs `node server.mjs` in the app folder, under the service account, with the variables above. Alternatively, a Windows service via NSSM.
 - **Updates:** `.\update.ps1` in the app folder, as described in [ENVIRONMENTS.md](ENVIRONMENTS.md). It backs up the database, runs all checks and rolls back by itself if the new version fails.
-- **Test copy:** a second clone with the variable `CEG_ENV=test` on port 8767. In Entra, give it its own app registration, or add a second redirect URI such as `https://ceg-control-test.<domain>/auth/callback`.
+- **Test copy:** a second clone with the variable `CEG_ENV=test` on port 8767. In Entra, give it its own app registration, or add a second redirect URI such as `https://ceg-one-test.<domain>/auth/callback`.
 
 ## 7. Check after setup
 1. Open the address and sign in with a Microsoft account: your name and role appear at the top right.

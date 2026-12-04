@@ -29,7 +29,7 @@ Questions for IT:
 - **Server.** Is it Windows or Linux, and what are its name or address?
 - **Node.js.** Can Node.js 24+ be installed?
 - **Service account.** The app needs a Windows service or a scheduled task under a service account.
-- **Network.** We need a port reachable inside the office or VPN only, and an internal DNS name such as `ceg-control.<domain>`. HTTPS needs a certificate from the company CA or a reverse proxy (IIS / nginx).
+- **Network.** We need a port reachable inside the office or VPN only, and an internal DNS name such as `ceg-one.<domain>`. HTTPS needs a certificate from the company CA or a reverse proxy (IIS / nginx).
 - **Backups.** The `data/` folder must be included in server backups.
 
 Changes in the app:
@@ -64,6 +64,6 @@ Changes in the app:
 | Decision | Who | Recommendation |
 |---|---|---|
 | Server: Windows or Linux, and how it is reached | IT | Windows server with IIS reverse proxy and company certificate |
-| Entra ID app registration and groups | IT / M365 admin | Groups `CEG-Control-Viewers`, `-Planners`, `-Admins` |
+| Entra ID app registration and groups | IT / M365 admin | Groups `CEG-One-Viewers`, `-Planners`, `-Admins` |
 | Database | Director + IT | Supabase (EU) or IT's PostgreSQL; switch together with the move to the server |
 | Who may update production | Director | One named person runs `update.ps1` after a test check |

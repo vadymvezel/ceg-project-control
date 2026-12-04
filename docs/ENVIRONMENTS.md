@@ -4,7 +4,7 @@
 
 | Environment | Start | Address | Data | Zoho |
 |---|---|---|---|---|
-| **production** | scheduled task "CEG Project Control" or `npm start` | http://127.0.0.1:8765 | `data/ceg.sqlite` | connected, read-only |
+| **production** | scheduled task "CEG Project Control" (technical name, kept after the rename to CEG One) or `npm start` | http://127.0.0.1:8765 | `data/ceg.sqlite` | connected, read-only |
 | **development** | `npm run dev` | http://127.0.0.1:8766 | `data/dev/ceg.sqlite` | not connected |
 | **test** | `npm run test-env` | http://127.0.0.1:8767 | `data/test/ceg.sqlite` | not connected |
 

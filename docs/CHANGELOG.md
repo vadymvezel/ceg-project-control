@@ -2,6 +2,10 @@
 
 Newest first. Each entry says what changed for users, then technical notes.
 
+## 2026-12-04 — the app is now called CEG One
+- **Name:** CEG Project Control is renamed **CEG One**: browser tab, sidebar, logo, sign-in pages, messages and the IT guide. The example server address is now `ceg-one.<domain>`.
+- **Unchanged on purpose:** the Windows scheduled task keeps the name "CEG Project Control" (autostart and `update.ps1` use it), as do the project folder, the GitHub repository and the technical id `ceg-project-control`. Data and settings are not affected.
+
 ## 2026-12-04 — PostgreSQL support (phase 4, code)
 - **Database:** the app can store its data in PostgreSQL (Supabase or IT's server) instead of the SQLite file. Nothing changes until an address is set; production stays on SQLite for now. The sidebar shows which database is in use.
 - **Moving data:** `npm run copy-to-postgres` copies everything from SQLite in one transaction and checks every table row by row. Tried on a copy of the real data: complete and identical.

@@ -1,4 +1,4 @@
-# CEG Project Control — documentation
+# CEG One — documentation
 
 | Page | For whom | What it covers |
 |---|---|---|

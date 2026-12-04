@@ -12,7 +12,7 @@ try{
  const settings=config(root),client=protectedStore(join(dir,'data/oauth-client.dpapi')).read()||{},vault=protectedStore(join(dir,'data/oauth.dpapi')),tokens=vault.read();Object.assign(settings,{clientId:client.clientId||settings.clientId,clientSecret:client.clientSecret||settings.clientSecret});
  if(values.status){console.log(JSON.stringify({connected:!!tokens?.refresh_token,portal_id:tokens?.portalId||settings.portalId||null,region:settings.region,images_authorized:!!tokens?.refresh_token&&imageScopes.every(s=>grantedScopes(tokens).includes(s)),missing_scopes:imageScopes.filter(s=>!grantedScopes(tokens).includes(s))},null,2));}
  else{
-  if(!tokens?.refresh_token)throw Error('Connect Zoho in CEG Project Control first.');
+  if(!tokens?.refresh_token)throw Error('Connect Zoho in CEG One first.');
   const zoho=new Zoho(settings,tokens,t=>vault.write(t)),images=new InlineImages(zoho),folder=join(dir,'data/inline-images');await mkdir(folder,{recursive:true});
   if(values.upload){const receipt=join(folder,'upload-'+randomUUID()+'.json');const uploaded=await images.upload(resolve(values.upload),{responseFile:receipt.replace(/\.json$/,'.response.json')});atomicWrite(receipt,JSON.stringify(uploaded,null,2));console.log(JSON.stringify({receipt,...uploaded},null,2));}
   else if(values.url){if(!values.output)throw Error('Specify --output for the downloaded image.');console.log(JSON.stringify(await images.download(values.url,resolve(values.output)),null,2));}

@@ -76,7 +76,7 @@ const server=http.createServer(async(req,res)=>{
    if(u.pathname==='/auth/login')return redirect(res,auth.loginUrl(u.searchParams.get('return')));
    if(u.pathname==='/auth/callback'){try{const r=await auth.callback(Object.fromEntries(u.searchParams));return redirect(res,r.returnTo,{'Set-Cookie':r.cookie});}catch(e){return page(res,e.status||400,'Sign-in failed',e.message,['/auth/login','Try again']);}}
    if(u.pathname==='/auth/logout'){const clear=await auth.logout(req);await store.log('live',null,'signin',JSON.stringify({signedOut:user?.name||null}));return redirect(res,'/auth/signed-out',{'Set-Cookie':clear});}
-   if(u.pathname==='/auth/signed-out')return page(res,200,'Signed out','You have signed out of CEG Project Control.',['/auth/login','Sign in again']);
+   if(u.pathname==='/auth/signed-out')return page(res,200,'Signed out','You have signed out of CEG One.',['/auth/login','Sign in again']);
   }
   if(auth&&!openPaths.has(u.pathname)){
    if(!user)return req.method==='GET'&&!u.pathname.startsWith('/api/')?redirect(res,'/auth/login?return='+encodeURIComponent(u.pathname+u.search)):send(res,401,{error:'Sign in again.',signIn:'/auth/login'});
@@ -205,7 +205,7 @@ async function route(req,res,u,mode,user){
   send(res,404,{error:'Not found'});
  }catch(e){if(!res.headersSent)send(res,e.status||400,{error:e.message});}
 }
-server.listen(port,listen,()=>console.log(`CEG Project Control 1.1 · ${env.name} · ${origin}`));
+server.listen(port,listen,()=>console.log(`CEG One 1.1 · ${env.name} · ${origin}`));
 server.on('error',e=>{console.error(e.code==='EADDRINUSE'?`Port ${port} is occupied. Open ${origin} or close the other application.`:e.message);process.exit(1);});
 const backups=createBackupService({store,dir:process.env.CEG_BACKUP_DIR||join(dataDir,'backups','auto'),mirror:process.env.CEG_BACKUP_MIRROR||null});
 const timer=setInterval(()=>{connection.tick().catch(()=>{});backups.tick();},15000);timer.unref();

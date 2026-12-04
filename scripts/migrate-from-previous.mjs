@@ -1,4 +1,4 @@
-// Copies data from an earlier CEG Project Control folder into this one.
+// Copies data from the folder of an earlier version (CEG One, formerly CEG Project Control) into this one.
 // The source is only read (never changed). Usage:
 //   node scripts/migrate-from-previous.mjs ..\CEG_Project_Control_1_0 [--force]
 // Close this application first. The old copy may keep running, but do not run both at once afterwards
