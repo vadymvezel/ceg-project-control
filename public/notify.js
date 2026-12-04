@@ -25,7 +25,7 @@ export function createNotifier({api,onOpen,intervalMs=15000}){
  }
  function windows(i){
   if(!document.hidden||!system()||Notification.permission!=='granted')return;
-  try{const n=new Notification(headline(i),{body:[i.title,i.text].filter(Boolean).join('\n'),tag:'ceg-'+i.key,icon:'/ceg-mark.svg'});n.onclick=()=>{window.focus();n.close();onOpen(i.open);};}catch{}
+  try{const n=new Notification(headline(i),{body:[i.title,i.text].filter(Boolean).join('\n'),tag:'ceg-'+i.key,icon:'/ceg-one-mark.svg'});n.onclick=()=>{window.focus();n.close();onOpen(i.open);};}catch{}
  }
  // One-time offer to turn on Windows notifications (the browser only asks after a click).
  function offer(){

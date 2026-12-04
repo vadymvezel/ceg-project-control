@@ -2,6 +2,11 @@
 
 Newest first. Each entry says what changed for users, then technical notes.
 
+## 2026-12-04 — CEG One logo
+- **Logo:** the CEG One logo (building of lines, "CEG One") is at the top of the sidebar and on the sign-in and "No access" pages; the CEG-UKRAINE logo stays smaller below it.
+- **Tab icon:** the browser tab and Windows notifications show the building mark (`public/ceg-one-mark.svg`).
+- **Technical:** `public/ceg-one-logo.webp` (served as image/webp, open before sign-in); the picture's black margins are trimmed in CSS.
+
 ## 2026-12-04 — pop-up notifications
 - **Cards on the right:** a new Issues notification (mention, assignment, reply…), a direct message in Chat, or a Chat message that mentions @you appears as a card at the top right with who, where and the first words. A click opens the issue or the conversation. Cards fade after 10 seconds (they wait while the mouse is on them or the page is not in view); up to 4 at a time. Opening the app does not replay older messages; the bell still lists them.
 - **Windows notifications:** once, the app offers "Turn on"; after the browser's permission, a Windows notification appears while CEG One is in a background tab or the browser is minimised. It needs the browser to stay open with CEG One in a tab, and an https address (the office server) or this PC. Background tabs are checked about once a minute by the browser.

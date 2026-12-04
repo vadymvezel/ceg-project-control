@@ -680,3 +680,11 @@ body[data-env="test"]::before{background:#7c3aed}
 .notify-close{position:absolute;top:6px;right:8px;font-size:18px;color:#7b8b96;padding:2px 6px}.notify-close:hover{color:#172e4d}
 .notify-actions{display:flex;gap:8px;margin-top:10px}.notify-actions .primary,.notify-actions .button{padding:7px 12px}
 @keyframes notify-in{from{opacity:0;transform:translateX(30px)}to{opacity:1;transform:none}}
+
+.brand-one{display:block;width:178px;max-width:100%;aspect-ratio:1240/800;overflow:hidden;background:#000;border-radius:10px;box-shadow:0 4px 14px #0b1a2a33}
+.brand-one img{display:block;width:123.9%;height:auto;margin:-6.9% 0 0 -12.1%}
+.brand-company{display:block;width:118px;height:auto;margin:12px 0 0 2px;opacity:.85}
+.auth-card .brand-one{width:220px;margin:0 auto 6px}
+@media(max-width:1150px) and (min-width:761px){.brand-one{width:153px}.brand-company{width:100px}}
+@media(max-width:760px){.brand-one{width:96px;border-radius:7px}.brand-company{display:none}}
+.sidebar .brand{flex-direction:column;align-items:flex-start;gap:0}.brand-one,.brand-company{flex:none}
