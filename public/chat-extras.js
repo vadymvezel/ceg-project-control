@@ -59,3 +59,25 @@ export function reactionPicker(anchor,emojis,pick){
  document.addEventListener('mousedown',out,true);document.addEventListener('keydown',key,true);box.querySelector('button')?.focus();
  return close;
 }
+
+// Right-click menu of a message, like in Telegram: a row of reactions on top, then the actions.
+// items: [{icon,label,run,danger}]; null items are skipped. Arrows move, Enter picks, Esc or a click elsewhere closes.
+export function messageMenu(x,y,{emojis=[],react,items=[]}){
+ document.querySelector('.msg-menu')?.remove();document.querySelector('.react-pick')?.remove();
+ const box=document.createElement('div');box.className='msg-menu';box.setAttribute('role','menu');
+ const close=()=>{box.remove();document.removeEventListener('mousedown',out,true);document.removeEventListener('keydown',key,true);window.removeEventListener('blur',close);document.removeEventListener('scroll',close,true);};
+ const out=ev=>{if(!box.contains(ev.target))close();};
+ if(react&&emojis.length){const row=document.createElement('div');row.className='msg-menu-reacts';
+  for(const e of emojis){const b=document.createElement('button');b.type='button';b.textContent=e;b.setAttribute('role','menuitem');b.setAttribute('aria-label','React '+e);b.onclick=()=>{close();react(e);};row.append(b);}box.append(row);}
+ for(const it of items.filter(Boolean)){const b=document.createElement('button');b.type='button';b.className='msg-menu-item'+(it.danger?' danger':'');b.setAttribute('role','menuitem');
+  const i=document.createElement('span');i.className='msg-menu-ico';i.textContent=it.icon;const l=document.createElement('span');l.textContent=it.label;b.append(i,l);b.onclick=()=>{close();it.run();};box.append(b);}
+ const all=()=>[...box.querySelectorAll('button')];
+ const key=ev=>{const list=all(),at=list.indexOf(document.activeElement);
+  if(ev.key==='Escape'){ev.preventDefault();ev.stopPropagation();close();}
+  else if(ev.key==='ArrowDown'||ev.key==='ArrowUp'||ev.key==='Tab'){ev.preventDefault();const d=ev.key==='ArrowUp'||(ev.key==='Tab'&&ev.shiftKey)?-1:1;list[(at+d+list.length)%list.length]?.focus();}};
+ document.body.append(box);
+ const w=box.offsetWidth,h=box.offsetHeight;const vw=document.documentElement.clientWidth||window.innerWidth,vh=document.documentElement.clientHeight||window.innerHeight;box.style.left=Math.max(8,Math.min(vw-w-8,x))+'px';box.style.top=Math.max(8,Math.min(vh-h-8,y))+'px';
+ setTimeout(()=>{document.addEventListener('mousedown',out,true);document.addEventListener('scroll',close,true);},0);document.addEventListener('keydown',key,true);window.addEventListener('blur',close);
+ (box.querySelector('.msg-menu-item')||box.querySelector('button'))?.focus({preventScroll:true});
+ return close;
+}

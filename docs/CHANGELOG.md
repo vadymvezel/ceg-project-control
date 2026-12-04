@@ -2,6 +2,11 @@
 
 Newest first. Each entry says what changed for users, then technical notes.
 
+## 2026-12-04 — message menu on right-click, like Telegram
+- **Cleaner messages:** a message in Chat shows only the name, time, ticks and text (plus its quote, files and reactions). The small buttons above every message are gone.
+- **Right-click a message** (or press the menu key on a selected message, or hold a finger on a touch screen): a row of reactions on top, then Reply, Edit, Pin / Unpin, Copy text (or the selected part), Forward, Create task, Create issue and Delete. Edit and Delete appear only on your own messages. Esc or a click elsewhere closes it.
+- **Technical:** `messageMenu()` in `public/chat-extras.js`; the menu presses the message's own hidden buttons, so each action still has one code path. Task replies and Issues keep their buttons.
+
 ## 2026-12-04 — Chat like a messenger
 - **Reply:** ↩ over a message quotes it above your answer; a click on the quote scrolls to the original. Esc cancels.
 - **Reactions:** ☺ over a message opens 👍 ❤️ 😂 ✅ 👀 🙏 🔥 😮; the counts show under the message, the mouse shows who. A second click takes your reaction back.

@@ -742,3 +742,14 @@ body[data-env="test"]::before{background:#7c3aed}
 .fwd-list{display:grid;gap:2px;max-height:300px;overflow:auto}
 .chat-dialog input[type=search]{width:100%}
 .chat-pane .dlg-msg-top{flex-wrap:wrap;row-gap:2px}.chat-pane .chat-messages{overflow-x:hidden}
+
+/* Chat messages show only name, time and text; actions are in the right-click menu (like Telegram) */
+.chat-pane .dlg-msg>div>.dlg-msg-top>.m-acts,.chat-pane .dlg-msg>div>.dlg-msg-top>.m-issue,.chat-pane .dlg-msg>div>.dlg-msg-top>.m-tools{display:none}
+.chat-pane .dlg-msg[data-mid]{outline:none}.chat-pane .dlg-msg[data-mid]:focus-visible>div{box-shadow:0 0 0 2px #9dbbd9}
+.msg-menu{position:fixed;z-index:70;min-width:210px;padding:6px 0;background:#fff;border:1px solid #dfe6ee;border-radius:12px;box-shadow:0 10px 30px rgba(20,40,70,.2);display:grid}
+.msg-menu-reacts{display:flex;gap:2px;padding:2px 8px 8px;margin-bottom:4px;border-bottom:1px solid #eef2f6}
+.msg-menu-reacts button{border:0;background:none;font-size:20px;line-height:1;padding:4px;border-radius:50%;cursor:pointer;transition:transform .1s}
+.msg-menu-reacts button:hover,.msg-menu-reacts button:focus-visible{transform:scale(1.22);background:#eef4fb;outline:none}
+.msg-menu-item{display:flex;align-items:center;gap:14px;border:0;background:none;padding:8px 18px;font:inherit;font-size:14px;color:#1f2d3d;text-align:left;cursor:pointer}
+.msg-menu-item:hover,.msg-menu-item:focus-visible{background:#f0f4f9;outline:none}.msg-menu-ico{width:18px;text-align:center;color:#5b7189}
+.msg-menu-item.danger{color:#b4372f}.msg-menu-item.danger .msg-menu-ico{color:#b4372f}
