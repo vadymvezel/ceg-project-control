@@ -67,3 +67,12 @@ test('edit and delete: only the author; deleting a message removes its tasks; ta
  await assert.rejects(d.update({user:'master',id:t.id,title:'x'}),/author/);await d.update({user:'you',id:t.id,title:'Better'});assert.equal((await d.thread(t.id,'you')).thread.title,'Better');
  await assert.rejects(d.editMessage({user:'you',id:m.id,body:'x'}),/own/);await d.editMessage({user:'master',id:m.id,body:'changed'});assert.equal((await d.thread(t.id,'you')).messages.find(x=>x.id===m.id).body,'changed');
  await assert.rejects(d.remove({user:'master',id:t.id}),/author/);await d.deleteMessage({user:'master',id:m.id});await d.remove({user:'you',id:t.id});await assert.rejects(d.thread(t.id,'you'),/not found/i);});
+test('read ticks: your own messages say who has opened the conversation since; others\' messages carry none',async()=>{const {chat}=await make(),ch=(await chat.tree('you')).groups[0].children[0].id;
+ const dm=(await chat.dm('you','master')).channel.id;const a=(await chat.send({user:'you',id:dm,body:'First'})).id;
+ let mine=(await chat.messages('you',dm)).messages.find(m=>m.id===a);assert.deepEqual(mine.readBy,[],'sent, not read yet');
+ await chat.messages('master',dm);
+ const b=(await chat.send({user:'you',id:dm,body:'Second'})).id;
+ const list=(await chat.messages('you',dm)).messages;assert.deepEqual(list.find(m=>m.id===a).readBy,['master'],'read after the other person opened it');assert.deepEqual(list.find(m=>m.id===b).readBy,[],'a later message is not read yet');
+ await chat.send({user:'master',id:dm,body:'Reply'});assert.equal((await chat.messages('you',dm)).messages.find(m=>m.author==='master').readBy,undefined,'no ticks on messages of others');
+ const c=(await chat.send({user:'you',id:ch,body:'To the channel'})).id;await chat.messages('master',ch);await chat.messages('vadym',ch);
+ assert.deepEqual((await chat.messages('you',ch)).messages.find(m=>m.id===c).readBy,['master','vadym'],'in a channel: everyone who opened it');});

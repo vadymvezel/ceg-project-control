@@ -614,6 +614,7 @@ body.page-dialogs .intro,body.page-dialogs #notice,body.page-dialogs footer{disp
 .is-desc>.m-tools{position:absolute;top:2px;right:2px}
 .tk-actions .m-tools,.tk-meta .m-tools{margin-left:auto}
 .m-edited{opacity:.6;font-style:italic;margin-left:6px}
+.m-read{margin-left:6px;padding-right:3px;color:#9aa7b0;font-size:11px;font-weight:700;letter-spacing:-4px;cursor:default}.m-read.read{color:#2876b9}
 form.m-edit{display:grid;gap:6px;margin:4px 0}
 form.m-edit textarea{width:100%;box-sizing:border-box;font:inherit;padding:6px 8px;border:1px solid var(--line,#c9d0dc);border-radius:8px;resize:vertical}
 .m-edit-btns{display:flex;gap:6px}

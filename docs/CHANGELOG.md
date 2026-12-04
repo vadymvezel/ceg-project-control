@@ -2,6 +2,11 @@
 
 Newest first. Each entry says what changed for users, then technical notes.
 
+## 2026-12-04 — read ticks in Chat
+- **Ticks on your messages:** one grey ✓ means sent, not read yet; two blue ✓✓ mean read. In a direct message that is the other person; in a channel at least one person, and the mouse over the ticks shows who ("Read by …").
+- **Read** means the person opened that conversation after the message arrived (the same moment the unread count clears). Older messages get ticks too, from what people have already opened.
+- **Technical:** `chat.messages()` adds `readBy` (from `chat_reads`, no schema change) to your own messages; `public/chat.js` draws the ticks and re-renders when they change.
+
 ## 2026-12-04 — Windows notifications while you work in other programs
 - **Fix:** Windows notifications came only for a background tab or a minimised browser. When CEG One was open but behind another program (Outlook, Tekla…), the browser still counts the page as visible, so nothing appeared in Windows. They now come whenever CEG One is not the window in front.
 - **🔕 at the top:** while Windows notifications are off, a bell with a slash next to the Issues bell turns them on (also after "Not now"). If the browser blocks them, it explains how to allow them for the site.

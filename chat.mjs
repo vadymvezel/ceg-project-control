@@ -82,6 +82,10 @@ export async function createChat(store,people=createPeople(store)){
    const refs=ids.length?await db.all(`SELECT id,title,status,classification,source_message FROM dialog_threads WHERE source_message IN (${marks(ids.length)}) ORDER BY id`,...ids):[];
    const talk={};for(const x of refs)talk[x.id]=(await db.all('SELECT id,author,body,image,kind,created_at,edited_at FROM dialog_messages WHERE thread_id=? ORDER BY id',x.id)).slice(1);
    for(const r of rows)r.issues=refs.filter(x=>x.source_message===r.id).map(x=>({id:x.id,title:x.title,status:x.status,classification:x.classification,comments:talk[x.id]||[]}));
+   // Read ticks on your own messages: who else has opened the conversation since the message was sent.
+   const mine=rows.filter(r=>r.author===by),chans=[...new Set(mine.map(r=>r.channel_id))];
+   const reads=chans.length?await db.all(`SELECT "user",channel_id,last_message_id FROM chat_reads WHERE channel_id IN (${marks(chans.length)}) AND "user"<>? ORDER BY "user"`,...chans,by):[];
+   for(const r of mine)r.readBy=reads.filter(x=>x.channel_id===r.channel_id&&x.last_message_id>=r.id).map(x=>x.user);
    return {channel:c,parent,path,rollup,messages:rows,tasks};},
   async dm(by,withUser){await user(by);await user(withUser);if(by===withUser)throw bad('Choose another person');const key=[by,withUser].sort().join('|');
    await db.tx(async()=>{if(!await db.get("SELECT 1 x FROM chat_channels WHERE kind='dm' AND dm_key=?",key))await insert(null,'dm',null,key,by,key);});
