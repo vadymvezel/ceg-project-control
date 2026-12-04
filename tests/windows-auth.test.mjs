@@ -58,7 +58,9 @@ test('Windows sign-in: entry group, fixed administrator, Planner by default, rol
  await assert.rejects(auth.session(req('CEG-UKR\\gone')),e=>e.status===403&&/disabled/.test(e.message));
  await assert.rejects(auth.session(req('CEG-UKR\\nobody')),e=>e.status===403&&/not found/.test(e.message));
  await assert.rejects(auth.session(req('OTHER\\olena')),e=>e.status===403&&/Only CEG-UKR/.test(e.message));
- await assert.rejects(auth.session(req('olena')),e=>e.status===403);
+ await assert.rejects(auth.session(req('olena')),e=>e.status===403&&/account name "olena", which CEG One cannot read/.test(e.message),'the refusal shows what IIS sent');
+ await assert.rejects(auth.session(req('')),e=>e.status===403&&/empty account name.*LOGON_USER/.test(e.message),'an empty header points IT to the IIS authentication settings');
+ await assert.rejects(auth.session(req('a\nb')),e=>!/\n/.test(e.message),'control characters are not echoed');
  await assert.rejects(auth.session(req('CEG-UKR\\olena','10.0.0.5')),e=>e.status===403&&/only from IIS/.test(e.message),'header from the network is ignored');
  const down=createWindowsAuth({store,...settings,directory:async()=>{throw Error('LDAP server unavailable');}});
  await assert.rejects(down.session(req('CEG-UKR\\olena')),e=>e.status===503&&/domain directory/.test(e.message));

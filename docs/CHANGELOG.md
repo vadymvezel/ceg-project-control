@@ -2,6 +2,11 @@
 
 Newest first. Each entry says what changed for users, then technical notes.
 
+## 2026-12-04 — clearer "No access" when IIS sends no usable account
+- **No access page:** when IIS passes an account name that is not `DOMAIN\login`, the page now shows what IIS sent; when it sends nothing, the page says so and points IT to the site's authentication settings. Found on the first start of the office server, where the page only said "Expected DOMAIN\login".
+- **IT guide:** SERVER_SETUP step 2W lists what each refusal means and how to check the service through `/api/health`.
+- **Technical:** `unreadable(raw)` in `windows-auth.mjs`; control characters are replaced, and long values cut to 80 characters.
+
 ## 2026-12-04 — the server runs CEG One as a Windows service
 - **Service:** on the server, CEG One runs as the Windows service `CEGOne` ("CEG One") under `CEG-UKR\svc-cegone`, as IT asked; no batch logon right is needed.
 - **update.ps1:** uses the service (Stop-Service / Start-Service); the scheduled task only on the director's PC; never starts production as the person running the update (Zoho secrets belong to the service account, and new files in data\ would get the wrong owner). It stops the app and waits for the port before copying the database and switching code, so the copy is consistent and `npm ci` never changes files of a running app. Start failures roll back. New `-ServiceName`/`-TaskName`.

@@ -55,6 +55,12 @@ IIS checks who the person is and tells the app; the app reads the person's name,
 </rule>
 ```
 
+**If the page says "No access to CEG One"**, it names the reason:
+- *IIS sent an empty account name*: the rule ran without a signed-in person. Check that this site has *Windows Authentication* on and *Anonymous Authentication* off, and that the rule is on this site (not only at server level).
+- *IIS sent the account name "…"*: the rule passes another form of the name. It must be `CEG-UKR\login`, which is what `{LOGON_USER}` gives with Windows Authentication.
+- *not in the CEG One group*: add the person to `CEG_ACCESS_GROUP`. Group changes reach the app within 5 minutes.
+- `https://ceg-one.ceg-ukr.local/api/health` should answer `{"app":"ceg-project-control",…,"ok":true}` after the Windows sign-in; it shows that IIS reaches the service.
+
 4. **Browsers:** add `https://ceg-one.ceg-ukr.local` to the *Local intranet* zone by Group Policy (Site to Zone Assignment List), so Edge and Chrome sign in silently instead of asking for a password.
 
 The app trusts the `X-CEG-User` header only from 127.0.0.1, and refuses to start in this mode unless `CEG_LISTEN=127.0.0.1`. Nobody can reach Node directly, so only IIS can send the header. "Sign out" is not offered: the browser would sign in again by itself. The top right shows who is signed in and the role.

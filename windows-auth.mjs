@@ -15,6 +15,13 @@ const loopback=new Set(['127.0.0.1','::1','::ffff:127.0.0.1']);
 const fail=(status,message)=>Object.assign(Error(message),{status});
 // DOMAIN\login; the login is a sAMAccountName (no \ / " [ ] : ; | = , + * ? < > @ or spaces).
 const ACCOUNT=/^([A-Za-z0-9][A-Za-z0-9.-]{0,63})\\([^\\/"[\]:;|=,+*?<>@\s]{1,64})$/;
+// What the "No access" page says when the header holds no DOMAIN\login, with what IIS actually sent, so IT can see at
+// once whether the rewrite rule passes nothing ({LOGON_USER} empty) or another form of the name.
+export function unreadable(raw){
+ const value=String(Array.isArray(raw)?raw.join(', '):raw??'').replace(/[\x00-\x1f\x7f]/g,'?').trim();
+ if(!value)return 'IIS sent an empty account name, so the rewrite rule did not get the signed-in person ({LOGON_USER} is empty). In IIS, check that this site has Windows Authentication on and Anonymous Authentication off (docs/SERVER_SETUP.md, step 2W).';
+ return `IIS sent the account name "${value.length>80?value.slice(0,80)+'…':value}", which CEG One cannot read. Expected DOMAIN\\login, for example CEG-UKR\\login.`;
+}
 export function parseAccount(value){const m=ACCOUNT.exec(String(value||'').trim());return m?{domain:m[1].toUpperCase(),login:m[2].toLowerCase()}:null;}
 
 // admins: ['CEG-UKR\\ovv', …]; accessGroup: the AD group whose members may enter (nested groups count).
@@ -55,7 +62,7 @@ export function createWindowsAuth({store,domain,accessGroup,admins,directory,now
    const raw=req.headers[HEADER];if(raw===undefined)return null;
    if(!loopback.has(req.socket?.remoteAddress))throw fail(403,'The sign-in header is accepted only from IIS on this server.');
    const account=parseAccount(raw);
-   if(!account)throw fail(403,'IIS sent an account name CEG One cannot read. Expected DOMAIN\\login.');
+   if(!account)throw fail(403,unreadable(raw));
    if(account.domain!==domain)throw fail(403,`Only ${domain} accounts can use CEG One.`);
    const who=await resolve(account),{role,hiddenTabs}=who.admin?{role:'Admin',hiddenTabs:[]}:await access.of(who.account);
    const user={...who,role,hiddenTabs};
