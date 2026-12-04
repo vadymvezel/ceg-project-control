@@ -53,7 +53,8 @@ Files in `public/` named `*-data.js` (`project-data.js`, `schedule-data.js`, `te
 | `comments` | Project notes | Users |
 | `calendar_forecasts` | Forecast periods per section | Users |
 | `team_assignments`, `team_timeoff`, `team_holidays`, `team_people` | Team planning | Users |
-| dialogs / chat tables | Messages | Users |
+| dialogs / chat tables | Messages, chat tasks, reactions, pinned messages | Users |
+| `chat_files` | Files attached in Chat (base64, up to 10 MB each) | Users |
 | `events` | Audit log of every change and sync | System |
 
 Rule: Zoho data can always be re-read; user data cannot. User data is never overwritten by sync, every change goes to `events`, and the daily backup plus the pre-update copy protect it.

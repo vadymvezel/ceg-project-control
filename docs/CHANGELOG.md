@@ -2,6 +2,17 @@
 
 Newest first. Each entry says what changed for users, then technical notes.
 
+## 2026-12-04 — Chat like a messenger
+- **Reply:** ↩ over a message quotes it above your answer; a click on the quote scrolls to the original. Esc cancels.
+- **Reactions:** ☺ over a message opens 👍 ❤️ 😂 ✅ 👀 🙏 🔥 😮; the counts show under the message, the mouse shows who. A second click takes your reaction back.
+- **Files of any type:** 📎 Attach (or drop files on the conversation, or paste) sends PDF, DWG, IFC, Excel, Word, ZIP…, up to 5 files of 10 MB each and 20 MB per message. Pictures show in the message; other files are cards that download. One picture alone is still sent as an image in the message.
+- **Search:** the box at the top of the Chat panel finds words in messages and file names in all channels and in your own direct messages (the newest 60). A click opens the conversation at that message.
+- **Pinned messages:** 📌 pins a message for everyone in the conversation; the yellow bar at the top lists them, a click jumps to the message, × unpins. Logged in the Activity log.
+- **Forward:** ↪ sends a copy (text, image, files) to another channel or person, with an optional comment; the copy says "Forwarded from" the first author.
+- **Online and typing:** a green dot by people who have CEG One open (in Direct messages and next to the name in a direct conversation), and "Vadim is typing…" under the messages.
+- **Reading older messages:** a conversation no longer jumps to the bottom when it is redrawn while you are reading higher up.
+- **Technical:** migration 6 adds `chat_messages.reply_to`, `forwarded_from`, `pinned_at`, `pinned_by` and the tables `chat_reactions`, `chat_files` (base64 in the database, so backups, the copy to PostgreSQL and the server include them). New routes `/api/chat/message/react|pin|forward`, `/api/chat/search`, `/api/chat/file`, `/api/chat/typing`, `/api/chat/live`. Files are served as downloads (`application/octet-stream`, `attachment`) except PNG/JPEG/GIF/WebP pictures, and only to people who can see the conversation. Online and typing are kept in memory only. `public/chat-extras.js`.
+
 ## 2026-12-04 — @ suggestions, names and @handles, lighter message box
 - **@ like in messengers:** typing `@` (or `Task@`) in Chat or Issues opens a list of people under the box; `@all` (everyone in the channel) is on top in channels. Arrows or the mouse choose, Enter or Tab inserts, Esc closes. The row of @name / Task@name buttons under the box is gone; a short hint stays.
 - **@all:** a Chat message with `@all` in a channel notifies everyone who has Chat open (pop-up and Windows notification).

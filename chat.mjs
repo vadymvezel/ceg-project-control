@@ -9,6 +9,18 @@ const isProduction=c=>!!(c&&c.parent_id&&c.production);
 const clean=(v,max)=>String(v??'').replace(/\s+/g,' ').trim().slice(0,max);
 const bad=(m,status=400)=>Object.assign(new Error(m),{status});
 const marks=n=>Array(n).fill('?').join(',');
+// Messenger features: the reactions offered, file limits and how long "online" and "typing…" last.
+export const reactions=['👍','❤️','😂','✅','👀','🙏','🔥','😮'];
+export const fileLimits={count:5,each:10*1024*1024,total:20*1024*1024};
+const ONLINE_MS=70000,TYPING_MS=6000;
+const fileName=v=>String(v??'').replace(/[\u0000-\u001f\u007f<>:"/\\|?*]+/g,'_').replace(/^[.\s]+/,'').trim().slice(0,120)||'file';
+function filesOf(list){
+ if(list==null)return [];if(!Array.isArray(list))throw bad('Files must be a list');if(list.length>fileLimits.count)throw bad(`Up to ${fileLimits.count} files in one message`);
+ let total=0;return list.map(f=>{const raw=String(f?.data??'').replace(/^data:[^,]*;base64,/,'');if(!raw||!/^[A-Za-z0-9+/]+={0,2}$/.test(raw))throw bad('A file could not be read');
+  const size=Math.floor(raw.length*3/4)-(raw.endsWith('==')?2:raw.endsWith('=')?1:0);if(size>fileLimits.each)throw bad(`“${fileName(f.name)}” is larger than 10 MB`);total+=size;if(total>fileLimits.total)throw bad('Files in one message must be under 20 MB together');
+  return {name:fileName(f.name),type:String(f?.type||'').slice(0,100).replace(/[^\w.+/-]/g,'')||'application/octet-stream',size,data:raw};});
+}
+const snippet=t=>String(t??'').replace(/^⚙\s*/,'').replace(/\s+/g,' ').trim().slice(0,160);
 export async function createChat(store,people=createPeople(store)){
  const {db}=store;
  let seeding=false;
@@ -34,6 +46,29 @@ export async function createChat(store,people=createPeople(store)){
  const msgRow=async id=>{const m=await db.get('SELECT * FROM chat_messages WHERE id=?',Number(id));if(!m)throw bad('Message not found',404);return m;};
  const ownMessage=async(by,id)=>{await user(by);const m=await msgRow(id);access(by,await channel(m.channel_id));if(m.author!==by)throw bad('You can change only your own messages',403);if(String(m.body).startsWith('⚙'))throw bad('System notes cannot be changed',403);return m;};
  const taskRow=async id=>{const t=await db.get('SELECT * FROM chat_tasks WHERE id=?',Number(id));if(!t)throw bad('Task not found',404);return t;};
+ // Who is online and who is typing: kept in memory only (it is gone after a restart, which is fine for this).
+ const seen=new Map(),typingNow=new Map();
+ const touch=by=>{seen.set(by,Date.now());};
+ const visibleTo=async(by,id)=>{const c=await channel(id);access(by,c);return c;};
+ // Reply quotes, reactions, files and the forwarded-from name for the messages being shown.
+ async function enrich(rows){
+  if(!rows.length)return rows;const ids=rows.map(r=>r.id),q=marks(ids.length);
+  const reacts=await db.all(`SELECT message_id,emoji,"user",created_at FROM chat_reactions WHERE message_id IN (${q}) ORDER BY created_at,"user"`,...ids);
+  const files=await db.all(`SELECT id,message_id,name,type,size FROM chat_files WHERE message_id IN (${q}) ORDER BY id`,...ids);
+  const want=[...new Set(rows.map(r=>r.reply_to).filter(Boolean))],have=new Map(rows.map(r=>[r.id,r]));
+  const missing=want.filter(id=>!have.has(id)),more=missing.length?await db.all(`SELECT id,author,body,image FROM chat_messages WHERE id IN (${marks(missing.length)}) ORDER BY id`,...missing):[];
+  for(const m of more)have.set(m.id,m);
+  const quoteFiles=want.length?await db.all(`SELECT message_id,name FROM chat_files WHERE message_id IN (${marks(want.length)}) ORDER BY id`,...want):[];
+  for(const r of rows){
+   const mine=reacts.filter(x=>x.message_id===r.id),order=[...new Set(mine.map(x=>x.emoji))];
+   r.reactions=order.map(e=>({emoji:e,users:mine.filter(x=>x.emoji===e).map(x=>x.user)}));
+   r.files=files.filter(f=>f.message_id===r.id).map(({message_id,...f})=>f);
+   if(r.reply_to){const o=have.get(r.reply_to);r.reply=o?{id:o.id,author:o.author,authorName:await userName(o.author),text:snippet(o.body),image:!!o.image,file:quoteFiles.find(f=>f.message_id===o.id)?.name||null}:{id:r.reply_to,deleted:true};}
+   if(r.forwarded_from)r.forwardedName=await userName(r.forwarded_from);
+  }
+  return rows;
+ }
+ const dropMessages=async ids=>{if(!ids.length)return;const q=marks(ids.length);await db.run(`DELETE FROM chat_reactions WHERE message_id IN (${q})`,...ids);await db.run(`DELETE FROM chat_files WHERE message_id IN (${q})`,...ids);};
  const systemNote=(t,by,text)=>db.run('INSERT INTO chat_messages(channel_id,author,body,created_at,task_id) VALUES(?,?,?,?,?)',t.channel_id,by,'⚙ '+text,now(),t.id);
  async function addChannels({by,code='',names=[]}){
   await user(by);code=clean(code,40);
@@ -64,15 +99,15 @@ export async function createChat(store,people=createPeople(store)){
  }
  const unreadSql='(SELECT COUNT(*) FROM chat_messages m WHERE m.channel_id=c.id AND m.author<>? AND m.id>COALESCE((SELECT last_message_id FROM chat_reads r WHERE r."user"=? AND r.channel_id=c.id),0))';
  const api={
-  config:()=>({workspace:workspaceChannel,projectPresets}),
+  config:()=>({workspace:workspaceChannel,projectPresets,reactions,fileLimits}),
   async tree(by){
-   await user(by);const rows=await db.all(`SELECT c.id,c.parent_id,c.code,c.name,c.production,${unreadSql} unread FROM chat_channels c WHERE c.kind='channel' ORDER BY c.id`,by,by);
+   await user(by);touch(by);const rows=await db.all(`SELECT c.id,c.parent_id,c.code,c.name,c.production,${unreadSql} unread FROM chat_channels c WHERE c.kind='channel' ORDER BY c.id`,by,by);
    const openTasks=async g=>{const ids=await family(g.id);return (await db.get(`SELECT COUNT(*) n FROM chat_tasks WHERE status='Open' AND channel_id IN (${marks(ids.length)})`,...ids)).n;};
    const groups=[];
    for(const g of rows.filter(r=>!r.parent_id))groups.push({...g,tasks:await openTasks(g),issues:g.code?(await db.get("SELECT COUNT(*) n FROM dialog_threads WHERE code=? AND status<>'Closed'",g.code)).n:0,children:rows.filter(r=>r.parent_id===g.id).map(c=>({...c,production:isProduction(c),children:rows.filter(x=>x.parent_id===c.id)}))});
    groups.sort((a,b)=>(a.code?1:0)-(b.code?1:0)||b.code.localeCompare(a.code));
    const dms=[];
-   for(const u of (await people.list()).filter(u=>u.id!==by)){const key=[by,u.id].sort().join('|'),c=await db.get(`SELECT c.id,${unreadSql} unread,(SELECT body FROM chat_messages m WHERE m.channel_id=c.id ORDER BY id DESC LIMIT 1) preview FROM chat_channels c WHERE c.kind='dm' AND c.dm_key=?`,by,by,key);dms.push({user:u.id,name:u.name,role:u.role,id:c?.id||null,unread:c?.unread||0,preview:c?.preview||''});}
+   for(const u of (await people.list()).filter(u=>u.id!==by)){const key=[by,u.id].sort().join('|'),c=await db.get(`SELECT c.id,${unreadSql} unread,(SELECT body FROM chat_messages m WHERE m.channel_id=c.id ORDER BY id DESC LIMIT 1) preview FROM chat_channels c WHERE c.kind='dm' AND c.dm_key=?`,by,by,key);dms.push({user:u.id,name:u.name,role:u.role,online:Date.now()-(seen.get(u.id)||0)<ONLINE_MS,id:c?.id||null,unread:c?.unread||0,preview:c?.preview||''});}
    return {groups,dms};
   },
   async messages(by,id){const c=await channel(id);await user(by);access(by,c);await markRead(by,c.id);
@@ -86,14 +121,22 @@ export async function createChat(store,people=createPeople(store)){
    const mine=rows.filter(r=>r.author===by),chans=[...new Set(mine.map(r=>r.channel_id))];
    const reads=chans.length?await db.all(`SELECT "user",channel_id,last_message_id FROM chat_reads WHERE channel_id IN (${marks(chans.length)}) AND "user"<>? ORDER BY "user"`,...chans,by):[];
    for(const r of mine)r.readBy=reads.filter(x=>x.channel_id===r.channel_id&&x.last_message_id>=r.id).map(x=>x.user);
-   return {channel:c,parent,path,rollup,messages:rows,tasks};},
+   await enrich(rows);touch(by);
+   const fam=rollup?await family(c.id):[c.id],pinned=await db.all(`SELECT id,channel_id,author,body,image,created_at,pinned_at,pinned_by FROM chat_messages WHERE channel_id IN (${marks(fam.length)}) AND pinned_at IS NOT NULL AND task_id IS NULL ORDER BY pinned_at DESC`,...fam);
+   for(const p of pinned){p.authorName=await userName(p.author);p.text=snippet(p.body);delete p.body;p.image=!!p.image;}
+   return {channel:c,parent,path,rollup,messages:rows,tasks,pinned};},
   async dm(by,withUser){await user(by);await user(withUser);if(by===withUser)throw bad('Choose another person');const key=[by,withUser].sort().join('|');
    await db.tx(async()=>{if(!await db.get("SELECT 1 x FROM chat_channels WHERE kind='dm' AND dm_key=?",key))await insert(null,'dm',null,key,by,key);});
    return api.messages(by,(await db.get("SELECT id FROM chat_channels WHERE kind='dm' AND dm_key=?",key)).id);},
-  async send({user:by,id,body,image}){await user(by);const c=await channel(id),text=String(body??'').trim().slice(0,4000),img=imageOf(image);if(!text&&!img)throw bad('Write a message first');access(by,c);
+  async send({user:by,id,body,image,replyTo,files}){await user(by);const c=await channel(id),text=String(body??'').trim().slice(0,4000),img=imageOf(image),att=filesOf(files);if(!text&&!img&&!att.length)throw bad('Write a message first');access(by,c);
+   // A reply quotes a message of the same conversation (or, in Tickets, of one of its element channels).
+   let reply=null;if(replyTo){const o=await msgRow(replyTo),fam=isProduction(c)?await family(c.id):[c.id],up=c.parent_id?await channel(c.parent_id):null;
+    if(!(fam.includes(o.channel_id)||(isProduction(up)&&o.channel_id===up.id))||o.task_id)throw bad('You can reply only to a message of this conversation');reply=o.id;}
    const found=[];for(const m of text.matchAll(taskRe))found.push([m[1],await resolveUser(m[1])]);
+   typingNow.get(c.id)?.delete(by);touch(by);
    return db.tx(async()=>{
-    const mid=await db.insert('INSERT INTO chat_messages(channel_id,author,body,created_at,image) VALUES(?,?,?,?,?)',c.id,by,text,now(),img);await markRead(by,c.id);
+    const mid=await db.insert('INSERT INTO chat_messages(channel_id,author,body,created_at,image,reply_to) VALUES(?,?,?,?,?,?)',c.id,by,text,now(),img,reply);await markRead(by,c.id);
+    for(const f of att)await db.insert('INSERT INTO chat_files(message_id,name,type,size,data,created_at) VALUES(?,?,?,?,?,?)',mid,f.name,f.type,f.size,f.data,now());
     const tasks=[],unknown=[],seen=new Set(),title=text.replace(taskRe,' ').replace(/\s+/g,' ').trim().slice(0,300)||'(see message)';
     for(const [name,u] of found){if(!u){unknown.push(name);continue;}if(seen.has(u.id))continue;seen.add(u.id);const at=now();tasks.push(await db.insert('INSERT INTO chat_tasks(message_id,channel_id,author,assignee,title,created_at,updated_at) VALUES(?,?,?,?,?,?,?)',mid,c.id,by,u.id,title,at,at));}
     if(tasks.length)await audit(`${by} created ${tasks.length} task(s) in chat “${c.name}”: ${title.slice(0,80)}`);store.touch?.();return {id:mid,tasks,unknown};
@@ -118,24 +161,65 @@ export async function createChat(store,people=createPeople(store)){
    });
    return {task:await decorate(await taskRow(t.id))};},
   async deleteTask({user:by,id}){await user(by);const t=await taskRow(id),c=await channel(t.channel_id);access(by,c);if(by!==t.author)throw bad('Only the author can delete the task',403);
-   await db.tx(async()=>{await db.run('DELETE FROM chat_messages WHERE task_id=?',t.id);await db.run('DELETE FROM chat_tasks WHERE id=?',t.id);await audit(`${by} deleted chat task #${t.id}: ${t.title.slice(0,80)}`);});
+   await db.tx(async()=>{await dropMessages((await db.all('SELECT id FROM chat_messages WHERE task_id=? ORDER BY id',t.id)).map(r=>r.id));await db.run('DELETE FROM chat_messages WHERE task_id=?',t.id);await db.run('DELETE FROM chat_tasks WHERE id=?',t.id);await audit(`${by} deleted chat task #${t.id}: ${t.title.slice(0,80)}`);});
    return {removed:t.id};},
-  async editMessage({user:by,id,body}){const m=await ownMessage(by,id),text=String(body??'').trim().slice(0,4000);if(!text&&!m.image)throw bad('Write a message first');
+  async editMessage({user:by,id,body}){const m=await ownMessage(by,id),text=String(body??'').trim().slice(0,4000);if(!text&&!m.image&&!await db.get('SELECT 1 x FROM chat_files WHERE message_id=?',m.id))throw bad('Write a message first');
    await db.tx(async()=>{await db.run('UPDATE chat_messages SET body=?,edited_at=? WHERE id=?',text,now(),m.id);
     if(!m.task_id){const title=text.replace(taskRe,' ').replace(/\s+/g,' ').trim().slice(0,300)||'(see message)';await db.run('UPDATE chat_tasks SET title=?,updated_at=? WHERE message_id=?',title,now(),m.id);}});
    store.touch?.();return {id:m.id};},
   async deleteMessage({user:by,id}){const m=await ownMessage(by,id);
-   await db.tx(async()=>{for(const t of await db.all('SELECT id FROM chat_tasks WHERE message_id=?',m.id)){await db.run('DELETE FROM chat_messages WHERE task_id=?',t.id);await db.run('DELETE FROM chat_tasks WHERE id=?',t.id);}await db.run('DELETE FROM chat_messages WHERE id=?',m.id);await audit(`${by} deleted a chat message`);});
+   await db.tx(async()=>{for(const t of await db.all('SELECT id FROM chat_tasks WHERE message_id=?',m.id)){await dropMessages((await db.all('SELECT id FROM chat_messages WHERE task_id=? ORDER BY id',t.id)).map(r=>r.id));await db.run('DELETE FROM chat_messages WHERE task_id=?',t.id);await db.run('DELETE FROM chat_tasks WHERE id=?',t.id);}await dropMessages([m.id]);await db.run('DELETE FROM chat_messages WHERE id=?',m.id);await audit(`${by} deleted a chat message`);});
    return {removed:m.id};},
   async replyTask({user:by,id,body,image}){await user(by);const t=await taskRow(id),c=await channel(t.channel_id);access(by,c);const text=String(body??'').trim().slice(0,4000),img=imageOf(image);if(!text&&!img)throw bad('Write a comment first');
    const mid=await db.insert('INSERT INTO chat_messages(channel_id,author,body,created_at,task_id,image) VALUES(?,?,?,?,?,?)',c.id,by,text,now(),t.id,img);store.touch?.();return {id:mid};},
+  // A reaction is on or off per person and emoji: a second click takes it back.
+  async react({user:by,id,emoji}){await user(by);const m=await msgRow(id);await visibleTo(by,m.channel_id);if(!reactions.includes(emoji))throw bad('Choose one of the offered reactions');if(String(m.body).startsWith('⚙'))throw bad('System notes take no reactions');
+   const on=await db.get('SELECT 1 x FROM chat_reactions WHERE message_id=? AND "user"=? AND emoji=?',m.id,by,emoji);
+   if(on)await db.run('DELETE FROM chat_reactions WHERE message_id=? AND "user"=? AND emoji=?',m.id,by,emoji);
+   else await db.run('INSERT INTO chat_reactions(message_id,"user",emoji,created_at) VALUES(?,?,?,?) ON CONFLICT(message_id,"user",emoji) DO NOTHING',m.id,by,emoji,now());
+   store.touch?.();return {id:m.id,emoji,on:!on};},
+  // Pinned messages show at the top of the conversation for everyone in it; anyone in it can pin or unpin.
+  async pin({user:by,id,pinned=true}){await user(by);const m=await msgRow(id),c=await visibleTo(by,m.channel_id);if(m.task_id||String(m.body).startsWith('⚙'))throw bad('Choose a normal message');
+   await db.run('UPDATE chat_messages SET pinned_at=?,pinned_by=? WHERE id=?',pinned?now():null,pinned?by:null,m.id);
+   await audit(`${by} ${pinned?'pinned':'unpinned'} a message in chat “${c.kind==='dm'?'direct message':c.name}”: ${snippet(m.body).slice(0,80)}`);return {id:m.id,pinned:!!pinned};},
+  // Forward: a copy (text, image, files) goes to another channel or person, marked with who wrote it first.
+  async forward({user:by,id,to,with:withUser,comment}){await user(by);const m=await msgRow(id);await visibleTo(by,m.channel_id);if(m.task_id||String(m.body).startsWith('⚙'))throw bad('Choose a normal message');
+   let target;if(withUser){await user(withUser);if(withUser===by)throw bad('Choose another person');const key=[by,withUser].sort().join('|');
+    await db.tx(async()=>{if(!await db.get("SELECT 1 x FROM chat_channels WHERE kind='dm' AND dm_key=?",key))await insert(null,'dm',null,key,by,key);});target=await db.get("SELECT * FROM chat_channels WHERE kind='dm' AND dm_key=?",key);}
+   else target=await visibleTo(by,to);
+   const note=String(comment??'').trim().slice(0,4000);
+   const mid=await db.tx(async()=>{
+    if(note)await db.insert('INSERT INTO chat_messages(channel_id,author,body,created_at) VALUES(?,?,?,?)',target.id,by,note,now());
+    const nid=await db.insert('INSERT INTO chat_messages(channel_id,author,body,created_at,image,forwarded_from) VALUES(?,?,?,?,?,?)',target.id,by,m.body,now(),m.image,m.forwarded_from||m.author);
+    for(const f of await db.all('SELECT name,type,size,data FROM chat_files WHERE message_id=? ORDER BY id',m.id))await db.insert('INSERT INTO chat_files(message_id,name,type,size,data,created_at) VALUES(?,?,?,?,?,?)',nid,f.name,f.type,f.size,f.data,now());
+    await markRead(by,target.id);await audit(`${by} forwarded a chat message to “${target.kind==='dm'?'direct message':target.name}”`);return nid;});
+   return {id:mid,channel:target.id,dm:target.kind==='dm'};},
+  // A file attached to a message, for downloading; only for people who can see the conversation.
+  async file(by,id){await user(by);const f=await db.get('SELECT * FROM chat_files WHERE id=?',Number(id));if(!f)throw bad('File not found',404);const m=await msgRow(f.message_id);await visibleTo(by,m.channel_id);return {name:f.name,type:f.type,size:f.size,data:Buffer.from(f.data,'base64')};},
+  // Search the text and file names of messages in every channel and in your own direct messages.
+  async search(by,query){await user(by);const q=String(query??'').trim().slice(0,100);if(q.length<2)return {query:q,results:[]};
+   const like='%'+q.replace(/[!%_]/g,c=>'!'+c)+'%';
+   const rows=await db.all(`SELECT m.id,m.channel_id,m.author,m.body,m.created_at,m.image,c.kind,c.name,c.dm_key FROM chat_messages m JOIN chat_channels c ON c.id=m.channel_id
+    WHERE m.task_id IS NULL AND m.body NOT LIKE '⚙%' AND (c.kind<>'dm' OR c.dm_key LIKE ? OR c.dm_key LIKE ?)
+    AND (LOWER(m.body) LIKE LOWER(?) ESCAPE '!' OR EXISTS(SELECT 1 FROM chat_files f WHERE f.message_id=m.id AND LOWER(f.name) LIKE LOWER(?) ESCAPE '!'))
+    ORDER BY m.id DESC LIMIT 60`,by+'|%','%|'+by,like,like);
+   const out=[];for(const r of rows){const c=await channel(r.channel_id),dm=r.kind==='dm',other=dm?r.dm_key.split('|').find(x=>x!==by):null;
+    out.push({id:r.id,channel:r.channel_id,dm,with:other,author:r.author,authorName:await userName(r.author),created_at:r.created_at,text:String(r.body).slice(0,400),image:!!r.image,
+     files:(await db.all('SELECT name FROM chat_files WHERE message_id=? ORDER BY id',r.id)).map(f=>f.name),where:dm?await userName(other):(await pathOf(c)).map(x=>x.name).join(' › ')});}
+   return {query:q,results:out};},
+  // "…is typing" and "online": the browser reports typing while a person writes, and asks for both every few seconds.
+  async typing({user:by,id}){await user(by);const c=await visibleTo(by,id);touch(by);if(!typingNow.has(c.id))typingNow.set(c.id,new Map());typingNow.get(c.id).set(by,Date.now());return {ok:true};},
+  async live(by,ids){await user(by);touch(by);const t=Date.now(),typing={};
+   for(const raw of String(ids||'').split(',').slice(0,6)){const id=Number(raw);if(!id)continue;try{await visibleTo(by,id);}catch{continue;}
+    const who=[...(typingNow.get(id)||new Map()).entries()].filter(([u,at])=>u!==by&&t-at<TYPING_MS).map(([u])=>u);if(who.length)typing[id]=await Promise.all(who.map(async u=>({id:u,name:await userName(u)})));}
+   return {online:[...seen.entries()].filter(([u,at])=>u!==by&&t-at<ONLINE_MS).map(([u])=>u).sort(),typing};},
   create:addChannels,createProduction:addProduction,
   async info(id){const ids=await family(id);return {channels:ids.length,messages:(await db.get(`SELECT COUNT(*) n FROM chat_messages WHERE channel_id IN (${marks(ids.length)})`,...ids)).n};},
   async rename({user:by,id,name}){await user(by);const c=await channel(id);if(c.kind!=='channel')throw bad('Only channels can be renamed');const n=clean(name,c.parent_id?40:80);if(!n)throw bad('Write a name first');
    const clash=await db.get("SELECT id FROM chat_channels WHERE kind='channel' AND id<>? AND COALESCE(parent_id,0)=? AND LOWER(name)=LOWER(?)",c.id,c.parent_id||0,n);if(clash)throw bad(`“${n}” already exists here`);
    await db.run('UPDATE chat_channels SET name=? WHERE id=?',n,c.id);await audit(`${by} renamed chat channel “${c.name}” to “${n}”`);return {id:c.id,name:n};},
   async remove({user:by,id}){await user(by);const c=await channel(id);if(c.kind!=='channel')throw bad('Only channels can be deleted');const ids=await family(c.id),q=marks(ids.length),count=await api.info(c.id);
-   await db.tx(async()=>{await db.run(`DELETE FROM chat_tasks WHERE channel_id IN (${q})`,...ids);await db.run(`DELETE FROM chat_messages WHERE channel_id IN (${q})`,...ids);await db.run(`DELETE FROM chat_reads WHERE channel_id IN (${q})`,...ids);await db.run(`DELETE FROM chat_channels WHERE id IN (${q})`,...ids);
+   await db.tx(async()=>{await dropMessages((await db.all(`SELECT id FROM chat_messages WHERE channel_id IN (${q}) ORDER BY id`,...ids)).map(r=>r.id));await db.run(`DELETE FROM chat_tasks WHERE channel_id IN (${q})`,...ids);await db.run(`DELETE FROM chat_messages WHERE channel_id IN (${q})`,...ids);await db.run(`DELETE FROM chat_reads WHERE channel_id IN (${q})`,...ids);await db.run(`DELETE FROM chat_channels WHERE id IN (${q})`,...ids);
     await audit(`${by} deleted chat channel “${c.name}” (${count.channels} channel(s), ${count.messages} message(s))`);});
    return {removed:ids,...count};},
   standardElements:()=>standardElements

@@ -168,5 +168,7 @@ To move the current data, stop the app on the director's PC and copy `data\ceg.s
 5. Windows only: from another PC, call `http://<server>:8765` directly: it must not answer (Node listens on 127.0.0.1 only).
 
 ## Known limits
+
+- **Files in Chat:** one message can carry up to 20 MB of files, about 28 MB as a request. IIS accepts up to 30,000,000 bytes by default (Request Filtering → `maxAllowedContentLength`); if it was lowered on the server, set it back to at least 30000000 for the CEG One site, or larger files will fail with an error 404.13.
 - **Chat and Dialogs** use the signed-in person. Each person gets an @handle from their first name, transliterated to Latin if needed (Олена → @olena). A person appears in the list of people after their first sign-in.
 - **Role changes:** Windows domain: changes on Users & access apply at once; adding or removing someone from the CEG One group within 5 minutes. Microsoft 365: at the person's next sign-in; sessions last up to 12 hours.
