@@ -115,6 +115,15 @@ test('Windows sign-in on the server: IIS header, Users & access, closed tabs, au
   assert.equal((await post('/api/chat/message',{text:'hi'},'CEG-UKR\\olena',boss.csrf)).status,403,'another person\'s token is refused');
   const events=await (await get('/api/events?kind=access','CEG-UKR\\ovv')).json(),rows=Array.isArray(events)?events:events.events;
   assert.match(String(rows[0].actor||''),/Vadym Director/,'the access change names the administrator');
+  // Name and @handle in Chat, set by the administrator on Users & access.
+  await get('/api/dialogs/users','CEG-UKR\\olena');
+  const chatPerson=(await (await get('/api/access','CEG-UKR\\ovv')).json()).people.find(p=>p.id==='windows:ceg-ukr\\olena');
+  assert.equal(chatPerson.chat.custom,false);assert.ok(chatPerson.chat.handle);
+  assert.equal((await post('/api/access/person',{id:chatPerson.id,name:'Olena K',handle:'olenak'},'CEG-UKR\\olena',olena.csrf)).status,403,'only the administrator renames');
+  const renamed=await post('/api/access/person',{id:chatPerson.id,name:'Olena K',handle:'olenak'},'CEG-UKR\\ovv',boss.csrf);assert.equal(renamed.status,200);
+  assert.deepEqual((await renamed.json()).handle,'olenak');
+  const seen=(await (await get('/api/dialogs/users','CEG-UKR\\ovv')).json()).find(u=>u.handle==='olenak');assert.equal(seen.name,'Olena K');
+  assert.equal((await state('CEG-UKR\\olena')).user.name,'Olena K','the top bar shows the given name');
   const signins=await (await get('/api/events?kind=signin','CEG-UKR\\ovv')).json(),srows=Array.isArray(signins)?signins:signins.events;
   const entry=srows.map(e=>({...e,m:JSON.parse(e.message)})).find(e=>e.m.account==='CEG-UKR\\olena');
   assert.equal(entry?.m.name,'Олена Коваленко');assert.match(String(entry.actor||''),/Олена Коваленко/,'the sign-in entry names the person');

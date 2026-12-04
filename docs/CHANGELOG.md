@@ -2,6 +2,13 @@
 
 Newest first. Each entry says what changed for users, then technical notes.
 
+## 2026-12-04 — @ suggestions, names and @handles, lighter message box
+- **@ like in messengers:** typing `@` (or `Task@`) in Chat or Issues opens a list of people under the box; `@all` (everyone in the channel) is on top in channels. Arrows or the mouse choose, Enter or Tab inserts, Esc closes. The row of @name / Task@name buttons under the box is gone; a short hint stays.
+- **@all:** a Chat message with `@all` in a channel notifies everyone who has Chat open (pop-up and Windows notification).
+- **Names and @handles (Users & access):** the administrator gives each person the name shown everywhere (e.g. Vadim instead of the domain name OVV) and the @handle (e.g. @vadim). The person's old @handle keeps working, so earlier messages and tasks still point at them, and a new sign-in name from AD no longer replaces the given name. The top bar shows the given name. People appear on the page from their first visit.
+- **Message box:** a thin light border with a soft blue glow when typing, instead of the thick black frame.
+- **Technical:** migration 5 adds `people.display_name` and `people.handle` (the id stays); `people.rename()` (checked, unique, reserved words refused, logged as kind `people`) and `byHandle()`; `POST /api/access/person` (Admin); mentions, Task@ and notifications accept the id or the handle; `public/mention.js` (`attachMentions`, `mentionMarkup`).
+
 ## 2026-12-04 — read ticks in Chat
 - **Ticks on your messages:** one grey ✓ means sent, not read yet; two blue ✓✓ mean read. In a direct message that is the other person; in a channel at least one person, and the mouse over the ticks shows who ("Read by …").
 - **Read** means the person opened that conversation after the message arrived (the same moment the unread count clears). Older messages get ticks too, from what people have already opened.

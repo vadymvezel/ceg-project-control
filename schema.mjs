@@ -53,7 +53,12 @@ UPDATE dialog_threads SET status='Closed' WHERE status='Resolved';
 UPDATE chat_channels SET production=1 WHERE kind='channel' AND parent_id IS NOT NULL AND production IS NULL AND (LOWER(name) IN ('tickets','production') OR id IN (SELECT parent_id FROM chat_channels WHERE parent_id IS NOT NULL AND kind='channel'));`},
  // Role and closed tabs per person, set by the administrator on the Users & access screen (Windows sign-in).
  {id:4,name:'access',sql:()=>`
-CREATE TABLE IF NOT EXISTS access(account TEXT PRIMARY KEY,role TEXT NOT NULL,hidden_tabs TEXT NOT NULL DEFAULT '[]',version INTEGER NOT NULL,updated_at TEXT NOT NULL);`}
+CREATE TABLE IF NOT EXISTS access(account TEXT PRIMARY KEY,role TEXT NOT NULL,hidden_tabs TEXT NOT NULL DEFAULT '[]',version INTEGER NOT NULL,updated_at TEXT NOT NULL);`},
+ // Name and @handle the administrator gives a person (Users & access). The sign-in name stays in name; the person's id
+ // stays what it was, so old messages, tasks and @mentions keep pointing at them.
+ {id:5,name:'people-display-name-and-handle',sql:()=>`
+ALTER TABLE people ADD COLUMN display_name TEXT;
+ALTER TABLE people ADD COLUMN handle TEXT;`}
 ];
 
 // Brings the database to the latest migration. Returns the ids that ran now.

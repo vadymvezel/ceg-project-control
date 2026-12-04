@@ -17,7 +17,7 @@ export function createDialogs(store,people=createPeople(store)){
  const audit=(code,message)=>{store.touch?.();return store.log('live',code,'dialog',message);};
  const notify=(to,thread,messageId,reason,at)=>db.run('INSERT INTO dialog_notifications("user",thread_id,message_id,reason,created_at) VALUES(?,?,?,?,?)',to,thread,messageId,reason,at);
  async function notifyAbout(thread,message,by,text,extra={}){
-  const known=new Set((await people.list()).map(p=>p.id)),sent=new Map();for(const id of mentionsOf(text,known))if(id!==by)sent.set(id,'mention');
+  const known=new Map((await people.list()).flatMap(p=>[[p.id,p.id],[p.handle,p.id]])),sent=new Map();for(const id of mentionsOf(text,known).map(h=>known.get(h)))if(id!==by)sent.set(id,'mention');
   if(extra.assigned&&extra.assigned!==by)sent.set(extra.assigned,'assigned');
   for(const id of [thread.author,thread.assignee])if(id&&id!==by&&!sent.has(id))sent.set(id,extra.status?'status':extra.solution?'solution':'reply');
   const at=now();for(const [to,reason] of sent)await notify(to,thread.id,message,reason,at);

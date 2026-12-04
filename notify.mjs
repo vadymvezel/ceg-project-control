@@ -17,7 +17,9 @@ export function createNotifyFeed(store,people){
   const nextD=Math.max(d,(await db.get('SELECT MAX(id) m FROM dialog_notifications WHERE "user"=?',me))?.m||0);
   let nextC=c;
   if(chat){
-   const mention=new RegExp(`(^|[^a-z0-9_])@${escapeRe(me)}(?![a-z0-9_])`,'i');
+   // @me by id or chosen handle, or @all (everyone in a channel).
+   const self=await people.get?.(me),names=[...new Set([me,self?.handle||me,'all'])].map(escapeRe).join('|');
+   const mention=new RegExp(`(^|[^a-z0-9_])@(${names})(?![a-z0-9_])`,'i');
    const rows=await db.all('SELECT m.id,m.channel_id,m.author,m.body,m.created_at,c.kind,c.dm_key,c.name,c.code FROM chat_messages m JOIN chat_channels c ON c.id=m.channel_id WHERE m.id>? ORDER BY m.id LIMIT 200',c);
    for(const m of rows){
     nextC=Math.max(nextC,m.id);if(m.author===me)continue;

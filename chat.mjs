@@ -26,7 +26,7 @@ export async function createChat(store,people=createPeople(store)){
  const imageOf=v=>{if(!v)return null;const t=String(v);if(t.length>1400000||!/^data:image\/(png|jpeg|webp|gif);base64,[A-Za-z0-9+/=]+$/.test(t))throw bad('The image must be a PNG, JPEG, WebP or GIF under 1 MB');return t;};
  // Task@name inside a message creates a task for that person; the name is the user id or the first name.
  const taskRe=/\bTask\s*@([\p{L}\d._-]+)/giu;
- const resolveUser=async n=>{const k=String(n).toLowerCase();return (await people.list()).find(u=>u.id===k||u.name.toLowerCase()===k||u.name.toLowerCase().split(/\s+/).includes(k));};
+ const resolveUser=async n=>{const k=String(n).toLowerCase();return (await people.list()).find(u=>u.id===k||u.handle===k||u.name.toLowerCase()===k||u.name.toLowerCase().split(/\s+/).includes(k));};
  const pathOf=async c=>{const p=[];for(let x=c;x;x=x.parent_id?await channel(x.parent_id):null)p.unshift(x);return p;};
  const decorate=async t=>{const c=await channel(t.channel_id),chain=await pathOf(c),root=chain[0];const dm=c.kind==='dm';
   return {...t,authorName:await userName(t.author),assigneeName:await userName(t.assignee),project:dm?'':root.code||'',projectName:dm?'Direct messages':root.name,path:dm?['Direct message']:chain.slice(1).map(x=>x.name),channelName:dm?'Direct message':c.name,hasImage:!!(await db.get('SELECT 1 x FROM chat_messages WHERE id=? AND image IS NOT NULL',t.message_id)),replies:(await db.get("SELECT COUNT(*) n FROM chat_messages WHERE task_id=? AND body NOT LIKE '⚙%'",t.id)).n};};

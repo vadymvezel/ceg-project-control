@@ -1,4 +1,5 @@
 // Dialogs tab: problems, input data and comments per project, with @mentions, notifications and a test "sign in as" switch.
+import {attachMentions,mentionMarkup} from './mention.js';
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const kinds={problem:'Issue',input:'Input data',comment:'Comment'},statuses=['Open','OVV to check','Sent to CEG-TX','Sent to A/E/GC','Closed'],classifications=['Architectural','STRUCTURAL','MEP','ELEVATOR','Embeds & inserts','Precast','Eng: connections','Eng: design','STEEL','MODEL'],packages=['General','Foundation','Horizontal','Vertical','Stairs','Masters','Production'];
 const when=iso=>new Date(iso).toLocaleString('en-GB',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit',hour12:false,timeZone:'Europe/Kyiv'});
@@ -40,19 +41,19 @@ export function createDialogs({api,projects,onOpenProject,rootSelector='#dialogs
   $$('#dlgList .dlg-item').forEach(b=>b.onclick=()=>open(Number(b.dataset.id)));
    if(board&&!selected&&!creating)renderBoard(items);
  }
- const mentionHtml=text=>esc(text).replace(new RegExp('@('+users.map(u=>u.id).join('|')+')\\b','gi'),(m,id)=>`<span class="dlg-mention">@${esc(name(id.toLowerCase()))}</span>`);
+ const mentionHtml=text=>mentionMarkup(text,users,esc);
  async function open(id){creating=false;selected=id;await renderThread();await refreshList();bell();}
  async function renderThread(){
   const {thread:t,messages}=await api(`/api/dialogs/thread?id=${selected}&user=${me}`);
   $('#dlgMain').innerHTML=`<div class="dlg-head"><div><span class="dlg-kind k-${t.kind}">${kinds[t.kind]}</span><h2>${esc(t.title)}</h2><p>${board?'<button class="linkbutton" id="dlgBack">← Board</button> · ':''}<button class="linkbutton" id="dlgProjectLink">${esc(projectName(t.code))}</button>${t.classification?' · <b>'+esc(t.classification)+'</b>':''}${t.package?' · '+esc(t.package):''}${t.revision?' · <b>'+esc(t.revision)+'</b>':''} · opened by ${esc(name(t.author))}, ${when(t.created_at)}</p></div>
    <div class="dlg-controls"><label>Status<select id="dlgSet">${statuses.map(s=>`<option ${s===t.status?'selected':''}>${s}</option>`).join('')}</select></label><label>Classification<select id="dlgClassSet">${classifications.map(s=>`<option ${s===t.classification?'selected':''}>${esc(s)}</option>`).join('')}</select></label><label>Assigned to<select id="dlgAssignee">${userOptions(t.assignee,'Nobody')}</select></label></div></div>
    <div class="dlg-messages" id="dlgMessages">${messages.map(m=>`<article class="dlg-msg ${m.author===me?'mine':''} ${m.body.startsWith('⚙')?'system':''}"><span class="dlg-avatar">${esc(initials(m.author))}</span><div><div class="dlg-msg-top"><b>${esc(name(m.author))}</b><small>${when(m.created_at)}</small></div>${m.body?`<p>${mentionHtml(m.body)}</p>`:''}${imgHtml(m)}</div></article>`).join('')||'<p class="dlg-empty">No messages yet.</p>'}</div>
-   <form id="dlgReply" class="dlg-compose"><textarea id="dlgText" rows="3" maxlength="4000" placeholder="Write a message. Type @name to notify someone… (Ctrl+Enter to send)"></textarea>${pimg[selected]?`<div class="tk-preview"><img src="${esc(pimg[selected])}" alt="Image to send"><button type="button" data-pimg-x aria-label="Remove image">×</button></div>`:''}<div class="dlg-compose-actions"><span>${users.map(u=>`<button type="button" class="button small" data-mention="${u.id}">@${esc(u.name)}</button>`).join('')}<button type="button" class="button small" data-pimg-attach title="Attach an image (or paste with Ctrl+V)">📎 Image</button><input type="file" accept="image/*" hidden data-pimg-file></span><button class="primary" type="submit">Send</button></div><p class="dlg-error" id="dlgReplyErr" role="alert"></p></form>`;
+   <form id="dlgReply" class="dlg-compose"><textarea id="dlgText" rows="3" maxlength="4000" placeholder="Write a message. Type @name to notify someone… (Ctrl+Enter to send)"></textarea>${pimg[selected]?`<div class="tk-preview"><img src="${esc(pimg[selected])}" alt="Image to send"><button type="button" data-pimg-x aria-label="Remove image">×</button></div>`:''}<div class="dlg-compose-actions"><span><button type="button" class="button small" data-pimg-attach title="Attach an image (or paste with Ctrl+V)">📎 Image</button><input type="file" accept="image/*" hidden data-pimg-file></span><button class="primary" type="submit">Send</button></div><p class="dlg-error" id="dlgReplyErr" role="alert"></p></form>`;
    const box=$('#dlgMessages');box.scrollTop=box.scrollHeight;
   $('#dlgProjectLink').onclick=()=>onOpenProject?.(t.code);
   $('#dlgBack')?.addEventListener('click',()=>{selected=null;renderMain();refreshList();});$('#dlgClassSet').onchange=e=>change({classification:e.target.value});
    $('#dlgSet').onchange=e=>change({status:e.target.value});$('#dlgAssignee').onchange=e=>change({assignee:e.target.value});
-  $$('#dlgReply [data-mention]').forEach(b=>b.onclick=()=>{const ta=$('#dlgText');ta.value+=(ta.value&&!ta.value.endsWith(' ')?' ':'')+'@'+b.dataset.mention+' ';ta.focus();});
+  attachMentions($('#dlgText'),{people:()=>users.filter(u=>u.id!==me).map(u=>({handle:u.handle||u.id,name:u.name}))});
   $('#dlgText').onkeydown=e=>{if(e.key==='Enter'&&(e.ctrlKey||e.metaKey)){e.preventDefault();$('#dlgReply').requestSubmit();}};
   const err=m=>{$('#dlgReplyErr').textContent=m;},file=$('#dlgReply [data-pimg-file]'),pick=async f=>{try{const keep=$('#dlgText').value;pimg[selected]=await readImage(f);await renderThread();$('#dlgText').value=keep;$('#dlgText').focus();}catch(e){err(e.message);}};
    $('#dlgReply [data-pimg-attach]').onclick=()=>file.click();file.onchange=()=>file.files[0]&&pick(file.files[0]);
