@@ -2,6 +2,12 @@
 
 Newest first. Each entry says what changed for users, then technical notes.
 
+## 2026-12-04 — Windows notifications while you work in other programs
+- **Fix:** Windows notifications came only for a background tab or a minimised browser. When CEG One was open but behind another program (Outlook, Tekla…), the browser still counts the page as visible, so nothing appeared in Windows. They now come whenever CEG One is not the window in front.
+- **🔕 at the top:** while Windows notifications are off, a bell with a slash next to the Issues bell turns them on (also after "Not now"). If the browser blocks them, it explains how to allow them for the site.
+- **Still needed:** the browser stays open with CEG One in a tab or app window. On the server, Edge must not put the site to sleep (Settings → System and performance → never put these sites to sleep, or the `SleepingTabsBlockedForUrls` policy for `https://ceg-one.ceg-ukr.local`), and Windows "Do not disturb" hides them.
+- **Technical:** `windowsState()` and `away()` in `public/notify.js` (away = `document.hidden` or no `document.hasFocus()`); card countdown waits while away.
+
 ## 2026-12-04 — clearer "No access" when IIS sends no usable account
 - **No access page:** when IIS passes an account name that is not `DOMAIN\login`, the page now shows what IIS sent; when it sends nothing, the page says so and points IT to the site's authentication settings. Found on the first start of the office server, where the page only said "Expected DOMAIN\login".
 - **IT guide:** SERVER_SETUP step 2W lists what each refusal means and how to check the service through `/api/health`.

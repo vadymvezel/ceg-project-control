@@ -38,3 +38,13 @@ test('notification feed: issues, direct messages and mentions for the right pers
  assert.deepEqual((await feed('master',r.cursor)).items,[],'skipped Chat messages are not shown later either');
  assert.deepEqual((await feed('master',{d:'x',c:1})).items,[],'a broken cursor starts over');
 });
+
+test('Windows notifications: when they can be shown, and that a window behind another program counts as away',async()=>{
+ const {windowsState,away}=await import('../public/notify.js');
+ assert.equal(windowsState({}),'unsupported');
+ assert.equal(windowsState({Notification:{permission:'granted'},isSecureContext:false}),'insecure','plain http on the network');
+ for(const p of ['granted','denied','default'])assert.equal(windowsState({Notification:{permission:p},isSecureContext:true}),p);
+ assert.equal(away({hidden:true,hasFocus:()=>true}),true,'background tab or minimised');
+ assert.equal(away({hidden:false,hasFocus:()=>false}),true,'another program in front: the reported case');
+ assert.equal(away({hidden:false,hasFocus:()=>true}),false,'looking at CEG One: cards only');
+});
