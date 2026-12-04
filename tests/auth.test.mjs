@@ -15,7 +15,7 @@ const TENANT='tenant-test',CLIENT='client-test';
 const jwt=claims=>['{"alg":"none"}',JSON.stringify(claims),''].map(s=>Buffer.from(s).toString('base64url')).join('.');
 
 test('roles: Viewer reads and talks, Planner edits, Admin manages Zoho',()=>{
- assert.equal(requiredRole('GET','/api/state'),'Viewer');assert.equal(requiredRole('GET','/api/connection'),'Viewer');
+ assert.equal(requiredRole('GET','/api/state'),'Viewer');assert.equal(requiredRole('GET','/api/connection'),'Admin');
  assert.equal(requiredRole('POST','/api/comments'),'Viewer');assert.equal(requiredRole('POST','/api/chat/message'),'Viewer');
  assert.equal(requiredRole('POST','/api/team/assignment'),'Planner');assert.equal(requiredRole('POST','/api/manual'),'Planner');assert.equal(requiredRole('POST','/api/sync'),'Planner');
  assert.equal(requiredRole('POST','/api/connection/config'),'Admin');assert.equal(requiredRole('POST','/api/oauth/start'),'Admin');assert.equal(requiredRole('POST','/api/disconnect'),'Admin');assert.equal(requiredRole('GET','/oauth/callback'),'Admin');
@@ -53,7 +53,7 @@ test('Microsoft sign-in: PKCE, token checks, sessions, roles, CSRF and audit act
   assert.equal(planner.location,'/?tab=team','returns to the page that was asked for');
   assert.equal(lastExchange.get('redirect_uri'),origin+'/auth/callback');
   const state=await (await get('/api/state',planner.cookie)).json();
-  assert.deepEqual(state.user,{name:'Olena Planner',email:'olena@ceg.example',role:'Planner'});assert.equal(state.auth,'entra');assert.match(state.csrf,/^[0-9a-f]{64}$/);
+  assert.deepEqual(state.user,{name:'Olena Planner',email:'olena@ceg.example',role:'Planner',hiddenTabs:[]});assert.equal(state.auth,'entra');assert.match(state.csrf,/^[0-9a-f]{64}$/);
   assert.equal((await post('/api/team/holiday',{day:'2026-12-25',name:'Christmas'},planner.cookie,'wrong')).status,403,'CSRF token is per session');
   assert.equal((await post('/api/team/holiday',{day:'2026-12-25',name:'Christmas'},planner.cookie,state.csrf)).status,200);
   const [ev]=await (await get('/api/events?kind=holiday',planner.cookie)).json();assert.equal(ev.actor,'Olena Planner <olena@ceg.example>','audit log records who changed it');

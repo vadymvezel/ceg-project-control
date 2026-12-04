@@ -10,7 +10,7 @@ export const roles=['Viewer','Planner','Admin'];
 export const hasRole=(role,needed)=>roles.indexOf(role)>=roles.indexOf(needed)&&roles.includes(role);
 // Viewer reads everything and may talk (chat, dialogs, project notes); Planner edits plans and statuses;
 // Admin also manages the Zoho connection.
-const adminPaths=/^\/(api\/(connection\/|oauth\/|disconnect$)|oauth\/callback$)/;
+const adminPaths=/^\/(api\/(connection(\/|$)|oauth\/|disconnect$|access$)|oauth\/callback$)/;
 const talkPaths=/^\/api\/(chat|dialogs|comments)(\/|$)/;
 export function requiredRole(method,path){
  if(adminPaths.test(path))return 'Admin';
@@ -89,7 +89,7 @@ export function authFromEnv({store,publicUrl,dataDir,listen='127.0.0.1',envName=
  if(mode==='windows'){
   if(!['127.0.0.1','::1'].includes(listen))throw Error('Windows sign-in trusts the account name IIS forwards, so Node must listen on 127.0.0.1 only (CEG_LISTEN=127.0.0.1) behind IIS.');
   if(env.CEG_WINDOWS_DIRECTORY_FILE&&envName==='production')throw Error('CEG_WINDOWS_DIRECTORY_FILE is for testing only and is refused in production.');
-  return createWindowsAuth({store,domain:env.CEG_WINDOWS_DOMAIN,groups:{Viewer:env.CEG_ROLE_GROUP_VIEWER,Planner:env.CEG_ROLE_GROUP_PLANNER,Admin:env.CEG_ROLE_GROUP_ADMIN},directory:env.CEG_WINDOWS_DIRECTORY_FILE?fileDirectory(env.CEG_WINDOWS_DIRECTORY_FILE):adsiDirectory()});
+  return createWindowsAuth({store,domain:env.CEG_WINDOWS_DOMAIN,accessGroup:env.CEG_ACCESS_GROUP,admins:String(env.CEG_ADMIN_ACCOUNTS||'').split(/[,;]/).map(s=>s.trim()).filter(Boolean),directory:env.CEG_WINDOWS_DIRECTORY_FILE?fileDirectory(env.CEG_WINDOWS_DIRECTORY_FILE):adsiDirectory()});
  }
  const clientSecret=env.CEG_ENTRA_CLIENT_SECRET||protectedStore(join(dataDir,'entra-client.dpapi')).read()?.secret;
  return createAuth({store,tenantId:env.CEG_ENTRA_TENANT_ID,clientId:env.CEG_ENTRA_CLIENT_ID,clientSecret,publicUrl,authority:env.CEG_ENTRA_AUTHORITY||undefined,defaultRole:env.CEG_DEFAULT_ROLE||null});

@@ -64,6 +64,6 @@ Changes in the app:
 | Decision | Who | Recommendation |
 |---|---|---|
 | Server: Windows or Linux, and how it is reached | IT | Windows server with IIS reverse proxy and company certificate |
-| Entra ID app registration and groups | IT / M365 admin | Groups `CEG-One-Viewers`, `-Planners`, `-Admins` |
+| Windows domain sign-in: IIS site, AD group, administrator account | IT | Group `CEG-One-Users`; `CEG_ADMIN_ACCOUNTS` = the director; roles and tabs then on Users & access ([SERVER_SETUP.md](SERVER_SETUP.md) step 2W) |
 | Database | Director + IT | Supabase (EU) or IT's PostgreSQL; switch together with the move to the server |
 | Who may update production | Director | One named person runs `update.ps1` after a test check |

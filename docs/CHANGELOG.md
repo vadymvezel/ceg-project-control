@@ -2,11 +2,13 @@
 
 Newest first. Each entry says what changed for users, then technical notes.
 
-## 2026-12-04 — Windows domain sign-in for the office server
-- **Sign-in:** on the office server (`https://ceg-one.ceg-ukr.local`), people are recognised by their Windows domain account, as proposed by IT. Domain PCs need no extra sign-in. Roles come from AD groups (`CEG_ROLE_GROUP_VIEWER/PLANNER/ADMIN`); a person in none of them sees "No access to CEG One" with the reason. Group changes apply within 5 minutes.
+## 2026-12-04 — Windows domain sign-in and Users & access
+- **Sign-in:** on the office server (`https://ceg-one.ceg-ukr.local`), people are recognised by their Windows domain account, as proposed by IT. Domain PCs need no extra sign-in. Only members of one AD group get in (`CEG_ACCESS_GROUP`); anyone else sees "No access to CEG One" with the reason.
+- **Roles:** only the director is Admin (`CEG_ADMIN_ACCOUNTS`). Everyone else is a Planner with every tab open.
+- **Users & access (new, Admin only):** everyone who has opened the app, with a role (Planner or Viewer) and tabs to open or close: Calendar schedule, Team, Chat, Activity log. Changes apply at once, are refused by the server for closed tabs too, and appear in the Activity log. Zoho connection is now visible to the administrator only.
 - **Top right:** shows the person and role (hover: account and e-mail). "Sign out" is shown only with Microsoft 365 sign-in, because the browser would sign in again by itself.
 - **Audit:** the name and e-mail come from AD (displayName, mail); @handles are built as before. One sign-in entry per person per 12 hours.
-- **Technical:** new `windows-auth.mjs` (`CEG_AUTH=windows`). The `X-CEG-User` header from IIS is trusted only from 127.0.0.1, and the mode refuses to start unless `CEG_LISTEN=127.0.0.1`; other domains are refused (`CEG_WINDOWS_DOMAIN`). AD is read through ADSI in Windows PowerShell as the service account, with LDAP-escaped values passed in environment variables; nested groups via LDAP_MATCHING_RULE_IN_CHAIN; answers cached 5 minutes (failures 30 s). Microsoft 365 sign-in is unchanged. IT steps: SERVER_SETUP step 2W.
+- **Technical:** new `windows-auth.mjs` (`CEG_AUTH=windows`) and `access.mjs` (table `access`, migration 4; `/api/access`, Admin only; `version` check, 409). The `X-CEG-User` header from IIS is trusted only from 127.0.0.1, and the mode refuses to start unless `CEG_LISTEN=127.0.0.1`; other domains are refused (`CEG_WINDOWS_DOMAIN`). AD is read through ADSI in Windows PowerShell as the service account, with LDAP-escaped values passed in environment variables; nested groups via LDAP_MATCHING_RULE_IN_CHAIN; answers cached 5 minutes (failures 30 s). Microsoft 365 sign-in is unchanged. IT steps: SERVER_SETUP step 2W.
 
 ## 2026-12-04 — the app is now called CEG One
 - **Name:** CEG Project Control is renamed **CEG One**: browser tab, sidebar, logo, sign-in pages, messages and the IT guide. The example server address is now `ceg-one.<domain>`.

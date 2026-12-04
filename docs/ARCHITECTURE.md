@@ -8,7 +8,8 @@ Browser (public/*.html, *.js, *.css)
    ▼
 server.mjs  ── Node.js http server, routes, caching, static files
    ├─ auth.mjs         sign-in: off (single PC), Microsoft 365 (CEG_AUTH=entra), roles per route
-   │   └─ windows-auth.mjs  Windows domain sign-in behind IIS (CEG_AUTH=windows), roles from AD groups
+   │   └─ windows-auth.mjs  Windows domain sign-in behind IIS (CEG_AUTH=windows), entry by one AD group
+   │       └─ access.mjs   per-person role and closed tabs, set by the administrator (Users & access)
    ├─ store.mjs        projects, manual fields, notes, events (audit log)   ┐
    ├─ schedule.mjs     calendar rows, forecasts, portfolio                  │
    ├─ team.mjs         Team tab: assignments, time off, holidays, people    │  db.mjs → SQLite file data/ceg.sqlite

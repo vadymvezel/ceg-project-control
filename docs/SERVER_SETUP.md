@@ -7,7 +7,7 @@ This page is for the IT administrator. CEG One is the internal project and team 
 |---|---|---|
 | For | the office network only, e.g. `https://ceg-one.ceg-ukr.local` | office, VPN or internet |
 | Who checks the person | IIS, Windows Authentication (Kerberos/NTLM): no sign-in screen on domain PCs | Microsoft sign-in page |
-| Roles | AD groups | Entra app roles |
+| Roles | entry: one AD group; administrator: set by IT; everyone else Planner, adjusted by the administrator in the app | Entra app roles |
 | Steps | 1, [2W](#2w-windows-domain-sign-in), 3, 4, 5, 6 | 1, [2](#2-register-the-app-in-microsoft-entra-id), 3, 4, 5, 6 |
 
 CEG-UKRAINE uses the **Windows domain** sign-in (decided December 2026).
@@ -15,13 +15,13 @@ CEG-UKRAINE uses the **Windows domain** sign-in (decided December 2026).
 ## What you get
 - **Address.** People open `https://ceg-one.ceg-ukr.local` (Windows domain) or `https://ceg-one.<company domain>` (Microsoft 365).
 - **Sign-in.** Domain PCs open the app directly with the Windows account; with Microsoft 365, people sign in with their work account.
-- **Roles.** Access depends on the role you assign through an AD group or in Entra ID:
+- **Roles.** Windows domain: the administrator (`CEG_ADMIN_ACCOUNTS`, the director) is Admin; everyone else in the CEG One group is a Planner, and the administrator can change a person to Viewer or close tabs for them on **Users & access** in the app. Microsoft 365: the role you assign in Entra ID.
 
 | Role | Can |
 |---|---|
 | **Viewer** | See everything, write project notes, Chat and Dialogs |
 | **Planner** | All of Viewer, plus edit statuses, dates, forecasts, the Team plan, holidays and time off, and start a Zoho update |
-| **Admin** | All of Planner, plus manage the Zoho connection |
+| **Admin** | All of Planner, plus manage the Zoho connection and, with Windows sign-in, Users & access |
 
 - **Access without a role.** A person with no role cannot get in. With Microsoft 365 only, `CEG_DEFAULT_ROLE` can give everyone a role; see step 3.
 - **Audit log.** Every change is recorded with the name and e-mail of the person who made it, and so are sign-ins (and, with Microsoft 365, sign-outs).
@@ -30,21 +30,15 @@ CEG-UKRAINE uses the **Windows domain** sign-in (decided December 2026).
 - **System:** Windows Server, because Zoho and Entra secrets are protected with Windows DPAPI under the service account.
 - **Node.js** 24 or newer: `winget install OpenJS.NodeJS.LTS`.
 - **Git**: `winget install Git.Git`.
-- **Service account** that runs the app: a domain account such as `CEG-UKR\svc-cegone` (with Windows sign-in it reads AD group membership as itself, with the read access every domain account has; no password is stored in the app). All secrets are encrypted for this account.
+- **Service account** that runs the app: a domain account such as `CEG-UKR\svc-cegone` (with Windows sign-in it reads names, e-mails and group membership from AD as itself, with the read access every domain account has; no password is stored in the app). All secrets are encrypted for this account.
 - **Disk:** about 1 GB for data and backups. Include `<app folder>\data` in the server backup.
 
 ## 2W. Windows domain sign-in
-IIS checks who the person is and tells the app; the app reads the person's name, e-mail and groups from AD.
+IIS checks who the person is and tells the app; the app reads the person's name, e-mail and group membership from AD.
 
-**Groups.** Create three AD security groups (names are free; they are set in step 3) and add people or other groups to them; nested groups count. A person in several groups gets the highest role. A person in none of them is refused.
+**Who gets in.** Create one AD security group, e.g. `CEG-One-Users` (the name is set in step 3), and add the people or staff groups who may use CEG One; nested groups count. Anyone else is refused with "No access to CEG One". Do not use a primary group such as *Domain Users* in it: AD does not record primary-group membership in `memberOf`, so it is not found.
 
-| Role | Example group |
-|---|---|
-| Viewer | `CEG-One-Viewers` |
-| Planner | `CEG-One-Planners` |
-| Admin | `CEG-One-Admins` |
-
-Do not use a primary group such as *Domain Users* as a role group or inside one: AD does not record primary-group membership in `memberOf`, so it is not found. To let all staff read, add the staff groups to `CEG-One-Viewers`.
+**Roles.** The administrator is fixed in the settings (`CEG_ADMIN_ACCOUNTS`, e.g. `CEG-UKR\ovv`) and needs no group. Everyone else starts as **Planner** with every tab open. The administrator can, on **Users & access** in the app, make a person a Viewer or close tabs for them (Calendar schedule, Team, Chat, Activity log); it applies at once and is recorded in the Activity log. Nobody can be made Admin in the app.
 
 **IIS site** `https://ceg-one.ceg-ukr.local` (needs the *Windows Authentication*, *URL Rewrite* and *Application Request Routing* features):
 1. **Authentication:** *Windows Authentication* on, *Anonymous Authentication* off. Providers: Negotiate, then NTLM. For Kerberos, register the SPN `HTTP/ceg-one.ceg-ukr.local` for the account the site's authentication runs as (with kernel-mode authentication on, the server's computer account).
@@ -109,7 +103,8 @@ The app reads its settings from environment variables. Set them in the scheduled
 | `CEG_PUBLIC_URL` | `https://ceg-one.ceg-ukr.local`: the exact address people open, no trailing slash |
 | `CEG_AUTH` | `windows` (Windows domain) or `entra` (Microsoft 365) |
 | `CEG_WINDOWS_DOMAIN` | Windows: the NetBIOS domain name, `CEG-UKR`. Accounts of other domains are refused |
-| `CEG_ROLE_GROUP_VIEWER`, `CEG_ROLE_GROUP_PLANNER`, `CEG_ROLE_GROUP_ADMIN` | Windows: the AD group names (sAMAccountName) for the three roles, e.g. `CEG-One-Viewers` |
+| `CEG_ACCESS_GROUP` | Windows: the AD group (sAMAccountName) whose members may use CEG One, e.g. `CEG-One-Users` |
+| `CEG_ADMIN_ACCOUNTS` | Windows: the administrator account(s), `CEG-UKR\login`, comma-separated. Only these are Admin |
 | `CEG_ENTRA_TENANT_ID` | Microsoft 365: the Directory (tenant) ID |
 | `CEG_ENTRA_CLIENT_ID` | Microsoft 365: the Application (client) ID |
 | `CEG_DEFAULT_ROLE` | Microsoft 365, optional: `Viewer` gives every company account read access without an assignment. Leave it unset if Assignment required = Yes |
@@ -146,7 +141,7 @@ To move the current data, stop the app on the director's PC and copy `data\ceg.s
 - **Test copy:** a second clone with the variable `CEG_ENV=test` on port 8767, behind its own IIS site such as `https://ceg-one-test.ceg-ukr.local` (with Microsoft 365: its own app registration or a second redirect URI).
 
 ## 7. Check after setup
-1. Open the address from a domain PC: your name and role appear at the top right (with Microsoft 365, after signing in). A person in no CEG One group sees "No access to CEG One".
+1. Open the address from a domain PC: your name and role appear at the top right (with Microsoft 365, after signing in). A person outside the CEG One group sees "No access to CEG One". As the administrator, open **Users & access**: everyone who has opened the app is listed.
 2. As a Viewer, try to change a status. The app answers "This needs the Planner role".
 3. As a Planner, make a change. Activity log shows your name next to it.
 4. Microsoft 365 only: use **Sign out**, then reopen the address: Microsoft sign-in appears again.
@@ -154,4 +149,4 @@ To move the current data, stop the app on the director's PC and copy `data\ceg.s
 
 ## Known limits
 - **Chat and Dialogs** use the signed-in person. Each person gets an @handle from their first name, transliterated to Latin if needed (Олена → @olena). A person appears in the list of people after their first sign-in.
-- **Role changes:** Windows domain: within 5 minutes (group membership is re-read). Microsoft 365: at the person's next sign-in; sessions last up to 12 hours.
+- **Role changes:** Windows domain: changes on Users & access apply at once; adding or removing someone from the CEG One group within 5 minutes. Microsoft 365: at the person's next sign-in; sessions last up to 12 hours.

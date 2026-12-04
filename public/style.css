@@ -670,3 +670,5 @@ body[data-env="test"]::before{background:#7c3aed}
 .auth-card{max-width:420px;padding:32px;border-radius:14px;background:#fff;box-shadow:0 10px 30px rgba(15,23,42,.08);text-align:center}
 .auth-card h1{font-size:20px;margin:18px 0 8px}.auth-card p{color:#475569;line-height:1.5}
 .auth-card .button{display:inline-block;padding:8px 18px;border-radius:8px;background:#0f4c81;color:#fff;text-decoration:none}
+
+.access-panel{max-width:1300px}.access-table{font-size:12px}.access-table tbody td{height:auto;padding:12px 14px}.access-table td:first-child{position:static}.access-table .access-tab{text-align:center}.access-table input[type=checkbox]{width:16px;height:16px}.access-sub{font-size:10px;color:#64788d;margin-top:3px}

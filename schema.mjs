@@ -50,7 +50,10 @@ CREATE INDEX IF NOT EXISTS events_code ON events(mode,code,id);`},
  {id:3,name:'dialog-statuses-and-production-channels',sql:()=>`
 UPDATE dialog_threads SET status='OVV to check' WHERE status='In progress';
 UPDATE dialog_threads SET status='Closed' WHERE status='Resolved';
-UPDATE chat_channels SET production=1 WHERE kind='channel' AND parent_id IS NOT NULL AND production IS NULL AND (LOWER(name) IN ('tickets','production') OR id IN (SELECT parent_id FROM chat_channels WHERE parent_id IS NOT NULL AND kind='channel'));`}
+UPDATE chat_channels SET production=1 WHERE kind='channel' AND parent_id IS NOT NULL AND production IS NULL AND (LOWER(name) IN ('tickets','production') OR id IN (SELECT parent_id FROM chat_channels WHERE parent_id IS NOT NULL AND kind='channel'));`},
+ // Role and closed tabs per person, set by the administrator on the Users & access screen (Windows sign-in).
+ {id:4,name:'access',sql:()=>`
+CREATE TABLE IF NOT EXISTS access(account TEXT PRIMARY KEY,role TEXT NOT NULL,hidden_tabs TEXT NOT NULL DEFAULT '[]',version INTEGER NOT NULL,updated_at TEXT NOT NULL);`}
 ];
 
 // Brings the database to the latest migration. Returns the ids that ran now.
@@ -72,5 +75,5 @@ export async function migrate(db){
  return ran;
 }
 // Tables in the order a full copy must follow; the copy tool and the checks use it.
-export const tables=['manual','auto','records','events','meta','catalog','comments','calendar_forecasts','team_assignments','team_people','team_timeoff','team_holidays','dialog_threads','dialog_messages','dialog_reads','dialog_notifications','chat_channels','chat_messages','chat_reads','chat_tasks','people','auth_users','auth_sessions'];
+export const tables=['manual','auto','records','events','meta','catalog','comments','calendar_forecasts','team_assignments','team_people','team_timeoff','team_holidays','dialog_threads','dialog_messages','dialog_reads','dialog_notifications','chat_channels','chat_messages','chat_reads','chat_tasks','people','auth_users','auth_sessions','access'];
 export const identityTables=['events','comments','team_assignments','team_timeoff','dialog_threads','dialog_messages','dialog_notifications','chat_channels','chat_messages','chat_tasks'];

@@ -1,12 +1,13 @@
 // Windows domain sign-in for the office server (CEG_AUTH=windows). IIS checks the person with Windows Authentication
 // (Kerberos/NTLM) and forwards the account as the X-CEG-User header ("CEG-UKR\login"), always overwriting any value the
 // browser sent. The app trusts that header only because Node listens on 127.0.0.1 and the request comes from 127.0.0.1,
-// i.e. from IIS on the same server. Roles come from Active Directory groups, read as the app's service account.
+// i.e. from IIS on the same server. Who may enter: members of one AD group (CEG_ACCESS_GROUP), read as the app's service
+// account. Administrators: only the accounts in CEG_ADMIN_ACCOUNTS. Everyone else's role and tabs: set in the app (access.mjs).
 import {createHmac,randomBytes} from 'node:crypto';
 import {execFile} from 'node:child_process';
 import {readFileSync} from 'node:fs';
-import {roles} from './auth.mjs';
 import {runAs} from './actor.mjs';
+import {createAccess} from './access.mjs';
 
 export const HEADER='x-ceg-user';
 const CACHE_MINUTES=5,SIGNIN_LOG_HOURS=12;
@@ -16,26 +17,29 @@ const fail=(status,message)=>Object.assign(Error(message),{status});
 const ACCOUNT=/^([A-Za-z0-9][A-Za-z0-9.-]{0,63})\\([^\\/"[\]:;|=,+*?<>@\s]{1,64})$/;
 export function parseAccount(value){const m=ACCOUNT.exec(String(value||'').trim());return m?{domain:m[1].toUpperCase(),login:m[2].toLowerCase()}:null;}
 
-// groups: {Viewer:'CEG-One-Viewers',Planner:'CEG-One-Planners',Admin:'CEG-One-Admins'}.
+// admins: ['CEG-UKR\\ovv', …]; accessGroup: the AD group whose members may enter (nested groups count).
 // directory(login, groupNames) → {found, name, email, disabled, groups:[names the person belongs to, nested included]}.
-export function createWindowsAuth({store,domain,groups,directory,now=Date.now}){
+export function createWindowsAuth({store,domain,accessGroup,admins,directory,now=Date.now}){
  if(!domain)throw Error('Windows sign-in needs CEG_WINDOWS_DOMAIN, the NetBIOS domain name (e.g. CEG-UKR).');
- for(const r of roles)if(!groups?.[r])throw Error(`Windows sign-in needs CEG_ROLE_GROUP_${r.toUpperCase()}, the AD group for the ${r} role.`);
- const {db}=store,wanted=roles.map(r=>groups[r]),key=randomBytes(32),cache=new Map(),signedIn=new Map();
+ if(!accessGroup)throw Error('Windows sign-in needs CEG_ACCESS_GROUP, the AD group whose members may use CEG One.');
  domain=domain.toUpperCase();
+ const adminIds=new Set((admins||[]).map(a=>{const p=parseAccount(a);if(!p||p.domain!==domain)throw Error(`CEG_ADMIN_ACCOUNTS: "${a}" is not a ${domain}\\login account.`);return 'windows:'+(p.domain+'\\'+p.login).toLowerCase();}));
+ if(!adminIds.size)throw Error('Windows sign-in needs CEG_ADMIN_ACCOUNTS, the account(s) of the administrator, e.g. CEG-UKR\\ovv.');
+ const isAdmin=id=>adminIds.has(String(id||'').toLowerCase()),access=createAccess(store,{isAdmin});
+ const {db}=store,key=randomBytes(32),cache=new Map(),signedIn=new Map();
  // Per-person CSRF token, stable while the app runs (a restart gives new ones; the page then reloads its state).
  const csrfOf=id=>createHmac('sha256',key).update(id).digest('hex');
+ // Who the person is (from AD, cached 5 minutes). The role and tabs are read per request, so the administrator's changes apply at once.
  async function resolve(account){
   const t=now(),hit=cache.get(account.login);if(hit&&hit.until>t)return hit.value;
   const value=(async()=>{
-   let found;try{found=await directory(account.login,wanted);}catch(e){throw fail(503,'CEG One cannot reach the domain directory right now. Try again in a minute; if it persists, tell IT. ('+String(e.message).slice(0,200)+')');}
+   let found;try{found=await directory(account.login,[accessGroup]);}catch(e){throw fail(503,'CEG One cannot reach the domain directory right now. Try again in a minute; if it persists, tell IT. ('+String(e.message).slice(0,200)+')');}
    if(!found?.found||found.disabled)throw fail(403,`The account ${account.domain}\\${account.login} was not found in the domain or is disabled.`);
-   const member=new Set((found.groups||[]).map(g=>String(g).toLowerCase()));
-   const role=[...roles].reverse().find(r=>member.has(groups[r].toLowerCase()));
-   if(!role)throw fail(403,`Your account ${account.domain}\\${account.login} is not in any CEG One group (${wanted.join(', ')}). Ask IT to add you to the group for your role.`);
-   const id=`${account.domain}\\${account.login}`.toLowerCase(),name=String(found.name||account.login).trim().slice(0,120)||account.login,email=found.email?String(found.email).slice(0,200):null,stamp=new Date(now()).toISOString();
-   await db.run('INSERT INTO auth_users(id,name,email,role,first_seen,last_seen) VALUES(?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name,email=excluded.email,role=excluded.role,last_seen=excluded.last_seen','windows:'+id,name,email,role,stamp,stamp);
-   return {id,account:'windows:'+id,login:`${account.domain}\\${account.login}`,name,email,role,csrf:csrfOf(id)};
+   const id=`${account.domain}\\${account.login}`.toLowerCase(),admin=isAdmin('windows:'+id);
+   if(!admin&&!(found.groups||[]).some(g=>String(g).toLowerCase()===accessGroup.toLowerCase()))throw fail(403,`Your account ${account.domain}\\${account.login} is not in the CEG One group ${accessGroup}. Ask IT to add you.`);
+   const name=String(found.name||account.login).trim().slice(0,120)||account.login,email=found.email?String(found.email).slice(0,200):null,stamp=new Date(now()).toISOString();
+   await db.run('INSERT INTO auth_users(id,name,email,role,first_seen,last_seen) VALUES(?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name,email=excluded.email,last_seen=excluded.last_seen','windows:'+id,name,email,admin?'Admin':'User',stamp,stamp);
+   return {id,account:'windows:'+id,login:`${account.domain}\\${account.login}`,name,email,admin,csrf:csrfOf(id)};
   })();
   cache.set(account.login,{until:t+CACHE_MINUTES*60000,value});
   // A failure is remembered only briefly, so a fix by IT (group added, directory back) shows up quickly.
@@ -44,16 +48,17 @@ export function createWindowsAuth({store,domain,groups,directory,now=Date.now}){
   return value;
  }
  return {
-  kind:'windows',
+  kind:'windows',access,isAdmin,
   // The signed-in person, or null when the request did not come through IIS with a checked account.
-  // Throws 403 for a known account without a CEG One group, 503 when the directory cannot be read.
+  // Throws 403 for an account outside the CEG One group, 503 when the directory cannot be read.
   async session(req){
    const raw=req.headers[HEADER];if(raw===undefined)return null;
    if(!loopback.has(req.socket?.remoteAddress))throw fail(403,'The sign-in header is accepted only from IIS on this server.');
    const account=parseAccount(raw);
    if(!account)throw fail(403,'IIS sent an account name CEG One cannot read. Expected DOMAIN\\login.');
    if(account.domain!==domain)throw fail(403,`Only ${domain} accounts can use CEG One.`);
-   const user=await resolve(account);
+   const who=await resolve(account),{role,hiddenTabs}=who.admin?{role:'Admin',hiddenTabs:[]}:await access.of(who.account);
+   const user={...who,role,hiddenTabs};
    // One "signin" entry per person per 12 hours in the Activity log, not one per request.
    const last=signedIn.get(user.id)||0;if(now()-last>SIGNIN_LOG_HOURS*3600000){signedIn.set(user.id,now());await runAs(user,()=>store.log('live',null,'signin',JSON.stringify({name:user.name,email:user.email,role:user.role,account:user.login})));}
    return user;

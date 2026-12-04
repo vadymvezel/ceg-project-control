@@ -17,6 +17,7 @@ import {createChat} from './chat.mjs';
 import {calendarToday} from './public/schedule-data.js';
 import {environment} from './environments.mjs';
 import {authFromEnv,requiredRole,hasRole} from './auth.mjs';
+import {tabOf,tabs as accessTabs} from './access.mjs';
 import {runAs} from './actor.mjs';
 import {createPeople} from './people.mjs';
 import {userInfo} from 'node:os';
@@ -89,6 +90,8 @@ const server=http.createServer(async(req,res)=>{
   if(auth&&!openPaths.has(u.pathname)){
    if(!user)return req.method==='GET'&&!u.pathname.startsWith('/api/')?redirect(res,'/auth/login?return='+encodeURIComponent(u.pathname+u.search)):send(res,401,{error:'Sign in again.',signIn:'/auth/login'});
    const needed=requiredRole(req.method,u.pathname);if(!hasRole(user.role,needed))return send(res,403,{error:`This needs the ${needed} role; you are ${user.role}. Ask the administrator if you need it.`});
+   // A tab the administrator closed for this person is closed for its data too, not only hidden in the menu.
+   const tab=tabOf(req.method,u.pathname);if(tab&&user.hiddenTabs?.includes(tab))return send(res,403,{error:'This tab is closed for you. Ask the administrator if you need it.'});
   }
   if(req.method!=='GET'){
    if(req.headers.origin!==origin||req.headers['x-ceg-token']!==(user?user.csrf:csrf))return send(res,403,{error:'Invalid request origin or token. Reload the page.'});
@@ -98,7 +101,12 @@ const server=http.createServer(async(req,res)=>{
 });
 async function route(req,res,u,mode,user){
  try {
-  if(u.pathname==='/api/state'&&req.method==='GET')return send(res,200,{app:'ceg-project-control',environment:env.name,database:store.db.dialect,auth:auth?auth.kind:'none',user:user?{name:user.name,email:user.email,role:user.role,...(user.login?{login:user.login}:{})}:null,projects:await projects(mode),mode,connected:connection.connected,configured:connection.configured,syncProjectCodes:settings().syncProjectCodes||[],busy:connection.busy,connection:connection.status(),csrf:user?user.csrf:csrf,now:new Date().toISOString()});
+  if(u.pathname==='/api/state'&&req.method==='GET')return send(res,200,{app:'ceg-project-control',environment:env.name,database:store.db.dialect,auth:auth?auth.kind:'none',user:user?{name:user.name,email:user.email,role:user.role,...(user.login?{login:user.login}:{}),hiddenTabs:user.hiddenTabs||[]}:null,manageAccess:!!(auth?.access&&user?.role==='Admin'),projects:await projects(mode),mode,connected:connection.connected,configured:connection.configured,syncProjectCodes:settings().syncProjectCodes||[],busy:connection.busy,connection:connection.status(),csrf:user?user.csrf:csrf,now:new Date().toISOString()});
+  // Users & access (Windows sign-in, administrator only: requiredRole makes /api/access Admin).
+  if(u.pathname==='/api/access'&&auth?.access){
+   if(req.method==='GET')return send(res,200,{tabs:accessTabs,people:await auth.access.list()});
+   if(req.method==='POST'){const b=await body(req);return send(res,200,auth.access.set(b.id,b));}
+  }
   if(u.pathname==='/api/schedule'&&req.method==='GET')return send(res,200,await calendarProject(u.searchParams.get('code'),u.searchParams.get('daily')==='1'));
   if(u.pathname==='/api/schedule/portfolio'&&req.method==='GET')return send(res,200,cachedPortfolio());
   if(u.pathname==='/api/schedule'&&req.method==='POST'){
@@ -207,7 +215,7 @@ async function route(req,res,u,mode,user){
    const rows=[['Mode','Project number','Project','Client','Team','Foundation','Horizontal','Vertical','Stairs','Masters','Tickets total','Drawn','Drawn remaining','Checked','Checked remaining','Submitted / Job use','Job use remaining','Erection hours','Production total hours','Erection modelers','Production modelers','Start','Expected finish','Risk','Last synced',...submissionKeys.map(s=>s+' planned submission'),'Latest note','Latest note at'],...(await projects(mode)).map(p=>[mode,p.code,p.name,clientName(p),p.auto.team,...stages.map(s=>p.manual.erection[s]),p.manual.masters,p.auto.tickets?.total,p.auto.tickets?.drawn,ticketRemaining(p.auto.tickets,'drawn'),p.auto.tickets?.checked,ticketRemaining(p.auto.tickets,'checked'),p.auto.tickets?.jobUse,ticketRemaining(p.auto.tickets,'jobUse'),toHours(p.auto.hours?.erection),toHours(productionMinutes(p.auto.hours)),p.auto.erectionModelers,p.auto.modelers,p.manual.startOverride||p.auto.start,p.manual.expectedFinish,p.manual.risk,p.auto.lastSynced,...submissionKeys.map(s=>p.manual.submissionDates[s]),p.lastComment?.text||p.manual.comment,p.lastComment?.at])];
    const cell=x=>{const text=String(x??'');const risky=typeof x==='string'&&/^[=+@\-\t\r]/.test(text)&&!/^-?\d+(?:[.,]\d+)?$/.test(text);return '"'+(risky?"'"+text:text).replaceAll('"','""')+'"';};res.setHeader('Content-Disposition',`attachment; filename="CEG-${mode}.csv"`);return send(res,200,'\uFEFF'+rows.map(r=>r.map(cell).join(';')).join('\r\n'),'text/csv; charset=utf-8');
   }
-  const files={'/':'index.html','/app.js':'app.js','/project-detail.js':'project-detail.js','/elements.js':'elements.js','/members.js':'members.js','/connection.js':'connection.js','/table-controls.js':'table-controls.js','/table-columns.js':'table-columns.js','/project-data.js':'project-data.js','/style.css':'style.css','/ceg-logo.svg':'ceg-logo.svg','/ceg-mark.svg':'ceg-mark.svg','/schedule.js':'schedule.js','/schedule-data.js':'schedule-data.js','/schedule.css':'schedule.css','/date-field.js':'date-field.js','/project-charts.js':'project-charts.js','/team.js':'team.js','/team-data.js':'team-data.js','/team.css':'team.css','/dialogs.js':'dialogs.js','/chat.js':'chat.js'};
+  const files={'/':'index.html','/app.js':'app.js','/project-detail.js':'project-detail.js','/elements.js':'elements.js','/members.js':'members.js','/connection.js':'connection.js','/access.js':'access.js','/table-controls.js':'table-controls.js','/table-columns.js':'table-columns.js','/project-data.js':'project-data.js','/style.css':'style.css','/ceg-logo.svg':'ceg-logo.svg','/ceg-mark.svg':'ceg-mark.svg','/schedule.js':'schedule.js','/schedule-data.js':'schedule-data.js','/schedule.css':'schedule.css','/date-field.js':'date-field.js','/project-charts.js':'project-charts.js','/team.js':'team.js','/team-data.js':'team-data.js','/team.css':'team.css','/dialogs.js':'dialogs.js','/chat.js':'chat.js'};
   if(req.method==='GET'&&u.pathname==='/')return send(res,200,indexHtml(),'text/html; charset=utf-8');
   if(req.method==='GET'&&files[u.pathname])return send(res,200,readFileSync(join(dir,'public',files[u.pathname])),u.pathname.endsWith('.svg')?'image/svg+xml':u.pathname.endsWith('.js')?'text/javascript; charset=utf-8':u.pathname.endsWith('.css')?'text/css; charset=utf-8':'text/html; charset=utf-8');
   send(res,404,{error:'Not found'});
