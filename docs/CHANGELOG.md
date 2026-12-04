@@ -2,6 +2,12 @@
 
 Newest first. Each entry says what changed for users, then technical notes.
 
+## 2026-12-04 — pop-up notifications
+- **Cards on the right:** a new Issues notification (mention, assignment, reply…), a direct message in Chat, or a Chat message that mentions @you appears as a card at the top right with who, where and the first words. A click opens the issue or the conversation. Cards fade after 10 seconds (they wait while the mouse is on them or the page is not in view); up to 4 at a time. Opening the app does not replay older messages; the bell still lists them.
+- **Windows notifications:** once, the app offers "Turn on"; after the browser's permission, a Windows notification appears while CEG One is in a background tab or the browser is minimised. It needs the browser to stay open with CEG One in a tab, and an https address (the office server) or this PC. Background tabs are checked about once a minute by the browser.
+- **Closed Chat tab:** a person whose Chat tab is closed gets no Chat pop-ups; Issues still notify.
+- **Technical:** `notify.mjs` and `GET /api/notify?d=&c=` (cursor over `dialog_notifications` and `chat_messages`), `public/notify.js` (cards, Notification API, tag per item so several tabs show one Windows notification). Polled every 15 seconds.
+
 ## 2026-12-04 — Windows domain sign-in and Users & access
 - **Sign-in:** on the office server (`https://ceg-one.ceg-ukr.local`), people are recognised by their Windows domain account, as proposed by IT. Domain PCs need no extra sign-in. Only members of one AD group get in (`CEG_ACCESS_GROUP`); anyone else sees "No access to CEG One" with the reason.
 - **Roles:** only the director is Admin (`CEG_ADMIN_ACCOUNTS`). Everyone else is a Planner with every tab open.

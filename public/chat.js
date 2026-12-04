@@ -238,6 +238,7 @@ export function createChat({api,projects,core,onOpenProject}){
   $('#chDialogs')?.classList.toggle('active',mode==='issues');$('#chTasksNav')?.classList.toggle('active',mode==='tasks');navBadge();
  }
  async function loadTree(){tree=await api('/api/chat/tree?user='+me);renderNav();}
+ let pendingView=null,showPageRef=null;
  async function select(v){
   if(v.type==='dialogs'){mode='dialogs';}
    else if(v.type==='issues'){mode='issues';issueProject=v.code||'';core.hide();}
@@ -354,10 +355,14 @@ export function createChat({api,projects,core,onOpenProject}){
  const fallback=()=>{const g=tree.groups[0];return g?[{type:'channel',id:g.children[0]?.id||g.id}]:[];};
  const valid=v=>v.type==='dm'?tree.dms.some(d=>d.user===v.with):tree.groups.some(g=>g.id===v.id||g.children.some(c=>c.id===v.id));
  return {
-  async init(showPage){document.addEventListener('click',toolClick,true);await core.init(showPage);users=core.users();config=await api('/api/chat/config').catch(()=>config);try{panes=JSON.parse(store.get('ceg.chatPanes','[]'))||[];}catch{panes=[];}await loadTree().catch(()=>{});await loadTasks();timer=setInterval(()=>{if(visible)poll();else loadTree().catch(()=>{});},10000);if(visible)this.show();},
+  // Opened from a pop-up notification: an issue, or a direct message / channel.
+  openIssue(id){core.go(id);},
+  openConversation(v){pendingView=v;showPageRef?.('dialogs');},
+  async init(showPage){showPageRef=showPage;document.addEventListener('click',toolClick,true);await core.init(showPage);users=core.users();config=await api('/api/chat/config').catch(()=>config);try{panes=JSON.parse(store.get('ceg.chatPanes','[]'))||[];}catch{panes=[];}await loadTree().catch(()=>{});await loadTasks();timer=setInterval(()=>{if(visible)poll();else loadTree().catch(()=>{});},10000);if(visible)this.show();},
   async show(){visible=true;if(!users.length)return;me=core.me();{const j=core.takeJump();if(j){mode='issues';issueProject='';issueStatus='All';issueScope='all';if(typeof j==='number'){openIssue=j;}}}
    shell();await loadTree().catch(()=>{});await loadTasks();panes=panes.filter(valid).slice(-MAX);if(mode==='panes'&&!panes.length)panes=fallback();
-   renderNav();if(mode!=='dialogs')core.hide();await renderMain();},
+   renderNav();if(mode!=='dialogs')core.hide();await renderMain();
+   if(pendingView){const v=pendingView;pendingView=null;if(valid(v))await select(v);}},
   hide(){visible=false;core.hide();},
   userChanged(){me=core.me();openIssue=null;issueThread=null;openTask=null;thread=null;panes=panes.filter(v=>!(v.type==='dm'&&v.with===me));sigs={};if(visible)this.show();else loadTree().catch(()=>{});}
  };

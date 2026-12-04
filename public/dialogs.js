@@ -98,6 +98,6 @@ export function createDialogs({api,projects,onOpenProject,rootSelector='#dialogs
   async init(showPage){users=await api('/api/dialogs/users');me=users.find(u=>u.me)?.id||null;showPageFn=showPage;mountBar();bell();if(visible)this.show();timer=setInterval(()=>{bell();if(visible){refreshList();if(selected&&document.activeElement?.id!=='dlgText')renderThread();}},15000);},
   async show(){visible=true;if(!users.length)return;shell();renderMain();await refreshList();bell();},
   hide(){visible=false;},
-  me:()=>me,users:()=>users,takeJump(){const j=jump;jump=false;return j?(selected||true):0;},bell
+  me:()=>me,users:()=>users,go,takeJump(){const j=jump;jump=false;return j?(selected||true):0;},bell
  };
 }

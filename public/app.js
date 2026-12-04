@@ -8,6 +8,7 @@ import {createElementDialog} from './elements.js';
 import {createMembersDialog} from './members.js';
 import {createConnectionPanel} from './connection.js';
 import {createAccessPanel} from './access.js';
+import {createNotifier} from './notify.js';
 import {createTableControls} from './table-controls.js';
 import {loadProjectRegisters} from './project-detail.js';
 import {combinedChart,mountPeopleChart} from './project-charts.js';
@@ -378,5 +379,7 @@ const schedulePanel=createSchedulePanel({root:$('#schedule'),api,toast,openNotes
 const teamPanel=createTeamPanel({root:$('#team'),api,toast});
 var openFromChat=code=>{showPage('overview');openProject(code);},dialogsCore=createDialogs({api,projects:()=>data?.projects||[],onOpenProject:openFromChat,rootSelector:'#chatDialogs',onUser:()=>dialogsPanel.userChanged()}),dialogsPanel=createChat({api,projects:()=>data?.projects||[],core:dialogsCore,onOpenProject:openFromChat});
 const requestedPage=new URLSearchParams(location.search).get('tab');if(['connection','activity','schedule','team','dialogs','access'].includes(requestedPage))showPage(requestedPage);
-load().then(()=>dialogsPanel.init(showPage)).catch(e=>toast('Could not load data: '+e.message));
+// Pop-up notifications open the issue or the conversation they are about.
+const notifier=createNotifier({api,onOpen:open=>{if(open?.issue)dialogsPanel.openIssue(open.issue);else if(open?.chat)dialogsPanel.openConversation(open.chat);}});
+load().then(()=>dialogsPanel.init(showPage)).then(()=>notifier.start()).catch(e=>toast('Could not load data: '+e.message));
 setInterval(()=>{if(!schedulePanel.isInteracting()&&!teamPanel.isInteracting()&&!$('#detail').open&&!$('#holdDialog').open&&!$('#notesDialog').open&&!inlineQueues.size&&inlineDateMenu.hidden&&!document.activeElement?.matches('.status-inline'))load().catch(()=>{});},15000);

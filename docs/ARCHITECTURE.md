@@ -14,7 +14,8 @@ server.mjs  ── Node.js http server, routes, caching, static files
    ├─ schedule.mjs     calendar rows, forecasts, portfolio                  │
    ├─ team.mjs         Team tab: assignments, time off, holidays, people    │  db.mjs → SQLite file data/ceg.sqlite
    ├─ dialogs.mjs      project dialogs                                      │        or PostgreSQL (server, Supabase)
-   ├─ chat.mjs         chat                                                 │  schema.mjs: numbered migrations
+   ├─ chat.mjs         chat                                                 │
+   ├─ notify.mjs       pop-up notifications: issues, direct messages, @mentions │  schema.mjs: numbered migrations
    ├─ backup.mjs       daily consistent snapshots (SQLite only)             ┘
    └─ connection.mjs   Zoho OAuth (read-only) and scheduled sync
          └─ zoho.mjs   Zoho Projects REST client, paging, throttling
