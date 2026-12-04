@@ -28,15 +28,15 @@ const allowedHosts=new Set([new URL(origin).host,`127.0.0.1:${port}`]);
 // Database: PostgreSQL when CEG_DATABASE_URL (or the encrypted data/database-url.dpapi) is set, otherwise the SQLite file.
 const dataDir=process.env.CEG_DB?dirname(process.env.CEG_DB):join(dir,env.dataDir),databaseUrl=databaseTarget({dataDir,sqliteFile:process.env.CEG_DB||join(dataDir,'ceg.sqlite')});
 const store=await createStore(databaseUrl);
-const auth=authFromEnv({store,publicUrl:origin,dataDir});
+const auth=authFromEnv({store,publicUrl:origin,dataDir,listen,envName:env.name});
 // Never open the app to the network without sign-in, unless explicitly accepted for a closed pilot.
-if(!['127.0.0.1','::1','localhost'].includes(listen)&&!auth&&process.env.CEG_ALLOW_NO_AUTH!=='1'){console.error(`Refusing to listen on ${listen} without Microsoft sign-in. Set CEG_AUTH=entra (see docs/SERVER_SETUP.md), or CEG_ALLOW_NO_AUTH=1 for a closed pilot.`);process.exit(2);}
+if(!['127.0.0.1','::1','localhost'].includes(listen)&&!auth&&process.env.CEG_ALLOW_NO_AUTH!=='1'){console.error(`Refusing to listen on ${listen} without sign-in. Set CEG_AUTH=windows or CEG_AUTH=entra (see docs/SERVER_SETUP.md), or CEG_ALLOW_NO_AUTH=1 for a closed pilot.`);process.exit(2);}
 // Outside production every page carries a coloured "DEVELOPMENT"/"TEST" ribbon so nobody mistakes a copy for the real data.
 const indexHtml=()=>{const html=readFileSync(join(dir,'public','index.html'),'utf8');return env.name==='production'?html:html.replace('<body ',`<body data-env="${env.name}" `);};
 const calendarStore=createScheduleStore(store),teamStore=createTeamStore(store),people=createPeople(store),dialogs=createDialogs(store,people),chat=await createChat(store,people);
 // Who writes in Chat and Dialogs: the signed-in person, or on the single-PC version the one local user (CEG_LOCAL_USER, default the Windows account name).
 const localName=process.env.CEG_LOCAL_USER||userInfo().username||'Local user';
-const personOf=user=>user?people.ensure({account:'entra:'+user.id,name:user.name,email:user.email,role:user.role}):people.ensure({account:'local',name:localName,role:'Admin'});
+const personOf=user=>user?people.ensure({account:user.account||'entra:'+user.id,name:user.name,email:user.email,role:user.role}):people.ensure({account:'local',name:localName,role:'Admin'});
 const csrf=randomBytes(32).toString('hex');
 const connection=new LocalConnection({root,store,origin,dataDir});await connection.ready;
 const settings=()=>connection.settings();
@@ -71,7 +71,15 @@ const openPaths=new Set(['/auth/login','/auth/callback','/auth/logout','/auth/si
 const server=http.createServer(async(req,res)=>{
  try {
   if(!allowedHosts.has(req.headers.host))return send(res,403,{error:'Use '+origin});
-  const u=new URL(req.url,origin),mode='live',user=auth?await auth.session(req):null;
+  const u=new URL(req.url,origin),mode='live';
+  // Windows sign-in may refuse the person outright (no CEG One group, directory unreachable): show why.
+  let user=null,refused=null;if(auth){try{user=await auth.session(req);}catch(e){refused=e;}}
+  if(auth?.kind==='windows'&&u.pathname.startsWith('/auth/'))return redirect(res,'/');
+  if(auth?.kind==='windows'&&!user&&!openPaths.has(u.pathname)){
+   const status=refused?.status||401,message=refused?refused.message:'Windows sign-in did not reach CEG One. Open '+origin+' from a computer in the office domain.';
+   return req.method==='GET'&&!u.pathname.startsWith('/api/')?page(res,status,'No access to CEG One',message):send(res,status,{error:message});
+  }
+  if(refused&&auth.kind!=='windows')throw refused;
   if(auth&&u.pathname.startsWith('/auth/')){
    if(u.pathname==='/auth/login')return redirect(res,auth.loginUrl(u.searchParams.get('return')));
    if(u.pathname==='/auth/callback'){try{const r=await auth.callback(Object.fromEntries(u.searchParams));return redirect(res,r.returnTo,{'Set-Cookie':r.cookie});}catch(e){return page(res,e.status||400,'Sign-in failed',e.message,['/auth/login','Try again']);}}
@@ -90,7 +98,7 @@ const server=http.createServer(async(req,res)=>{
 });
 async function route(req,res,u,mode,user){
  try {
-  if(u.pathname==='/api/state'&&req.method==='GET')return send(res,200,{app:'ceg-project-control',environment:env.name,database:store.db.dialect,auth:auth?'entra':'none',user:user?{name:user.name,email:user.email,role:user.role}:null,projects:await projects(mode),mode,connected:connection.connected,configured:connection.configured,syncProjectCodes:settings().syncProjectCodes||[],busy:connection.busy,connection:connection.status(),csrf:user?user.csrf:csrf,now:new Date().toISOString()});
+  if(u.pathname==='/api/state'&&req.method==='GET')return send(res,200,{app:'ceg-project-control',environment:env.name,database:store.db.dialect,auth:auth?auth.kind:'none',user:user?{name:user.name,email:user.email,role:user.role,...(user.login?{login:user.login}:{})}:null,projects:await projects(mode),mode,connected:connection.connected,configured:connection.configured,syncProjectCodes:settings().syncProjectCodes||[],busy:connection.busy,connection:connection.status(),csrf:user?user.csrf:csrf,now:new Date().toISOString()});
   if(u.pathname==='/api/schedule'&&req.method==='GET')return send(res,200,await calendarProject(u.searchParams.get('code'),u.searchParams.get('daily')==='1'));
   if(u.pathname==='/api/schedule/portfolio'&&req.method==='GET')return send(res,200,cachedPortfolio());
   if(u.pathname==='/api/schedule'&&req.method==='POST'){

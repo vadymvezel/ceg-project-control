@@ -1,9 +1,10 @@
 // Microsoft 365 (Entra ID) sign-in for the server version: OpenID Connect authorization code flow with PKCE,
 // server-side sessions in SQLite, and roles from the app roles assigned in Entra ID.
-// Turned on with CEG_AUTH=entra; without it the app keeps working as the single-PC version (no sign-in).
+// Turned on with CEG_AUTH=entra (CEG_AUTH=windows: Windows domain sign-in through IIS, windows-auth.mjs); without it the app keeps working as the single-PC version (no sign-in).
 import {randomBytes,createHash,timingSafeEqual} from 'node:crypto';
 import {join} from 'node:path';
 import {protectedStore} from './secrets.mjs';
+import {createWindowsAuth,adsiDirectory,fileDirectory} from './windows-auth.mjs';
 
 export const roles=['Viewer','Planner','Admin'];
 export const hasRole=(role,needed)=>roles.indexOf(role)>=roles.indexOf(needed)&&roles.includes(role);
@@ -32,6 +33,7 @@ export function createAuth({store,tenantId,clientId,clientSecret,publicUrl,autho
  const pending=new Map();
  const cookie=(value,maxAge)=>`${COOKIE}=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${secure?'; Secure':''}`;
  return {
+  kind:'entra',
   cookieName:COOKIE,
   // Step 1: send the browser to Microsoft with a one-time state, nonce and PKCE challenge.
   loginUrl(returnTo){
@@ -79,9 +81,16 @@ export function createAuth({store,tenantId,clientId,clientSecret,publicUrl,autho
 }
 
 // Reads the settings from environment variables (see docs/SERVER_SETUP.md). Returns null when sign-in is off.
-export function authFromEnv({store,publicUrl,dataDir,env=process.env}){
- const mode=env.CEG_AUTH||'none';if(mode==='none')return null;if(mode!=='entra')throw Error('CEG_AUTH must be "none" or "entra".');
+// listen is the address Node listens on: Windows sign-in trusts IIS's header, so it requires 127.0.0.1.
+export function authFromEnv({store,publicUrl,dataDir,listen='127.0.0.1',envName='production',env=process.env}){
+ const mode=env.CEG_AUTH||'none';if(mode==='none')return null;
+ if(!['entra','windows'].includes(mode))throw Error('CEG_AUTH must be "none", "entra" or "windows".');
+ if(!/^https:\/\//.test(publicUrl)&&!/^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/.test(publicUrl))throw Error('Sign-in needs an https:// CEG_PUBLIC_URL.');
+ if(mode==='windows'){
+  if(!['127.0.0.1','::1'].includes(listen))throw Error('Windows sign-in trusts the account name IIS forwards, so Node must listen on 127.0.0.1 only (CEG_LISTEN=127.0.0.1) behind IIS.');
+  if(env.CEG_WINDOWS_DIRECTORY_FILE&&envName==='production')throw Error('CEG_WINDOWS_DIRECTORY_FILE is for testing only and is refused in production.');
+  return createWindowsAuth({store,domain:env.CEG_WINDOWS_DOMAIN,groups:{Viewer:env.CEG_ROLE_GROUP_VIEWER,Planner:env.CEG_ROLE_GROUP_PLANNER,Admin:env.CEG_ROLE_GROUP_ADMIN},directory:env.CEG_WINDOWS_DIRECTORY_FILE?fileDirectory(env.CEG_WINDOWS_DIRECTORY_FILE):adsiDirectory()});
+ }
  const clientSecret=env.CEG_ENTRA_CLIENT_SECRET||protectedStore(join(dataDir,'entra-client.dpapi')).read()?.secret;
- if(!/^https:\/\//.test(publicUrl)&&!/^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/.test(publicUrl))throw Error('Microsoft sign-in needs an https:// CEG_PUBLIC_URL.');
  return createAuth({store,tenantId:env.CEG_ENTRA_TENANT_ID,clientId:env.CEG_ENTRA_CLIENT_ID,clientSecret,publicUrl,authority:env.CEG_ENTRA_AUTHORITY||undefined,defaultRole:env.CEG_DEFAULT_ROLE||null});
 }

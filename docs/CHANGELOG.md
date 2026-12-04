@@ -2,6 +2,12 @@
 
 Newest first. Each entry says what changed for users, then technical notes.
 
+## 2026-12-04 — Windows domain sign-in for the office server
+- **Sign-in:** on the office server (`https://ceg-one.ceg-ukr.local`), people are recognised by their Windows domain account, as proposed by IT. Domain PCs need no extra sign-in. Roles come from AD groups (`CEG_ROLE_GROUP_VIEWER/PLANNER/ADMIN`); a person in none of them sees "No access to CEG One" with the reason. Group changes apply within 5 minutes.
+- **Top right:** shows the person and role (hover: account and e-mail). "Sign out" is shown only with Microsoft 365 sign-in, because the browser would sign in again by itself.
+- **Audit:** the name and e-mail come from AD (displayName, mail); @handles are built as before. One sign-in entry per person per 12 hours.
+- **Technical:** new `windows-auth.mjs` (`CEG_AUTH=windows`). The `X-CEG-User` header from IIS is trusted only from 127.0.0.1, and the mode refuses to start unless `CEG_LISTEN=127.0.0.1`; other domains are refused (`CEG_WINDOWS_DOMAIN`). AD is read through ADSI in Windows PowerShell as the service account, with LDAP-escaped values passed in environment variables; nested groups via LDAP_MATCHING_RULE_IN_CHAIN; answers cached 5 minutes (failures 30 s). Microsoft 365 sign-in is unchanged. IT steps: SERVER_SETUP step 2W.
+
 ## 2026-12-04 — the app is now called CEG One
 - **Name:** CEG Project Control is renamed **CEG One**: browser tab, sidebar, logo, sign-in pages, messages and the IT guide. The example server address is now `ceg-one.<domain>`.
 - **Unchanged on purpose:** the Windows scheduled task keeps the name "CEG Project Control" (autostart and `update.ps1` use it), as do the project folder, the GitHub repository and the technical id `ceg-project-control`. Data and settings are not affected.

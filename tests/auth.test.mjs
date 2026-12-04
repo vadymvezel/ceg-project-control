@@ -88,6 +88,6 @@ test('the app refuses to listen on the network without sign-in',async()=>{
  try{
   const child=spawn(process.execPath,['server.mjs'],{cwd:new URL('..',import.meta.url),env:{...process.env,PORT:'18767',CEG_LISTEN:'0.0.0.0',CEG_AUTH:'none',CEG_ALLOW_NO_AUTH:'',CEG_DB:join(dir,'g.sqlite'),CEG_CONFIG_FILE:join(dir,'config.local.json')},stdio:['ignore','pipe','pipe'],windowsHide:true});
   let err='';child.stderr.on('data',d=>err+=d);const code=await new Promise(r=>child.once('exit',r));
-  assert.equal(code,2);assert.match(err,/without Microsoft sign-in/);
+  assert.equal(code,2);assert.match(err,/without sign-in/);
  }finally{rmSync(dir,{recursive:true,force:true});}
 });

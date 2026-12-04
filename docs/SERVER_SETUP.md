@@ -1,11 +1,21 @@
-# CEG One: server setup with Microsoft 365 sign-in — guide for IT
+# CEG One: server setup — guide for IT
 
 This page is for the IT administrator. CEG One is the internal project and team planning app of CEG-UKRAINE (it reads Zoho Projects, read-only). The app is ready for the server; IT completes the steps below. No step needs a code change.
 
+## Two ways to sign in
+| | **Windows domain** (`CEG_AUTH=windows`) | **Microsoft 365** (`CEG_AUTH=entra`) |
+|---|---|---|
+| For | the office network only, e.g. `https://ceg-one.ceg-ukr.local` | office, VPN or internet |
+| Who checks the person | IIS, Windows Authentication (Kerberos/NTLM): no sign-in screen on domain PCs | Microsoft sign-in page |
+| Roles | AD groups | Entra app roles |
+| Steps | 1, [2W](#2w-windows-domain-sign-in), 3, 4, 5, 6 | 1, [2](#2-register-the-app-in-microsoft-entra-id), 3, 4, 5, 6 |
+
+CEG-UKRAINE uses the **Windows domain** sign-in (decided December 2026).
+
 ## What you get
-- **Address.** People open e.g. `https://ceg-one.<company domain>` from the office or VPN.
-- **Sign-in.** Everyone signs in with their Microsoft 365 work account.
-- **Roles.** Access depends on the role you assign in Entra ID:
+- **Address.** People open `https://ceg-one.ceg-ukr.local` (Windows domain) or `https://ceg-one.<company domain>` (Microsoft 365).
+- **Sign-in.** Domain PCs open the app directly with the Windows account; with Microsoft 365, people sign in with their work account.
+- **Roles.** Access depends on the role you assign through an AD group or in Entra ID:
 
 | Role | Can |
 |---|---|
@@ -13,17 +23,50 @@ This page is for the IT administrator. CEG One is the internal project and team 
 | **Planner** | All of Viewer, plus edit statuses, dates, forecasts, the Team plan, holidays and time off, and start a Zoho update |
 | **Admin** | All of Planner, plus manage the Zoho connection |
 
-- **Access without a role.** A person with no role cannot get in, unless `CEG_DEFAULT_ROLE` is set; see step 3.
-- **Audit log.** Every change is recorded with the name and e-mail of the person who made it, and so are sign-ins and sign-outs.
+- **Access without a role.** A person with no role cannot get in. With Microsoft 365 only, `CEG_DEFAULT_ROLE` can give everyone a role; see step 3.
+- **Audit log.** Every change is recorded with the name and e-mail of the person who made it, and so are sign-ins (and, with Microsoft 365, sign-outs).
 
 ## 1. Server
 - **System:** Windows Server, because Zoho and Entra secrets are protected with Windows DPAPI under the service account.
 - **Node.js** 24 or newer: `winget install OpenJS.NodeJS.LTS`.
 - **Git**: `winget install Git.Git`.
-- **Service account** (local or domain) that runs the app. All secrets are encrypted for this account.
+- **Service account** that runs the app: a domain account such as `CEG-UKR\svc-cegone` (with Windows sign-in it reads AD group membership as itself, with the read access every domain account has; no password is stored in the app). All secrets are encrypted for this account.
 - **Disk:** about 1 GB for data and backups. Include `<app folder>\data` in the server backup.
 
+## 2W. Windows domain sign-in
+IIS checks who the person is and tells the app; the app reads the person's name, e-mail and groups from AD.
+
+**Groups.** Create three AD security groups (names are free; they are set in step 3) and add people or other groups to them; nested groups count. A person in several groups gets the highest role. A person in none of them is refused.
+
+| Role | Example group |
+|---|---|
+| Viewer | `CEG-One-Viewers` |
+| Planner | `CEG-One-Planners` |
+| Admin | `CEG-One-Admins` |
+
+Do not use a primary group such as *Domain Users* as a role group or inside one: AD does not record primary-group membership in `memberOf`, so it is not found. To let all staff read, add the staff groups to `CEG-One-Viewers`.
+
+**IIS site** `https://ceg-one.ceg-ukr.local` (needs the *Windows Authentication*, *URL Rewrite* and *Application Request Routing* features):
+1. **Authentication:** *Windows Authentication* on, *Anonymous Authentication* off. Providers: Negotiate, then NTLM. For Kerberos, register the SPN `HTTP/ceg-one.ceg-ukr.local` for the account the site's authentication runs as (with kernel-mode authentication on, the server's computer account).
+2. **URL Rewrite → View Server Variables → Add** `HTTP_X_CEG_USER`.
+3. **Reverse proxy rule** (ARR proxy enabled), every request to `http://127.0.0.1:8765/{R:1}`, with the server variable `HTTP_X_CEG_USER` = `{LOGON_USER}`, *Replace the existing value* checked. IIS then always overwrites the header, so a browser cannot fake it.
+
+```xml
+<rule name="CEG One" stopProcessing="true">
+  <match url="(.*)" />
+  <serverVariables>
+    <set name="HTTP_X_CEG_USER" value="{LOGON_USER}" replace="true" />
+  </serverVariables>
+  <action type="Rewrite" url="http://127.0.0.1:8765/{R:1}" />
+</rule>
+```
+
+4. **Browsers:** add `https://ceg-one.ceg-ukr.local` to the *Local intranet* zone by Group Policy (Site to Zone Assignment List), so Edge and Chrome sign in silently instead of asking for a password.
+
+The app trusts the `X-CEG-User` header only from 127.0.0.1, and refuses to start in this mode unless `CEG_LISTEN=127.0.0.1`. Nobody can reach Node directly, so only IIS can send the header. "Sign out" is not offered: the browser would sign in again by itself. The top right shows who is signed in and the role.
+
 ## 2. Register the app in Microsoft Entra ID
+Only for `CEG_AUTH=entra`.
 In the Entra admin center, go to **App registrations → New registration**:
 - **Name:** `CEG One`.
 - **Supported account types:** *Accounts in this organizational directory only* (single tenant).
@@ -53,38 +96,39 @@ Signed in as the service account:
 ```powershell
 git clone https://github.com/vadymvezel/ceg-project-control.git C:\CEG\ceg-project-control
 cd C:\CEG\ceg-project-control
-node scripts/set-entra-secret.mjs production
 ```
 
-Paste the client secret when the script asks. It is saved encrypted in `data\entra-client.dpapi` and never in plain text.
+With Microsoft 365 only: run `node scripts/set-entra-secret.mjs production` and paste the client secret when the script asks. It is saved encrypted in `data\entra-client.dpapi` and never in plain text.
 
 The app reads its settings from environment variables. Set them in the scheduled task (or service) that starts `node server.mjs`:
 
 | Variable | Value |
 |---|---|
-| `CEG_LISTEN` | `0.0.0.0`, or the server's own IP |
+| `CEG_LISTEN` | `127.0.0.1` behind IIS (required with Windows sign-in); `0.0.0.0` or the server's own IP only for Microsoft 365 sign-in without IIS |
 | `PORT` | `8765`. Behind IIS, keep it internal and let IIS listen on 443 |
-| `CEG_PUBLIC_URL` | `https://ceg-one.<domain>`: the exact address people open, no trailing slash |
-| `CEG_AUTH` | `entra` |
-| `CEG_ENTRA_TENANT_ID` | the Directory (tenant) ID |
-| `CEG_ENTRA_CLIENT_ID` | the Application (client) ID |
-| `CEG_DEFAULT_ROLE` | optional: `Viewer` gives every company account read access without an assignment. Leave it unset if Assignment required = Yes |
+| `CEG_PUBLIC_URL` | `https://ceg-one.ceg-ukr.local`: the exact address people open, no trailing slash |
+| `CEG_AUTH` | `windows` (Windows domain) or `entra` (Microsoft 365) |
+| `CEG_WINDOWS_DOMAIN` | Windows: the NetBIOS domain name, `CEG-UKR`. Accounts of other domains are refused |
+| `CEG_ROLE_GROUP_VIEWER`, `CEG_ROLE_GROUP_PLANNER`, `CEG_ROLE_GROUP_ADMIN` | Windows: the AD group names (sAMAccountName) for the three roles, e.g. `CEG-One-Viewers` |
+| `CEG_ENTRA_TENANT_ID` | Microsoft 365: the Directory (tenant) ID |
+| `CEG_ENTRA_CLIENT_ID` | Microsoft 365: the Application (client) ID |
+| `CEG_DEFAULT_ROLE` | Microsoft 365, optional: `Viewer` gives every company account read access without an assignment. Leave it unset if Assignment required = Yes |
 | `CEG_BACKUP_MIRROR` | optional: a folder on another disk for a second copy of the daily backups (SQLite only) |
 | `CEG_DATABASE_URL` | optional: the PostgreSQL connection string, `postgresql://user:password@host:5432/db`. Without it the app uses the SQLite file in `data\`. It contains a password: keep it in the service's protected settings only |
 | `CEG_DATABASE_CA` | with PostgreSQL: path to the provider's CA certificate file, so the database server's certificate is verified |
 
-**Safety guard:** the app refuses to start on a network address without `CEG_AUTH=entra`. `CEG_ALLOW_NO_AUTH=1` overrides this. Use it only for a short closed pilot.
+**Safety guard:** the app refuses to start on a network address without sign-in, and with `CEG_AUTH=windows` on any address other than 127.0.0.1. `CEG_ALLOW_NO_AUTH=1` overrides this. Use it only for a short closed pilot.
 
 ## 4. HTTPS
-Microsoft sign-in requires HTTPS. Recommended setup: IIS with URL Rewrite and Application Request Routing as a reverse proxy.
-- Site binding: `https://ceg-one.<domain>`, certificate from the company CA.
+Both sign-ins need HTTPS. Use IIS with URL Rewrite and Application Request Routing as a reverse proxy (with Windows sign-in, this is the site from step 2W).
+- Site binding: `https://ceg-one.ceg-ukr.local`, certificate from the company CA (domain PCs trust it).
 - Rewrite every request to `http://127.0.0.1:8765/{R:1}`, and set `CEG_LISTEN=127.0.0.1` so only IIS can reach Node.
 - In ARR, turn **preserveHostHeader** on, or leave it off. The app accepts both the public host and `127.0.0.1:8765`.
 - Open port 443 for the office/VPN only.
 
 ## 5. Zoho
 The Zoho connection is per server, because its tokens are encrypted for the service account.
-1. In https://api-console.zoho.eu, add the redirect URI `https://ceg-one.<domain>/oauth/callback` to the existing client, or create a server-based client.
+1. In https://api-console.zoho.eu, add the redirect URI `https://ceg-one.ceg-ukr.local/oauth/callback` to the existing client, or create a server-based client.
 2. In the app, a user with the **Admin** role opens **Zoho connection**, enters the client ID and secret, and approves read-only access.
 
 To move the current data, stop the app on the director's PC and copy `data\ceg.sqlite` into the server's `data\` folder before the first start. Do not copy `*.dpapi` files: they only work for the Windows account that created them.
@@ -99,14 +143,15 @@ To move the current data, stop the app on the director's PC and copy `data\ceg.s
 ## 6. Start and update
 - **Start:** a scheduled task named exactly "CEG Project Control" (the technical name `update.ps1` uses) at startup that runs `node server.mjs` in the app folder, under the service account, with the variables above. Alternatively, a Windows service via NSSM.
 - **Updates:** `.\update.ps1` in the app folder, as described in [ENVIRONMENTS.md](ENVIRONMENTS.md). It backs up the database, runs all checks and rolls back by itself if the new version fails.
-- **Test copy:** a second clone with the variable `CEG_ENV=test` on port 8767. In Entra, give it its own app registration, or add a second redirect URI such as `https://ceg-one-test.<domain>/auth/callback`.
+- **Test copy:** a second clone with the variable `CEG_ENV=test` on port 8767, behind its own IIS site such as `https://ceg-one-test.ceg-ukr.local` (with Microsoft 365: its own app registration or a second redirect URI).
 
 ## 7. Check after setup
-1. Open the address and sign in with a Microsoft account: your name and role appear at the top right.
+1. Open the address from a domain PC: your name and role appear at the top right (with Microsoft 365, after signing in). A person in no CEG One group sees "No access to CEG One".
 2. As a Viewer, try to change a status. The app answers "This needs the Planner role".
 3. As a Planner, make a change. Activity log shows your name next to it.
-4. Use **Sign out**, then reopen the address: Microsoft sign-in appears again.
+4. Microsoft 365 only: use **Sign out**, then reopen the address: Microsoft sign-in appears again.
+5. Windows only: from another PC, call `http://<server>:8765` directly: it must not answer (Node listens on 127.0.0.1 only).
 
 ## Known limits
 - **Chat and Dialogs** use the signed-in person. Each person gets an @handle from their first name, transliterated to Latin if needed (Олена → @olena). A person appears in the list of people after their first sign-in.
-- **Role changes** take effect at the person's next sign-in. Sessions last up to 12 hours.
+- **Role changes:** Windows domain: within 5 minutes (group membership is re-read). Microsoft 365: at the person's next sign-in; sessions last up to 12 hours.

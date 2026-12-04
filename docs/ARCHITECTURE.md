@@ -7,6 +7,8 @@ Browser (public/*.html, *.js, *.css)
    │  HTTP JSON, CSRF token header X-CEG-Token
    ▼
 server.mjs  ── Node.js http server, routes, caching, static files
+   ├─ auth.mjs         sign-in: off (single PC), Microsoft 365 (CEG_AUTH=entra), roles per route
+   │   └─ windows-auth.mjs  Windows domain sign-in behind IIS (CEG_AUTH=windows), roles from AD groups
    ├─ store.mjs        projects, manual fields, notes, events (audit log)   ┐
    ├─ schedule.mjs     calendar rows, forecasts, portfolio                  │
    ├─ team.mjs         Team tab: assignments, time off, holidays, people    │  db.mjs → SQLite file data/ceg.sqlite
