@@ -14,6 +14,7 @@ import {createBackupService} from './backup.mjs';
 import {createTeamStore,buildTeamFact,teamView} from './team.mjs';
 import {createDialogs} from './dialogs.mjs';
 import {createChat} from './chat.mjs';
+import {createElementFiles} from './element-files.mjs';
 import {calendarToday} from './public/schedule-data.js';
 import {environment} from './environments.mjs';
 import {authFromEnv,requiredRole,hasRole} from './auth.mjs';
@@ -35,7 +36,7 @@ const auth=authFromEnv({store,publicUrl:origin,dataDir,listen,envName:env.name})
 if(!['127.0.0.1','::1','localhost'].includes(listen)&&!auth&&process.env.CEG_ALLOW_NO_AUTH!=='1'){console.error(`Refusing to listen on ${listen} without sign-in. Set CEG_AUTH=windows or CEG_AUTH=entra (see docs/SERVER_SETUP.md), or CEG_ALLOW_NO_AUTH=1 for a closed pilot.`);process.exit(2);}
 // Outside production every page carries a coloured "DEVELOPMENT"/"TEST" ribbon so nobody mistakes a copy for the real data.
 const indexHtml=()=>{const html=readFileSync(join(dir,'public','index.html'),'utf8');return env.name==='production'?html:html.replace('<body ',`<body data-env="${env.name}" `);};
-const calendarStore=createScheduleStore(store),teamStore=createTeamStore(store),people=createPeople(store),dialogs=createDialogs(store,people),chat=await createChat(store,people),notifyFeed=createNotifyFeed(store,people);
+const calendarStore=createScheduleStore(store),teamStore=createTeamStore(store),people=createPeople(store),dialogs=createDialogs(store,people),chat=await createChat(store,people),elementFiles=createElementFiles(store),notifyFeed=createNotifyFeed(store,people);
 // Who writes in Chat and Dialogs: the signed-in person, or on the single-PC version the one local user (CEG_LOCAL_USER, default the Windows account name).
 const localName=process.env.CEG_LOCAL_USER||userInfo().username||'Local user';
 const personOf=user=>user?people.ensure({account:user.account||'entra:'+user.id,name:user.name,email:user.email,role:user.role}):people.ensure({account:'local',name:localName,role:'Admin'});
@@ -127,6 +128,29 @@ async function route(req,res,u,mode,user){
   if(u.pathname==='/api/team/timeoff'&&req.method==='POST'){const b=await body(req);return send(res,200,b.delete?teamStore.deleteTimeOff(b.id,b.version):teamStore.saveTimeOff(b));}
   if(u.pathname==='/api/team/holiday'&&req.method==='POST'){const b=await body(req);if(Array.isArray(b.add)){const saved=[];for(const h of b.add.slice(0,40))saved.push(await teamStore.saveHoliday(h));return send(res,200,saved);}return send(res,200,b.delete?teamStore.deleteHoliday(b.day):teamStore.saveHoliday(b));}
   if(u.pathname==='/api/team/person'&&req.method==='POST')return send(res,200,teamStore.savePerson(await body(req)));
+  // Excel files of the element register (Production / Plates). Reading is for everyone; adding and changing needs Planner.
+  if(u.pathname.startsWith('/api/element-files')){
+   const route=u.pathname.slice(18)||'/',by=(await personOf(user)).id;
+   if(req.method==='GET'&&route==='/')return send(res,200,elementFiles.list(mode,u.searchParams.get('code')));
+   if(req.method==='GET'&&route==='/register')return send(res,200,elementFiles.register(mode,u.searchParams.get('code')));
+   // A drawing PDF from the project's ~Production folder (read only), opened in the browser.
+   if(req.method==='GET'&&route==='/pdf'){const f=await elementFiles.pdf(mode,u.searchParams.get('code'),u.searchParams.get('path')),ascii=f.name.replace(/[^\x20-\x7e]|["\\]/g,'_');
+    return send(res,200,f.data,'application/pdf',{'Content-Disposition':`inline; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(f.name)}`});}
+   if(req.method==='GET'&&route==='/download'){const f=await elementFiles.download(mode,u.searchParams.get('id')),ascii=f.name.replace(/[^\x20-\x7e]|["\\]/g,'_');
+    return send(res,200,f.data,'application/octet-stream',{'Content-Disposition':`attachment; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(f.name)}`});}
+   if(req.method==='POST'){const b=await body(req,route==='/upload'?22000000:route.startsWith('/move')?300000:20000);
+    if(route==='/upload')return send(res,200,elementFiles.upload(mode,{...b,by}));
+    if(route==='/status')return send(res,200,elementFiles.setStatus(mode,{...b,by}));
+    if(route==='/delete')return send(res,200,elementFiles.remove(mode,{...b,by}));
+    if(route==='/flag')return send(res,200,elementFiles.setFlag(mode,{...b,by}));
+    // Moving PDFs on the projects share: Admin only (auth.mjs); preview first, then move, and move back by batch.
+    if(route==='/move-preview')return send(res,200,elementFiles.movePreview(mode,b));
+    if(route==='/move')return send(res,200,elementFiles.move(mode,{...b,by}));
+    if(route==='/move-undo')return send(res,200,elementFiles.moveUndo(mode,{...b,by}));}
+   if(req.method==='GET'&&route==='/move-folders')return send(res,200,elementFiles.moveFolders(mode,u.searchParams.get('code')));
+   if(req.method==='GET'&&route==='/moves')return send(res,200,elementFiles.moves(mode,u.searchParams.get('code')));
+   return send(res,404,{error:'Not found'});
+  }
   if(u.pathname==='/api/elements'&&req.method==='GET'){
    const code=u.searchParams.get('code'),project=await knownProject(mode,code);
    const auto=await store.auto(code);if(!auto.lastSynced||!auto.sourceKind)return send(res,200,{available:false,reason:'No real Zoho import or update is available for this project yet.',items:[],categories:[]});
@@ -189,6 +213,7 @@ async function route(req,res,u,mode,user){
      return send(res,200,{categories:zoho,packages:chat.standardElements(),note:zoho.length?'':'This project has no element lists in Zoho yet, so only the standard precast types are offered.'});
     }
     if(route==='/info')return send(res,200,chat.info(q.id));
+    if(route==='/element-notes')return send(res,200,chat.elementNotes(q.user,q.code));
     if(route==='/tasks')return send(res,200,chat.tasks(q.user,q.scope));
     if(route==='/task')return send(res,200,chat.task(q.user,q.id));
     if(route==='/config')return send(res,200,chat.config());
@@ -201,13 +226,15 @@ async function route(req,res,u,mode,user){
     if(route==='/file'){const f=await chat.file(q.user,q.id),safe=/^image\/(png|jpeg|gif|webp)$/.test(f.type)&&q.download!=='1',ascii=f.name.replace(/[^\x20-\x7e]|["\\]/g,'_');
      return send(res,200,f.data,safe?f.type:'application/octet-stream',{'Content-Disposition':`${safe?'inline':'attachment'}; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(f.name)}`});}
    }else{
-    const b={...await body(req,route==='/message'?30000000:route==='/task/reply'?1900000:60000),user:me};
+    const b={...await body(req,route==='/message'?30000000:route==='/task/reply'||route==='/element-comment'?1900000:60000),user:me};
     if(route==='/message')return send(res,200,chat.send(b));
     if(route==='/message/react')return send(res,200,chat.react(b));
     if(route==='/message/pin')return send(res,200,chat.pin(b));
     if(route==='/message/forward')return send(res,200,chat.forward(b));
     if(route==='/typing')return send(res,200,chat.typing(b));
     if(route==='/pin-chat')return send(res,200,chat.pinChat(b));
+    if(route==='/element-comment')return send(res,200,chat.elementComment(b));
+    if(route==='/element-note')return send(res,200,chat.elementNote(b));
     if(route==='/task/update')return send(res,200,chat.updateTask(b));
     if(route==='/task/reply')return send(res,200,chat.replyTask(b));
     if(route==='/task/delete')return send(res,200,chat.deleteTask(b));
@@ -240,8 +267,13 @@ async function route(req,res,u,mode,user){
    const rows=[['Mode','Project number','Project','Client','Team','Foundation','Horizontal','Vertical','Stairs','Masters','Tickets total','Drawn','Drawn remaining','Checked','Checked remaining','Submitted / Job use','Job use remaining','Erection hours','Production total hours','Erection modelers','Production modelers','Start','Expected finish','Risk','Last synced',...submissionKeys.map(s=>s+' planned submission'),'Latest note','Latest note at'],...(await projects(mode)).map(p=>[mode,p.code,p.name,clientName(p),p.auto.team,...stages.map(s=>p.manual.erection[s]),p.manual.masters,p.auto.tickets?.total,p.auto.tickets?.drawn,ticketRemaining(p.auto.tickets,'drawn'),p.auto.tickets?.checked,ticketRemaining(p.auto.tickets,'checked'),p.auto.tickets?.jobUse,ticketRemaining(p.auto.tickets,'jobUse'),toHours(p.auto.hours?.erection),toHours(productionMinutes(p.auto.hours)),p.auto.erectionModelers,p.auto.modelers,p.manual.startOverride||p.auto.start,p.manual.expectedFinish,p.manual.risk,p.auto.lastSynced,...submissionKeys.map(s=>p.manual.submissionDates[s]),p.lastComment?.text||p.manual.comment,p.lastComment?.at])];
    const cell=x=>{const text=String(x??'');const risky=typeof x==='string'&&/^[=+@\-\t\r]/.test(text)&&!/^-?\d+(?:[.,]\d+)?$/.test(text);return '"'+(risky?"'"+text:text).replaceAll('"','""')+'"';};res.setHeader('Content-Disposition',`attachment; filename="CEG-${mode}.csv"`);return send(res,200,'\uFEFF'+rows.map(r=>r.map(cell).join(';')).join('\r\n'),'text/csv; charset=utf-8');
   }
-  const files={'/':'index.html','/app.js':'app.js','/project-detail.js':'project-detail.js','/elements.js':'elements.js','/members.js':'members.js','/connection.js':'connection.js','/access.js':'access.js','/notify.js':'notify.js','/mention.js':'mention.js','/chat-extras.js':'chat-extras.js','/table-controls.js':'table-controls.js','/table-columns.js':'table-columns.js','/project-data.js':'project-data.js','/style.css':'style.css','/ceg-logo.svg':'ceg-logo.svg','/ceg-mark.svg':'ceg-mark.svg','/ceg-one-logo.webp':'ceg-one-logo.webp','/ceg-one-mark.svg':'ceg-one-mark.svg','/ceg-one-logo-transparent.svg':'ceg-one-logo-transparent.svg','/theme.js':'theme.js','/studio.css':'studio.css','/schedule.js':'schedule.js','/schedule-data.js':'schedule-data.js','/schedule.css':'schedule.css','/date-field.js':'date-field.js','/project-charts.js':'project-charts.js','/team.js':'team.js','/team-data.js':'team-data.js','/team.css':'team.css','/dialogs.js':'dialogs.js','/chat.js':'chat.js'};
+  const files={'/':'index.html','/app.js':'app.js','/project-detail.js':'project-detail.js','/elements.js':'elements.js','/element-files.js':'element-files.js','/element-columns.js':'element-columns.js','/pdf-overlay.js':'pdf-overlay.js','/members.js':'members.js','/connection.js':'connection.js','/access.js':'access.js','/notify.js':'notify.js','/mention.js':'mention.js','/chat-extras.js':'chat-extras.js','/table-controls.js':'table-controls.js','/table-columns.js':'table-columns.js','/project-data.js':'project-data.js','/style.css':'style.css','/ceg-logo.svg':'ceg-logo.svg','/ceg-mark.svg':'ceg-mark.svg','/ceg-one-logo.webp':'ceg-one-logo.webp','/ceg-one-mark.svg':'ceg-one-mark.svg','/ceg-one-logo-transparent.svg':'ceg-one-logo-transparent.svg','/theme.js':'theme.js','/studio.css':'studio.css','/schedule.js':'schedule.js','/schedule-data.js':'schedule-data.js','/schedule.css':'schedule.css','/date-field.js':'date-field.js','/project-charts.js':'project-charts.js','/team.js':'team.js','/team-data.js':'team-data.js','/team.css':'team.css','/dialogs.js':'dialogs.js','/chat.js':'chat.js'};
   if(req.method==='GET'&&u.pathname==='/')return send(res,200,indexHtml(),'text/html; charset=utf-8');
+  // pdf.js (PDF overlay), served from our own node_modules: only these two files and the standard font files by name.
+  const vendor={'/vendor/pdf.min.mjs':'build/pdf.min.mjs','/vendor/pdf.worker.min.mjs':'build/pdf.worker.min.mjs'},font=/^\/vendor\/standard_fonts\/([A-Za-z0-9_-]+\.(pfb|ttf))$/.exec(u.pathname);
+  if(req.method==='GET'&&(vendor[u.pathname]||font)){const file=join(dir,'node_modules','pdfjs-dist',vendor[u.pathname]||join('standard_fonts',font[1]));
+   let data;try{data=readFileSync(file);}catch{return send(res,404,{error:'Not found'});}
+   return send(res,200,data,font?'application/octet-stream':'text/javascript; charset=utf-8',{'Cache-Control':'public, max-age=86400'});}
   if(req.method==='GET'&&files[u.pathname])return send(res,200,readFileSync(join(dir,'public',files[u.pathname])),u.pathname.endsWith('.svg')?'image/svg+xml':u.pathname.endsWith('.webp')?'image/webp':u.pathname.endsWith('.js')?'text/javascript; charset=utf-8':u.pathname.endsWith('.css')?'text/css; charset=utf-8':'text/html; charset=utf-8');
   send(res,404,{error:'Not found'});
  }catch(e){if(!res.headersSent)send(res,e.status||400,{error:e.message});}

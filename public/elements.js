@@ -1,40 +1,286 @@
-import {ticketRemaining} from './project-data.js';
+import {matchElementCategories,elementStage,elementReady} from './project-data.js';
+import {filterByColumns,columnValues,activeRule,addTerm,sortRows,nextSort,folderLocations,isRedmark} from './element-columns.js';
+const isRedmarkPath=path=>isRedmark({dir:String(path||'').split('/').slice(0,-1).join('/')});
 const escape=value=>String(value??'').replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
 const value=x=>x==null?'—':escape(x);
+const cell=x=>x==null||x===''?'<span class="muted">—</span>':escape(x);
 const mark=(x,label='Done')=>x==null?'<span class="muted">—</span>':`<span class="element-mark ${x?'yes':'no'}">${x?escape(label):'—'}</span>`;
-export function createElementDialog({api,getMode,formatDate}) {
+const yesNo=x=>x==null?'':x?'Yes':'No';
+const funnel='<svg viewBox="0 0 16 16" width="11" height="11" aria-hidden="true"><path d="M2 3h12L9.5 8v4l-3 1V8L2 3Z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg>';
+// A mark compared the way the drawings are matched: letters and digits only, upper case (T-003 = t003).
+const keyOf=m=>String(m||'').toUpperCase().replace(/[^A-Z0-9А-ЯІЇЄҐ]+/g,'');
+// Control numbers in short form: whole numbers in a row become a range (4, 5, 6, 7, 18 → 4–7, 18); others stay as they are.
+export function controlRanges(list){const out=[];let a=null,b=null;const flush=()=>{if(a!=null)out.push(a===b?String(a):b===a+1?`${a}, ${b}`:`${a}–${b}`);a=b=null;};
+ for(const x of list){const n=/^\d+$/.test(String(x))?Number(x):null;if(n!=null&&b!=null&&n===b+1){b=n;continue;}flush();if(n!=null){a=b=n;}else out.push(String(x));}flush();return out.join(', ');}
+// PDF folder status → the colour of the same stage in Zoho.
+const pdfTint={drawn:'drawn',ukr:'ukr',ready:'ukr',redmarks:'usa',inusa:'usa',jobuse:'jobuse',onhold:'none',folder:'none'};
+// Columns hidden until shown (Show geometry, or the Columns menu). Kept in this browser, like Product Schedule's column-visibility.json.
+const geometry=['depth','width','length','weight'],defaultHidden=['group',...geometry],hiddenKey='ceg.elementColumns.hidden';
+const loadHidden=()=>{try{const v=JSON.parse(localStorage.getItem(hiddenKey));if(Array.isArray(v))return new Set(v);}catch{}return new Set(defaultHidden);};
+export function createElementDialog({api,getMode,formatDate,onOpenChat,canMove=()=>false,openOverlay=null}) {
  const dialog=document.querySelector('#elementDialog'),body=document.querySelector('#elementBody'),source=document.querySelector('#elementSource'),footer=document.querySelector('#elementFooter');
  document.querySelector('#closeElements').onclick=()=>dialog.close();let sequence=0;
- return async function open(project,metric='total',initialCategory=''){
-  const turn=++sequence;document.querySelector('#elementCode').textContent=project.code+' / ZOHO ELEMENTS';document.querySelector('#elementTitle').textContent=project.name;
+ // A click outside an open column filter or columns menu closes it.
+ dialog.addEventListener('mousedown',e=>{const pop=dialog.querySelector('.colfilter-pop');if(pop&&!pop.contains(e.target)&&!e.target.closest('[data-filter-col],#elementColumns'))pop.remove();});
+ // channelName (from Chat): a Production sub-channel opens its own category, the Production channel all of them.
+ return async function open(project,metric='total',initialCategory='',channelName=''){
+  const turn=++sequence,code=project.code,q=encodeURIComponent(code);document.querySelector('#elementCode').textContent=code+' / ELEMENTS';document.querySelector('#elementTitle').textContent=project.name;
   body.innerHTML='<div class="empty">Loading the element register…</div>';source.textContent='';footer.textContent='';if(!dialog.open)dialog.showModal();
-  let data;try{data=await api('/api/elements?code='+encodeURIComponent(project.code));}catch(error){body.innerHTML=`<div class="empty">${escape(error.message)}</div>`;return;}
+  // Zoho (stages), the project's Production Excel with the drawing PDFs and ticks, comments (→ chat) and notes (stay here).
+  let [data,reg,talk0]=await Promise.all([api('/api/elements?code='+q).catch(error=>({available:false,reason:error.message,items:[],categories:[]})),
+   api('/api/element-files/register?code='+q).catch(()=>null),api('/api/chat/element-notes?code='+q).catch(()=>({notes:{},comments:{}}))]);
+  let talk=talk0;
   if(turn!==sequence||!dialog.open)return;
-  if(!data.available){body.innerHTML=`<div class="register-empty"><h3>Real Zoho elements only</h3><p>${escape(data.reason||'Import this project or connect Zoho to inspect its elements.')}</p></div>`;return;}
-  source.innerHTML=`<span class="badge live">${data.sourceKind==='chatgpt-zoho-import'?'VERIFIED ZOHO SNAPSHOT':'ZOHO / READ ONLY'}</span><span>${data.items.length} unique elements · ${data.sourceKind==='chatgpt-zoho-import'?'Imported':'Updated'} ${formatDate(data.updatedAt)}</span>`;
-  let tab=initialCategory?'elements':'categories',selectedMetric=metric,query='',category=initialCategory,selected=new Set(data.categories.map(item=>item.id));
+  const excel=!!reg?.file;
+  if(!data.available&&!excel){body.innerHTML=`<div class="register-empty"><h3>No element list yet</h3><p>${escape(data.reason||'Import this project or connect Zoho to inspect its elements.')}</p><p>Or add the Production Excel (from Revit) in the project window.</p></div>`;return;}
+  const flags=reg?.flags||{},drawings=reg?.drawings||{available:false},mover=excel&&drawings.available&&canMove();
+  if(excel)for(const r of reg.rows)if(r.pdf)r.pdf.mark=r.mark;
+  source.innerHTML=[data.available?`<span class="badge live">${data.sourceKind==='chatgpt-zoho-import'?'VERIFIED ZOHO SNAPSHOT':'ZOHO / READ ONLY'}</span><span>${data.items.length} Zoho elements · ${data.sourceKind==='chatgpt-zoho-import'?'Imported':'Updated'} ${formatDate(data.updatedAt)}</span>`:'<span class="badge">NO ZOHO DATA</span>',
+   excel?`<span class="badge">EXCEL</span><span title="The Active Production file">${escape(reg.file.name)} · ${reg.rows.length} rows</span>`:'<span class="muted">No Production Excel — add it in the project window for control numbers and mark history</span>',
+   excel?(drawings.available?`<span class="badge">PDF</span><span title="${escape(drawings.folder)}">${drawings.files} drawings in ~Production · read ${formatDate(drawings.scannedAt)}</span>`:`<span class="muted" title="${escape(drawings.reason)}">PDF folder not found</span>`):''].join('');
+  let tab=initialCategory||!data.available?'elements':'categories',selectedMetric=metric,query='',category=initialCategory,selected=new Set(data.categories.map(item=>item.id)),grouped=false,limit=500;
+  let filters={},hidden=loadHidden(),popup=null,catSort={key:null,dir:'desc'},listSort={key:null,dir:'desc'};
+  const arrow=(sort,key)=>sort.key===key?(sort.dir==='desc'?' ▼':' ▲'):'';
+  // One matching category opens its element list; several (Columns (FAB), Columns (SUE)…) are the ones ticked in the totals.
+  const matched=channelName?matchElementCategories(data.categories,channelName):[];
+  if(matched.length===1){tab='elements';category=matched[0];}else if(matched.length>1)selected=new Set(matched);
   const metrics=[['total','All elements'],['drawn','Drawn'],['checked','Checked'],['jobUse','Submitted']];
-  body.innerHTML=`<div class="register-tabs"><button type="button" data-register-tab="categories">By category</button><button type="button" data-register-tab="elements">Element list</button></div><div class="register-toolbar"><label class="search"><span>⌕</span><input id="elementSearch" aria-label="Search elements" placeholder="Search element or category…"></label><select id="elementCategory" aria-label="Element category"><option value="">All categories</option>${data.categories.map(item=>`<option value="${escape(item.id)}">${escape(item.name)}</option>`).join('')}</select><select id="elementMetric" aria-label="Element status">${metrics.map(([key,label])=>`<option value="${key}">${label}</option>`).join('')}</select></div><div id="registerTable" class="register-table"></div>`;
-  const table=body.querySelector('#registerTable'),categorySelect=body.querySelector('#elementCategory'),metricSelect=body.querySelector('#elementMetric');metricSelect.value=selectedMetric;categorySelect.value=category;
+  body.innerHTML=`<div class="register-tabs"><button type="button" data-register-tab="categories" ${data.available?'':'hidden'}>By category</button><button type="button" data-register-tab="elements">Element list</button></div><div class="register-toolbar"><label class="search"><span>⌕</span><input id="elementSearch" aria-label="Search elements" placeholder="Search mark, control number or category…"></label><select id="elementCategory" aria-label="Zoho category" ${data.available?'':'hidden'}><option value="">All Zoho categories</option>${data.categories.map(item=>`<option value="${escape(item.id)}">${escape(item.name)}</option>`).join('')}</select><select id="elementMetric" aria-label="Element status">${metrics.map(([key,label])=>`<option value="${key}">${label}</option>`).join('')}</select><span class="list-tools"><label class="group-toggle" ${excel?'':'hidden'}><input type="checkbox" id="elementGrouped"> Group by mark</label><button type="button" class="tool-button" id="elementGeometry" ${excel?'':'hidden'}>Show geometry</button><button type="button" class="tool-button" id="elementColumns">Columns ▾</button><button type="button" class="tool-button" id="elementMove" hidden title="Move the PDFs of the marks shown to another folder (Admin)">⇄ Move PDFs</button><button type="button" class="tool-button clear-filters" id="elementClearFilters" hidden></button></span></div><div id="registerTable" class="register-table"></div>`;
+  const table=body.querySelector('#registerTable'),categorySelect=body.querySelector('#elementCategory'),metricSelect=body.querySelector('#elementMetric'),tools=body.querySelector('.list-tools'),clearButton=body.querySelector('#elementClearFilters'),geometryButton=body.querySelector('#elementGeometry');metricSelect.value=selectedMetric;categorySelect.value=category;
   const sum=(rows,key)=>rows.some(row=>row[key]==null)?null:rows.reduce((n,row)=>n+Number(row[key]),0);
-  const totals=rows=>({total:rows.length,drawn:sum(rows,'drawn'),remaining:sum(rows,'drawn')==null?null:rows.length-sum(rows,'drawn'),checkedUkr:sum(rows,'checkedUkr'),checkedUsa:sum(rows,'checkedUsa'),checked:sum(rows,'checked'),jobUse:sum(rows,'jobUse')});
-  const cells=summary=>['total','drawn','remaining','checkedUkr','checkedUsa','checked','jobUse'].map(key=>{const remaining=ticketRemaining(summary,key);return `<td>${value(summary[key])}${remaining==null?'':` <span class="ticket-remaining" title="Remaining = total minus this count">(${remaining})</span>`}</td>`;}).join('');
+  // By category: Ready = checked in UKR but not yet sent to the USA (Zoho); OVV checked = the manual ticks of the list.
+  // Drawn has no "(remaining)" (the Remaining column shows it); OVV checked and Submitted keep it.
+  const totals=rows=>({total:rows.length,drawn:sum(rows,'drawn'),remaining:sum(rows,'drawn')==null?null:rows.length-sum(rows,'drawn'),checkedUkr:sum(rows,'checkedUkr'),
+   ready:rows.some(row=>row.checkedUkr==null)?null:rows.filter(elementReady).length,checkedUsa:sum(rows,'checkedUsa'),ovv:rows.filter(row=>flags[markOf(row)]?.ovv?.on).length,jobUse:sum(rows,'jobUse')});
+  const categoryKeys=['total','drawn','remaining','checkedUkr','ready','checkedUsa','ovv','jobUse'],withRemaining=new Set(['ovv','jobUse']);
+  const cells=summary=>categoryKeys.map(key=>{const remaining=withRemaining.has(key)&&summary[key]!=null?summary.total-summary[key]:null;return `<td>${value(summary[key])}${remaining==null?'':` <span class="ticket-remaining" title="Remaining = total minus this count">(${remaining})</span>`}</td>`;}).join('');
+  // The mark is the element name without the project number (26535_T-003 → T-003).
+  const markOf=item=>item.name.replace(/^\d{5}_/,'');
+  const zohoByKey=new Map(data.items.map(item=>[keyOf(markOf(item)),item]));
+  // Rows of the list: one per control number of the Excel (or per mark when grouped), else one per Zoho element.
+  function listRows(){
+   if(!excel)return data.items.map(item=>({mark:markOf(item),controlNos:[],group:item.category,zoho:item,pdf:null,histories:[]}));
+   const rows=reg.rows.map(r=>({mark:r.mark,controlNos:r.controlNo?[r.controlNo]:[],count:r.count,group:r.category,depth:r.depth,width:r.width,length:r.length,weight:r.weight,pdf:r.pdf,histories:r.history?.length?[r.history]:[],zoho:zohoByKey.get(keyOf(r.mark))||null}));
+   if(!grouped)return rows;
+   const byMark=new Map();
+   for(const r of rows){const g=byMark.get(r.mark);if(!g){byMark.set(r.mark,{...r,controlNos:[...r.controlNos],histories:[...r.histories],pieces:1});continue;}
+    g.controlNos.push(...r.controlNos);g.pieces++;g.count=g.count==null||r.count==null?null:g.count+r.count;
+    for(const h of r.histories)if(!g.histories.some(x=>x.join()===h.join()))g.histories.push(h);}
+   return [...byMark.values()].map(g=>({...g,count:g.count??g.pieces}));
+  }
+  // Cells. Each column has its values (for the filters) and its HTML.
+  const pdfHref=l=>`/api/element-files/pdf?code=${encodeURIComponent(code)}&path=${encodeURIComponent(l.path)}&mode=${encodeURIComponent(getMode())}`;
+  // Compact cells: one line per row. Zoho tasks, who ticked, who wrote a note and when are in the hint (hover).
+  const stageHtml=z=>{if(!z)return '<span class="muted">Not in Zoho</span>';const stage=elementStage(z),tasks=z.steps.map(step=>`${step.name}: ${step.status}`).join('\n');
+   return `<span class="stage-chip stage-${stage.key}" title="${escape(tasks||'No Zoho tasks')}">${escape(stage.label)}</span>`;};
+  const pdfHtml=p=>p?`<span class="stage-chip stage-${pdfTint[p.status]||'none'}">${escape(p.label)}</span>${p.duplicate?' <span class="pdf-dup" title="PDFs of this mark lie in more than one folder at the same stage, or in two element folders">⚠ Duplicate</span>':''}`:`<span class="muted">${drawings.available?'No PDF':'—'}</span>`;
+  // File location: only the folder of each PDF (Drawn, Redmarks…), once per folder; the folder with the freshest file is bold.
+  // A folder opens its newest PDF; the hint shows the full path, the date and how many PDFs the folder has.
+  function locationHtml(p){const list=p?folderLocations(p.locations):[];if(!list.length)return `<span class="muted">${p?'Only redmarks':'—'}</span>`;
+   return (mover?`<button type="button" class="cell-tool" data-move-mark="${escape(p.mark||'')}" title="Move the PDFs of this mark to another folder" aria-label="Move PDFs">⇄</button>`:'')+(openOverlay&&p.locations.length?`<button type="button" class="cell-tool" data-markup-mark="${escape(p.mark||'')}" title="Open the drawing, mark it up and send it to the chat with @someone" aria-label="Mark up the PDF">✎</button>`:'')+(openOverlay&&p.locations.length>1?`<button type="button" class="cell-tool" data-overlay-mark="${escape(p.mark||'')}" title="Lay two PDFs of this mark over each other" aria-label="Overlay PDFs">⧉</button>`:'')+list.map((f,i)=>`<a class="pdf-folder${i===0?' freshest':''}" href="${pdfHref(f.file)}" target="_blank" rel="noopener" title="${escape(f.file.path)}${f.file.modified?' · '+escape(formatDate(f.file.modified)):''}${f.count>1?` · ${f.count} PDFs in this folder`:''}">${escape(f.folder)}</a>`).join('');}
+  const tickMeta=f=>f?.on?`${f.by} · ${formatDate(f.at)}`:'';
+  const tickHtml=m=>{const f=flags[m]?.ovv,k=escape(m);return `<label title="${escape(tickMeta(f)||'Not checked')}" data-tick-meta="${k}"><input type="checkbox" data-tick="${k}" aria-label="OVV checked ${k}" ${f?.on?'checked':''}></label>`;};
+  const commentsHtml=m=>{const list=talk.comments[m]||[],k=escape(m);
+   return `<span class="talk-actions"><button type="button" class="talk-add" data-talk-comment="${k}" title="Comment — it goes to the chat" aria-label="Comment on ${k}">＋</button>${list.length?`<button type="button" class="talk-add" data-talk-open="${k}" title="Open the chat" aria-label="Open the chat of ${k}">↗</button>`:''}</span><div class="talk-row">${list.map(c=>`<div class="talk-line" title="${escape(c.byName||c.by)} · ${escape(formatDate(c.at))}"><b>${escape(c.byName||c.by)}:</b> ${escape(c.text)}</div>`).join('')}</div>`;};
+  const noteMeta=n=>n?`${n.byName||n.by} · ${formatDate(n.at)}`:'';
+  const noteHtml=m=>{const n=talk.notes[m],k=escape(m);return `<textarea class="note-area" data-note="${k}" rows="1" maxlength="2000" aria-label="Note on ${k}" placeholder="Add a note…" title="${escape(noteMeta(n))}">${escape(n?.note||'')}</textarea><p class="talk-error" role="alert"></p>`;};
+  const zohoCol=(key,label,flag,word)=>({key,label,sub:'Zoho',vals:r=>[yesNo(r.zoho?.[flag])],html:r=>mark(r.zoho?r.zoho[flag]:null,word)});
+  const columns=[
+   {key:'mark',label:excel?'Mark':'Element',vals:r=>[r.mark],html:r=>`<strong>${escape(r.mark)}</strong>`,fixed:true},
+   ...(excel?[
+    {key:'controlNo',label:'Control No',vals:r=>r.controlNos,html:r=>r.controlNos.length?escape(controlRanges(r.controlNos)):'<span class="muted">—</span>',cls:'control-nos'},
+    {key:'qty',label:'Qty',vals:r=>[r.count],html:r=>cell(r.count)},
+    {key:'group',label:'Excel group',vals:r=>[r.group],html:r=>cell(r.group)},
+    {key:'depth',label:'Height / Depth',vals:r=>[r.depth],html:r=>cell(r.depth)},
+    {key:'width',label:'Width',vals:r=>[r.width],html:r=>cell(r.width)},
+    {key:'length',label:'Length',vals:r=>[r.length],html:r=>cell(r.length)},
+    {key:'weight',label:'Weight',vals:r=>[r.weight],html:r=>cell(r.weight)}]:[]),
+   {key:'stage',label:'Stage',sub:'Zoho',vals:r=>[r.zoho?elementStage(r.zoho).label:'Not in Zoho'],html:r=>stageHtml(r.zoho)},
+   ...(excel?[]:[{key:'category',label:'Category',vals:r=>[r.zoho.category],html:r=>escape(r.zoho.category)},{key:'zohoStatus',label:'Zoho status',vals:r=>[r.zoho.status],html:r=>`<span class="source-status">${escape(r.zoho.status)}</span>`}]),
+   zohoCol('drawn','Drawn','drawn','Drawn'),zohoCol('checkedUkr','Checked UKR','checkedUkr','Checked'),zohoCol('checkedUsa','Checked USA','checkedUsa','Checked'),zohoCol('jobUse','Submitted','jobUse','Submitted'),
+   ...(excel?[
+    {key:'pdf',label:'PDF',sub:'~Production',vals:r=>r.pdf?[r.pdf.label,...(r.pdf.duplicate?['Duplicate']:[])]:[drawings.available?'No PDF':''],html:r=>pdfHtml(r.pdf)},
+    {key:'checker',label:'Checker',vals:r=>[r.pdf?.checker],html:r=>cell(r.pdf?.checker)},
+    {key:'location',label:'File location',vals:r=>r.pdf?folderLocations(r.pdf.locations).map(f=>f.folder):[],html:r=>locationHtml(r.pdf),cls:'location-cell'},
+    {key:'history',label:'Mark history',vals:r=>r.histories.flat(),html:r=>r.histories.length?r.histories.map(h=>`<div>${h.map(escape).join(' → ')}</div>`).join(''):'<span class="muted">—</span>',cls:'mark-history'}]:[]),
+   {key:'ovv',label:'OVV checked',vals:r=>[flags[r.mark]?.ovv?.on?'Yes':'No'],html:r=>tickHtml(r.mark),cls:'tick-cell'},
+   {key:'comments',label:'Comments',sub:'→ chat',vals:r=>(talk.comments[r.mark]||[]).map(c=>c.text),html:r=>commentsHtml(r.mark),cls:'talk'},
+   {key:'note',label:'Note',sub:'stays here',vals:r=>[talk.notes[r.mark]?.note],html:r=>noteHtml(r.mark),cls:'talk note-cell'},
+  ];
+  const byKey=Object.fromEntries(columns.map(c=>[c.key,c])),valuesOf=(r,k)=>byKey[k]?byKey[k].vals(r):[];
+  const shownColumns=()=>columns.filter(c=>c.fixed||!hidden.has(c.key));
+  const saveHidden=()=>{try{localStorage.setItem(hiddenKey,JSON.stringify([...hidden]));}catch{}};
+  function rowTint(r){const s=r.zoho?elementStage(r.zoho).key:'none';return s!=='none'?s:r.pdf?pdfTint[r.pdf.status]||'none':'none';}
+  // Rows before the column filters: Zoho category, Zoho status and the search box.
+  function baseRows(){const qq=query.toLowerCase().trim();
+   return listRows().filter(r=>(!category||r.zoho?.categoryId===category)&&(selectedMetric==='total'||r.zoho?.[selectedMetric]===true)
+    &&(!qq||`${r.mark} ${r.controlNos.join(' ')} ${r.group} ${r.zoho?.category||''} ${r.zoho?.status||''}`.toLowerCase().includes(qq)));}
   function render(){
-   body.querySelectorAll('[data-register-tab]').forEach(button=>button.classList.toggle('selected',button.dataset.registerTab===tab));metricSelect.hidden=tab!=='elements';
-   const q=query.toLowerCase().trim(),all=data.items.filter(item=>(!category||item.categoryId===category)&&(!q||`${item.name} ${item.category} ${item.status}`.toLowerCase().includes(q)));
+   closePopup();
+   body.querySelectorAll('[data-register-tab]').forEach(button=>button.classList.toggle('selected',button.dataset.registerTab===tab));metricSelect.classList.toggle('off',tab!=='elements');tools.classList.toggle('off',tab!=='elements');categorySelect.classList.toggle('off',tab!=='elements');
+   const scroll=table.scrollTop,scrollLeft=table.scrollLeft;
    if(tab==='categories'){
-    const categories=data.categories.filter(item=>all.some(element=>element.categoryId===item.id));
-    table.innerHTML=`<table><thead><tr><th><span class="sr-only">Include in total</span></th><th>Category</th><th>Total</th><th>Drawn</th><th>Remaining</th><th>Checked UKR</th><th>Checked USA</th><th>Checked total</th><th>Submitted</th></tr></thead><tbody>${categories.map(item=>`<tr><td><input type="checkbox" class="category-check" data-category-id="${escape(item.id)}" aria-label="Include ${escape(item.name)} in total" ${selected.has(item.id)?'checked':''}></td><td><button class="category-link" type="button" data-open-category="${escape(item.id)}">${escape(item.name)} ↗</button></td>${cells(totals(all.filter(element=>element.categoryId===item.id)))}</tr>`).join('')||'<tr><td colspan="9" class="empty">No matching categories</td></tr>'}</tbody><tfoot><tr><th colspan="2">SELECTED TOTAL</th>${cells(totals(all.filter(item=>selected.has(item.categoryId))))}</tr></tfoot></table>`;
+    const qq=query.toLowerCase().trim(),all=data.items.filter(item=>(!qq||`${item.name} ${item.category} ${item.status}`.toLowerCase().includes(qq)));
+    const catCols=[['name','Category'],['total','Total'],['drawn','Drawn'],['remaining','Remaining'],['checkedUkr','Checked UKR'],['ready','Ready'],['checkedUsa','Checked USA'],['ovv','OVV checked'],['jobUse','Submitted']];
+    const categories=sortRows(data.categories.filter(item=>all.some(element=>element.categoryId===item.id)).map(item=>({item,sum:totals(all.filter(element=>element.categoryId===item.id))})),catSort.key,catSort.dir,(c,k)=>k==='name'?c.item.name:c.sum[k]);
+    table.innerHTML=`<table class="category-table"><thead><tr><th><span class="sr-only">Include in total</span></th>${catCols.map(([k,l])=>`<th><button type="button" class="sort-head${catSort.key===k?' on':''}" data-sort-cat="${k}" title="Sort by ${l}: largest first, then smallest first">${l}${arrow(catSort,k)}</button></th>`).join('')}</tr></thead><tbody>${categories.map(({item,sum})=>`<tr><td><input type="checkbox" class="category-check" data-category-id="${escape(item.id)}" aria-label="Include ${escape(item.name)} in total" ${selected.has(item.id)?'checked':''}></td><td><button class="category-link" type="button" data-open-category="${escape(item.id)}">${escape(item.name)} ↗</button></td>${cells(sum)}</tr>`).join('')||'<tr><td colspan="9" class="empty">No matching categories</td></tr>'}</tbody><tfoot><tr><th colspan="2">SELECTED TOTAL</th>${cells(totals(all.filter(item=>selected.has(item.categoryId))))}</tr></tfoot></table>`;
+    table.querySelectorAll('[data-sort-cat]').forEach(b=>b.onclick=()=>{catSort=nextSort(catSort,b.dataset.sortCat);render();});
     table.querySelectorAll('[data-category-id]').forEach(box=>box.onchange=()=>{box.checked?selected.add(box.dataset.categoryId):selected.delete(box.dataset.categoryId);render();});
     table.querySelectorAll('[data-open-category]').forEach(button=>button.onclick=()=>{category=button.dataset.openCategory;categorySelect.value=category;tab='elements';selectedMetric='total';metricSelect.value='total';render();});
     footer.textContent='Select categories to compare totals; project data stays unchanged. Checked UKR / USA reflect current CHECK task statuses, not approval history. Click a category to inspect its elements.';
-   } else {
-    const items=all.filter(item=>selectedMetric==='total'||item[selectedMetric]===true);
-    table.innerHTML=`<table><thead><tr><th>Element</th><th>Category</th><th>Zoho status</th><th>Drawn</th><th>Checked UKR</th><th>Checked USA</th><th>Submitted</th></tr></thead><tbody>${items.map(item=>`<tr><td><strong>${escape(item.name.replace(/^\d{5}_/,''))}</strong><details class="element-steps"><summary>Zoho tasks</summary>${item.steps.map(step=>`<div><span>${escape(step.name)}</span><b>${escape(step.status)}</b></div>`).join('')}</details></td><td>${escape(item.category)}</td><td><span class="source-status">${escape(item.status)}</span></td><td>${mark(item.drawn,'Drawn')}</td><td>${mark(item.checkedUkr,'Checked')}</td><td>${mark(item.checkedUsa,'Checked')}</td><td>${mark(item.jobUse,'Submitted')}</td></tr>`).join('')||'<tr><td colspan="7" class="empty">No elements match these filters</td></tr>'}</tbody></table>`;
-    footer.textContent=`${items.length} of ${data.items.length} elements · Counts use root elements and their linked Drawing / Check tasks. No changes are sent to Zoho.`;
+    return;
    }
+   const base=baseRows(),items=shownItems=sortRows(filterByColumns(base,filters,valuesOf),listSort.key,listSort.dir,(r,k)=>valuesOf(r,k)[0]),cols=shownColumns(),shown=items.slice(0,limit);
+   const active=Object.entries(filters).filter(([,r])=>activeRule(r)).map(([k])=>k);
+   clearButton.hidden=!active.length;clearButton.textContent=`✕ Clear ${active.length} column filter${active.length===1?'':'s'}`;
+   const geometryShown=geometry.every(k=>!hidden.has(k));geometryButton.textContent=geometryShown?'Hide geometry':'Show geometry';geometryButton.classList.toggle('on',geometryShown);
+   const hiddenCount=columns.filter(c=>!c.fixed&&hidden.has(c.key)).length;body.querySelector('#elementColumns').textContent=hiddenCount?`Columns (${hiddenCount} hidden) ▾`:'Columns ▾';
+   const head=cols.map(c=>`<th data-col="${c.key}"><button type="button" class="sort-head th-label${listSort.key===c.key?' on':''}" data-sort-col="${c.key}" title="Sort by ${escape(c.label)}: largest first, then smallest first">${escape(c.label)}${c.sub?` <small>${escape(c.sub)}</small>`:''}${arrow(listSort,c.key)}</button><button type="button" class="col-filter${active.includes(c.key)?' on':''}" data-filter-col="${c.key}" aria-label="Filter ${escape(c.label)}" title="Filter ${escape(c.label)}">${funnel}</button></th>`).join('');
+   table.innerHTML=`<table class="element-list"><thead><tr>${head}</tr></thead><tbody>${shown.map(r=>`<tr class="stage-${rowTint(r)}">${cols.map(c=>`<td${c.cls?` class="${c.cls}"`:''}>${c.html(r)}</td>`).join('')}</tr>`).join('')||`<tr><td colspan="${cols.length}" class="empty">No elements match these filters</td></tr>`}</tbody></table>${items.length>shown.length?`<div class="register-more"><button type="button" class="tool-button" data-show-more>Show ${Math.min(500,items.length-shown.length)} more of ${items.length-shown.length}</button></div>`:''}`;
+   table.scrollTop=scroll;table.scrollLeft=scrollLeft;
+   const dups=items.filter(r=>r.pdf?.duplicate).length,all=listRows().length;
+   footer.textContent=[`Showing ${items.length} of ${all} ${excel?(grouped?'unique marks':'control numbers'):'elements'}${items.length<all?' (filtered)':''}`,excel&&dups?`${dups} with duplicate PDFs`:'',reg?.removed?`${reg.removed} control numbers dropped since the previous Excel`:'',
+    excel?'Stage and the Drawn / Checked / Submitted columns come from Zoho by mark; PDF from the ~Production folders (read only).':'Counts use root elements and their linked Drawing / Check tasks.','Click ⏷ in a heading to filter it; right-click a heading to show or hide columns.'].filter(Boolean).join(' · ');
+   wire();
+  }
+  // The filter of one column: Contains / Doesn't contain and its values (+ adds to Contains, − to Doesn't contain).
+  function closePopup(){popup?.remove();popup=null;}
+  function place(el,anchor){const d=dialog.getBoundingClientRect(),a=anchor.getBoundingClientRect();el.style.left=Math.max(8,Math.min(a.left-d.left,d.width-el.offsetWidth-8))+'px';el.style.top=Math.min(a.bottom-d.top+4,d.height-el.offsetHeight-8)+'px';}
+  function openFilter(key,anchor){
+   closePopup();const col=byKey[key],rows=filterByColumns(baseRows(),filters,valuesOf,key);let draft={contains:filters[key]?.contains||'',excludes:filters[key]?.excludes||''};
+   popup=document.createElement('div');popup.className='colfilter-pop';popup.setAttribute('role','dialog');popup.setAttribute('aria-label','Filter '+col.label);
+   popup.innerHTML=`<h4>${escape(col.label)}</h4><label>Contains:<input data-f="contains" autocomplete="off"></label><label>Doesn't contain:<input data-f="excludes" autocomplete="off"></label><p class="colfilter-help">Separate terms with spaces. A row shows if it contains any "Contains" term and none of the "Doesn't contain" terms. Click a value to add it to the field you were in, or use + / − on it; dimmed values are filtered out.</p><p class="colfilter-count"></p><div class="colfilter-values"></div><div class="colfilter-buttons"><button type="button" class="tool-button" data-f-clear>Clear</button><button type="button" class="tool-button" data-f-cancel>Cancel</button><button type="button" class="primary small" data-f-ok>OK</button></div>`;
+   dialog.append(popup);
+   const inputs={contains:popup.querySelector('[data-f=contains]'),excludes:popup.querySelector('[data-f=excludes]')};let field='contains';
+   inputs.contains.value=draft.contains;inputs.excludes.value=draft.excludes;
+   const list=popup.querySelector('.colfilter-values'),count=popup.querySelector('.colfilter-count');
+   function fill(){const values=columnValues(rows,key,valuesOf,draft),matching=values.filter(v=>v.isMatch).length,shownValues=values.slice(0,200);
+    count.textContent=`${matching} of ${values.length} value(s) match${values.length>200?', showing first 200':''}`;
+    list.innerHTML=shownValues.map((v,i)=>`<div class="colfilter-value${v.isMatch?'':' dim'}"><button type="button" class="colfilter-pick" data-i="${i}" title="Add to the field you were in">${escape(v.blank?'(Blanks)':v.value)}</button><small>${v.count}</small><button type="button" class="colfilter-plus" data-i="${i}" title="Add to Contains" aria-label="Add ${escape(v.value)} to Contains">+</button><button type="button" class="colfilter-minus" data-i="${i}" title="Add to Doesn't contain" aria-label="Add ${escape(v.value)} to Doesn't contain">−</button></div>`).join('')||'<p class="muted">No values</p>';
+    const add=(f,i)=>{draft[f]=addTerm(draft[f],shownValues[Number(i)].value);inputs[f].value=draft[f];fill();};
+    list.querySelectorAll('.colfilter-pick').forEach(b=>b.onclick=()=>add(field,b.dataset.i));list.querySelectorAll('.colfilter-plus').forEach(b=>b.onclick=()=>add('contains',b.dataset.i));list.querySelectorAll('.colfilter-minus').forEach(b=>b.onclick=()=>add('excludes',b.dataset.i));}
+   for(const [f,input] of Object.entries(inputs)){input.onfocus=()=>{field=f;};input.oninput=()=>{draft[f]=input.value;fill();};input.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();apply();}};}
+   const apply=()=>{if(activeRule(draft))filters[key]={...draft};else delete filters[key];limit=500;render();};
+   popup.querySelector('[data-f-ok]').onclick=apply;popup.querySelector('[data-f-cancel]').onclick=closePopup;popup.querySelector('[data-f-clear]').onclick=()=>{delete filters[key];render();};
+   popup.onkeydown=e=>{if(e.key==='Escape'){e.preventDefault();e.stopPropagation();closePopup();}};
+   fill();place(popup,anchor);inputs.contains.focus();
+  }
+  // Show or hide columns (the Mark column always stays).
+  function openColumns(anchor){
+   closePopup();popup=document.createElement('div');popup.className='colfilter-pop columns-pop';popup.setAttribute('role','dialog');popup.setAttribute('aria-label','Show or hide columns');
+   popup.innerHTML=`<h4>Show / hide columns</h4>${columns.filter(c=>!c.fixed).map(c=>`<label class="columns-item"><input type="checkbox" data-show-col="${c.key}" ${hidden.has(c.key)?'':'checked'}> ${escape(c.label)}${c.sub?` <small>${escape(c.sub)}</small>`:''}</label>`).join('')}<div class="colfilter-buttons"><button type="button" class="tool-button" data-cols-default>Default</button><button type="button" class="primary small" data-cols-close>Close</button></div>`;
+   dialog.append(popup);
+   popup.querySelectorAll('[data-show-col]').forEach(box=>box.onchange=()=>{box.checked?hidden.delete(box.dataset.showCol):hidden.add(box.dataset.showCol);saveHidden();const keep=popup;popup=null;render();popup=keep;dialog.append(keep);});
+   popup.querySelector('[data-cols-default]').onclick=()=>{hidden=new Set(defaultHidden);saveHidden();render();};popup.querySelector('[data-cols-close]').onclick=closePopup;
+   popup.onkeydown=e=>{if(e.key==='Escape'){e.preventDefault();e.stopPropagation();closePopup();}};
+   place(popup,anchor);
+  }
+  // ── Moving PDFs (Admin): pick the PDFs, the folder, see what would happen, then move; recent moves can be moved back ──
+  let shownItems=[];
+  async function reloadRegister(){try{const r=await api('/api/element-files/register?code='+q);reg=r;Object.assign(flags,r.flags||{});Object.assign(drawings,r.drawings||{});for(const x of reg.rows)if(x.pdf)x.pdf.mark=x.mark;}catch{}render();}
+  // The status switch of each PDF (Drawn | Ready | In USA | Job use): choosing another status moves the PDF to that
+  // folder of its element folder. A PDF of the same name already there is shown under the row with both files' time and
+  // size, a compare (overlay) button and Replace; the old one then goes to the Void folder. Moves can be moved back.
+  const switchLabels={drawn:'Drawn',ready:'Ready',inusa:'In USA',jobuse:'Job use'};
+  const kb=n=>n==null?'':n<1048576?Math.max(1,Math.round(n/1024))+' KB':(n/1048576).toFixed(1)+' MB';
+  function openMove(rows,message=''){
+   const files=[],seen=new Set();for(const r of rows)for(const l of r.pdf?.locations||[])if(!seen.has(l.path)&&!isRedmarkPath(l.path)){seen.add(l.path);files.push({mark:r.mark,...l});}
+   if(!files.length){alert('These marks have no drawing PDFs to move (redmarks are not moved here).');return;}
+   const marks=[...new Set(files.map(f=>f.mark))],chosen=files.map(()=>null),replace=files.map(()=>false);let plan=new Map(),turn=0;
+   const sw=(i,current,pick)=>`<div class="stage-switch" role="radiogroup" aria-label="Status of ${escape(i<0?'all PDFs':files[i].path)}">${Object.entries(switchLabels).map(([k,v])=>`<button type="button" role="radio" data-stage="${k}" data-row="${i}" class="stage-option${k===current?' current':''}${k===pick?' selected':''}" aria-checked="${k===(pick||current)}" title="${k===current?'Where it is now':'Move it to '+v}">${v}</button>`).join('')}</div>`;
+   closePopup();popup=document.createElement('div');popup.className='colfilter-pop move-pop';popup.setAttribute('role','dialog');popup.setAttribute('aria-label','Move PDFs');
+   popup.innerHTML=`<h4>Move PDFs · ${files.length} file${files.length===1?'':'s'} of ${marks.length} mark(s)</h4>
+    <p class="colfilter-help">Move the switch of a PDF to its new status: it moves to that folder of its own element folder (Drawn, Drawn/Ready, In USA, JU…). If a PDF of that name is already there, both are shown under the row — compare them and tick <b>Replace</b> if the new one should take its place (the old one is kept in the Void folder). Every move is logged and can be moved back.</p>
+    ${message?`<p class="colfilter-count">${escape(message)}</p>`:''}
+    ${files.length>1?`<div class="move-row move-all"><div class="move-name"><b>All PDFs</b></div>${sw(-1,null,null)}</div>`:''}
+    <div class="move-files">${files.map((f,i)=>`<div class="move-row" data-row="${i}"><div class="move-name"><b>${escape(f.mark)}</b> ${escape(f.path)}${f.modified?` <span class="muted">· ${escape(formatDate(f.modified))}</span>`:''}</div>${sw(i,switchLabels[f.status]?f.status:null,null)}<div class="move-note" data-note="${i}"></div></div>`).join('')}</div>
+    <div class="move-preview"></div>
+    <div class="colfilter-buttons"><button type="button" class="tool-button" data-move-history>Recent moves</button><button type="button" class="tool-button" data-move-cancel>Close</button><button type="button" class="primary small" data-move-go disabled>Move</button></div>`;
+   dialog.append(popup);popup.classList.add('centered');
+   const preview=popup.querySelector('.move-preview'),go=popup.querySelector('[data-move-go]');
+   const items=()=>files.map((f,i)=>chosen[i]?{path:f.path,target:'stage:'+chosen[i],replace:replace[i]}:null).filter(Boolean);
+   const ready=()=>[...plan.values()].filter(m=>m.status==='ok'||m.status==='replace');
+   const folderOf=p=>String(p||'').split('/').slice(0,-1).join('/');
+   function paint(){
+    files.forEach((f,i)=>{const row=popup.querySelector(`.move-row[data-row="${i}"]`);row.querySelectorAll('[data-stage]').forEach(b=>{const on=b.dataset.stage===chosen[i];b.classList.toggle('selected',on);b.setAttribute('aria-checked',String(on||(!chosen[i]&&b.classList.contains('current'))));});
+     const note=row.querySelector('[data-note]'),m=chosen[i]?plan.get(f.path):null;row.classList.toggle('changed',!!m&&(m.status==='ok'||m.status==='replace'));
+     if(!m){note.innerHTML='';return;}
+     if(m.status==='ok')note.innerHTML=`<span class="move-ok">→ ${escape(m.to)}</span>`;
+     else if(m.status==='exists'||m.status==='replace'){const a=m.fromInfo||{},b=m.toInfo||{},newer=String(a.modified||'')>String(b.modified||''),older=String(a.modified||'')<String(b.modified||'');
+      note.innerHTML=`<div class="move-dup"><div class="move-dup-head">A PDF of this name is already in <b>${escape(folderOf(m.to))}</b>:</div>
+       <div class="${newer?'freshest':''}">This one · ${escape(m.from)} · ${escape(a.modified?formatDate(a.modified):'')} · ${kb(a.size)}</div>
+       <div class="${older?'freshest':''}">Already there · ${escape(m.to)} · ${escape(b.modified?formatDate(b.modified):'')} · ${kb(b.size)}</div>
+       <div class="move-dup-actions">${openOverlay?`<button type="button" class="tool-button" data-compare="${i}">⧉ Compare</button>`:''}<label><input type="checkbox" data-replace="${i}" ${replace[i]?'checked':''}> Replace it (the old one goes to Void)</label></div></div>`;}
+     else note.innerHTML=`<span class="muted">${escape({same:'Already there.',['missing-folder']:`${f.path.split('/')[0]} has no ${switchLabels[chosen[i]]} folder — it stays.`,gone:'No longer there.',invalid:'Not a PDF of this project.'}[m.status]||m.status)}</span>`;
+    });
+    popup.querySelectorAll('[data-replace]').forEach(b=>b.onchange=()=>{replace[Number(b.dataset.replace)]=b.checked;check();});
+    popup.querySelectorAll('[data-compare]').forEach(b=>b.onclick=()=>{const f=files[Number(b.dataset.compare)],m=plan.get(f.path);
+     openOverlay({mark:f.mark,code,category:categoryOf(f.mark),files:[{...f,href:pdfHref(f)},{path:m.to,name:m.to.split('/').pop(),dir:folderOf(m.to),modified:m.toInfo?.modified,href:pdfHref({path:m.to})}]});});
+    const n=ready().length;go.disabled=!n;go.textContent=n?`Move ${n} PDF${n===1?'':'s'}`:'Move';
+   }
+   async function check(){const my=++turn,list=items();if(!list.length){plan=new Map();paint();return;}
+    try{const r=await api('/api/element-files/move-preview',{code,items:list});if(my!==turn)return;plan=new Map(r.moves.map(m=>[m.from,m]));preview.innerHTML='';}
+    catch(e){if(my!==turn)return;plan=new Map();preview.innerHTML=`<p class="talk-error">${escape(e.message)}</p>`;}
+    paint();}
+   popup.querySelectorAll('[data-stage]').forEach(b=>b.onclick=()=>{const i=Number(b.dataset.row),k=b.dataset.stage;
+    const set=j=>{const now=switchLabels[files[j].status]?files[j].status:null;chosen[j]=k===now||chosen[j]===k&&i>=0?null:k;};
+    if(i<0){files.forEach((_,j)=>set(j));popup.querySelectorAll('.move-all [data-stage]').forEach(x=>x.classList.toggle('selected',x===b));}else set(i);check();});
+   const reopen=async msg=>{popup?.remove();popup=null;await reloadRegister();openMove(shownItems.filter(r=>marks.includes(r.mark)).length?shownItems.filter(r=>marks.includes(r.mark)):rows,msg);};
+   go.onclick=async()=>{const list=ready(),rep=list.filter(m=>m.status==='replace').length;if(!list.length)return;
+    if(!confirm(`Move ${list.length} PDF${list.length===1?'':'s'} on the projects share?${rep?`\n${rep} PDF${rep===1?'':'s'} of the same name will be replaced; the old one${rep===1?' goes':'s go'} to the Void folder.`:''}`))return;go.disabled=true;
+    try{const r=await api('/api/element-files/move',{code,items:items().filter(x=>list.some(m=>m.from===x.path))});const bad=r.moves.filter(m=>m.status!=='moved'&&m.status!=='replaced');
+     await reopen(`Moved ${r.moved} of ${list.length}.${r.batch?' Recent moves → Move back returns them.':''}${bad.length?` Not moved: ${bad.map(m=>m.from).join(', ')}.`:''}`);}
+    catch(e){preview.innerHTML=`<p class="talk-error">${escape(e.message)}</p>`;go.disabled=false;}};
+   popup.querySelector('[data-move-history]').onclick=async()=>{try{const r=await api('/api/element-files/moves?code='+q);
+    preview.innerHTML=r.batches.length?r.batches.map(b=>`<div class="move-batch"><b>${escape(b.by)}</b> · ${escape(formatDate(b.at))} · ${b.files.map(f=>`${escape(f.from.split('/').pop())} → ${escape(folderOf(f.to))}`).join(', ')}${b.undoneAt?` · <span class="muted">moved back by ${escape(b.undoneBy)}</span>`:` <button type="button" class="tool-button" data-move-undo="${escape(b.batch)}">Move back</button>`}</div>`).join(''):'<p class="muted">No PDFs were moved in this project yet.</p>';
+    preview.querySelectorAll('[data-move-undo]').forEach(b=>b.onclick=async()=>{if(!confirm('Move these PDFs back to where they were?'))return;b.disabled=true;
+     try{const u=await api('/api/element-files/move-undo',{code,batch:b.dataset.moveUndo});await reopen(`Moved back ${u.moved} of ${u.moves.length}.`);}
+     catch(e){alert(e.message);b.disabled=false;}});}
+    catch(e){preview.innerHTML=`<p class="talk-error">${escape(e.message)}</p>`;}};
+   popup.querySelector('[data-move-cancel]').onclick=closePopup;popup.onkeydown=e=>{if(e.key==='Escape'){e.preventDefault();e.stopPropagation();closePopup();}};
+  }
+  function categoryOf(m){return data.items.find(item=>markOf(item)===m)?.category||reg?.rows.find(r=>r.mark===m)?.category||'';}
+  function editor(td,{placeholder,label,save}){
+   td.innerHTML=`<form class="talk-form"><textarea rows="2" maxlength="2000" aria-label="${escape(label)}" placeholder="${escape(placeholder)}"></textarea><span><button type="submit" class="primary small">${escape(label)}</button><button type="button" class="linkbutton" data-talk-cancel>Cancel</button></span><p class="talk-error" role="alert"></p></form>`;
+   const form=td.querySelector('form'),area=form.querySelector('textarea');area.focus();
+   area.onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();form.requestSubmit();}else if(e.key==='Escape'){e.preventDefault();e.stopPropagation();render();}};
+   form.querySelector('[data-talk-cancel]').onclick=()=>render();
+   form.onsubmit=async e=>{e.preventDefault();try{await save(area.value);talk=await api('/api/chat/element-notes?code='+q);render();}catch(error){form.querySelector('.talk-error').textContent=error.message;}};}
+  const same=(attr,m)=>[...table.querySelectorAll(`[${attr}]`)].filter(el=>el.getAttribute(attr)===m);
+  async function saveNote(area){const m=area.dataset.note,n=talk.notes[m],text=area.value.trim(),error=area.parentElement.querySelector('.talk-error');
+   if(text===(n?.note||'').trim())return;error.textContent='';
+   // Saved or refused (409: someone else changed it), the notes are read again so the cell shows what is stored.
+   let failed=false;try{await api('/api/chat/element-note',{code,element:m,note:text,version:n?.version||0});}catch(e){failed=true;error.textContent=e.message+' — your text is kept here; press Enter to save it over.';}
+   try{talk=await api('/api/chat/element-notes?code='+q);}catch{}
+   const now=talk.notes[m];for(const el of same('data-note',m))if(el!==document.activeElement&&!(failed&&el===area))el.value=now?.note||'';
+   for(const el of same('data-note',m))el.title=noteMeta(now);}
+  function wire(){
+   table.querySelector('[data-show-more]')?.addEventListener('click',()=>{limit+=500;render();});
+   table.querySelectorAll('[data-filter-col]').forEach(b=>b.onclick=e=>{e.stopPropagation();const open=popup?.isConnected&&popup.dataset.col===b.dataset.filterCol;closePopup();if(!open){openFilter(b.dataset.filterCol,b);popup.dataset.col=b.dataset.filterCol;}});
+   table.querySelectorAll('[data-move-mark]').forEach(b=>b.onclick=()=>openMove(shownItems.filter(r=>r.mark===b.dataset.moveMark).slice(0,1)));
+   const viewer=(mark,markup)=>{const r=shownItems.find(x=>x.mark===mark);if(r?.pdf&&openOverlay)openOverlay({mark:r.mark,code,category:categoryOf(r.mark),markup,files:r.pdf.locations.map(l=>({...l,href:pdfHref(l)}))});};
+   table.querySelectorAll('[data-overlay-mark]').forEach(b=>b.onclick=()=>viewer(b.dataset.overlayMark,false));
+   table.querySelectorAll('[data-markup-mark]').forEach(b=>b.onclick=()=>viewer(b.dataset.markupMark,true));
+   table.querySelectorAll('[data-sort-col]').forEach(b=>b.onclick=()=>{listSort=nextSort(listSort,b.dataset.sortCol);render();});
+   table.querySelectorAll('thead th').forEach(th=>th.oncontextmenu=e=>{e.preventDefault();openColumns(th);});
+   table.querySelectorAll('[data-talk-comment]').forEach(b=>b.onclick=()=>{const m=b.dataset.talkComment;editor(b.closest('td'),{placeholder:'Comment on '+m+' — it is posted to the chat (Enter)',label:'Send to chat',save:text=>api('/api/chat/element-comment',{code,element:m,category:categoryOf(m),body:text})});});
+   table.querySelectorAll('[data-talk-open]').forEach(b=>b.onclick=()=>{const list=talk.comments[b.dataset.talkOpen]||[],c=list[list.length-1];if(c&&onOpenChat){dialog.close();onOpenChat({type:'channel',id:c.channelId});}});
+   table.querySelectorAll('[data-note]').forEach(area=>{
+    area.onfocus=()=>{area.dataset.before=area.value;};
+    area.onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();area.blur();}else if(e.key==='Escape'){e.preventDefault();e.stopPropagation();area.value=area.dataset.before??area.value;area.blur();}};
+    area.onblur=()=>saveNote(area);});
+   table.querySelectorAll('[data-tick]').forEach(box=>box.onchange=async()=>{const m=box.dataset.tick,f=flags[m]?.ovv;box.disabled=true;
+    try{const r=await api('/api/element-files/flag',{code,element:m,flag:'ovv',on:box.checked,version:f?.version||0});(flags[m]??={}).ovv=r;}
+    catch(e){box.checked=!!f?.on;alert(e.message);if(e.status===409||/reload/i.test(e.message)){try{Object.assign(flags,(await api('/api/element-files/register?code='+q)).flags);}catch{}}}
+    box.disabled=false;const now=flags[m]?.ovv;for(const el of same('data-tick',m))el.checked=!!now?.on;for(const el of same('data-tick-meta',m))el.title=tickMeta(now)||'Not checked';});
   }
   body.querySelectorAll('[data-register-tab]').forEach(button=>button.onclick=()=>{tab=button.dataset.registerTab;render();});
-  body.querySelector('#elementSearch').oninput=event=>{query=event.target.value;render();};categorySelect.onchange=()=>{category=categorySelect.value;render();};metricSelect.onchange=()=>{selectedMetric=metricSelect.value;render();};render();
+  body.querySelector('#elementSearch').oninput=event=>{query=event.target.value;limit=500;render();};categorySelect.onchange=()=>{category=categorySelect.value;limit=500;render();};metricSelect.onchange=()=>{selectedMetric=metricSelect.value;render();};
+  body.querySelector('#elementGrouped').onchange=e=>{grouped=e.target.checked;limit=500;render();};
+  geometryButton.onclick=()=>{const on=geometry.every(k=>!hidden.has(k));for(const k of geometry)on?hidden.add(k):hidden.delete(k);saveHidden();render();};
+  const moveButton=body.querySelector('#elementMove');moveButton.hidden=!mover;moveButton.onclick=()=>openMove(shownItems);
+  body.querySelector('#elementColumns').onclick=e=>{const open=popup?.isConnected&&popup.classList.contains('columns-pop');closePopup();if(!open)openColumns(e.currentTarget);};
+  clearButton.onclick=()=>{filters={};limit=500;render();};
+  render();
  };
 }

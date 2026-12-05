@@ -19,3 +19,32 @@ export async function loadProjectRegisters({project,api,container,formatMinutes,
   (async()=>{try{const result=await api('/api/members?code='+encodeURIComponent(project.code));if(live())peopleTarget.innerHTML=contributorTable(result,formatMinutes);}catch(error){if(live())peopleTarget.innerHTML=`<p class="detail-empty">${escape(error.message)}</p>`;}})()
  ]);
 }
+
+// Excel files of the element register (Production from Revit, Plates), like Product Schedule's "Data — Files":
+// add a file, see which one is Active, set older ones Outdated / Inactive, download the original, remove it.
+const fileStatusLabel={active:'Active',outdated:'Outdated',inactive:'Inactive'};
+const fileSize=n=>n<1024?n+' B':n<1048576?(n/1024).toFixed(1)+' KB':(n/1048576).toFixed(1)+' MB';
+export function elementFilesHtml(result,{canEdit=true,formatDate=x=>x}={}){
+ const kinds=result.kinds||{production:'Production',plates:'Plates'};
+ return Object.entries(kinds).map(([kind,label])=>{const files=(result.files||[]).filter(f=>f.kind===kind),active=files.find(f=>f.status==='active');
+  const top=(active?.summary?.categories||[]).slice(0,8).map(c=>`${escape(c.name)} ${c.count}`).join(' · ');
+  return `<div class="xl-group" data-xl-kind="${kind}"><div class="xl-head"><h4>${escape(label)}</h4>${active?`<small>Active: ${count(active.rows)} rows · ${count(active.summary?.marks)} marks${top?` · ${top}`:''}</small>`:'<small>No file yet</small>'}
+   ${canEdit?`<label class="button xl-add">+ Add ${escape(label)} Excel<input type="file" accept=".xlsx,.xlsm" data-xl-upload="${kind}" hidden></label>`:''}</div>
+   <p class="xl-error" role="alert" hidden></p>
+   ${files.length?`<table class="xl-table"><thead><tr><th>Status</th><th>File</th><th>Rows</th><th>Size</th><th>Added</th>${canEdit?'<th><span class="sr-only">Remove</span></th>':''}</tr></thead><tbody>${files.map(f=>`<tr class="xl-${f.status}">
+    <td>${canEdit?`<select data-xl-status="${f.id}" data-version="${f.version}" aria-label="Status of ${escape(f.name)}">${Object.entries(fileStatusLabel).map(([k,l])=>`<option value="${k}"${k===f.status?' selected':''}${f.status==='active'&&k!=='active'?' disabled':''}>${l}</option>`).join('')}</select>`:`<span class="xl-status">${fileStatusLabel[f.status]}</span>`}</td>
+    <td><a href="/api/element-files/download?id=${f.id}&mode=live" title="Download the original file">${escape(f.name)}</a></td><td>${count(f.rows)}</td><td>${fileSize(f.size)}</td><td>${escape(f.uploadedBy)} · ${escape(formatDate(f.uploadedAt))}</td>
+    ${canEdit?`<td><button type="button" class="xl-x" data-xl-remove="${f.id}" data-version="${f.version}" title="Remove this file" aria-label="Remove ${escape(f.name)}">×</button></td>`:''}</tr>`).join('')}</tbody></table>`:''}</div>`;}).join('');
+}
+export async function loadElementFiles({project,api,container,formatDate,canEdit,readFile,confirmText=t=>window.confirm(t)}){
+ const target=container.querySelector('#detailFiles');if(!target)return;
+ const draw=async()=>{let result;try{result=await api('/api/element-files?code='+encodeURIComponent(project.code));}catch(error){target.innerHTML=`<p class="detail-empty">${escape(error.message)}</p>`;return;}
+  if(!target.isConnected)return;target.innerHTML=elementFilesHtml(result,{canEdit,formatDate});
+  const fail=(el,msg)=>{const p=el.closest('.xl-group').querySelector('.xl-error');p.textContent=msg;p.hidden=false;};
+  target.querySelectorAll('[data-xl-upload]').forEach(input=>input.onchange=async()=>{const file=input.files[0];if(!file)return;const label=input.closest('label');label.classList.add('busy');
+   try{const f=await readFile(file,15*1024*1024);await api('/api/element-files/upload',{code:project.code,kind:input.dataset.xlUpload,name:f.name,data:f.data});await draw();}catch(error){label.classList.remove('busy');fail(input,error.message);}});
+  target.querySelectorAll('[data-xl-status]').forEach(sel=>sel.onchange=async()=>{try{await api('/api/element-files/status',{id:Number(sel.dataset.xlStatus),status:sel.value,version:Number(sel.dataset.version)});await draw();}catch(error){fail(sel,error.message);await draw();}});
+  target.querySelectorAll('[data-xl-remove]').forEach(b=>b.onclick=async()=>{const name=b.closest('tr').querySelector('a').textContent;if(!confirmText(`Remove “${name}” from this project? The rows read from it go with it.`))return;
+   try{await api('/api/element-files/delete',{id:Number(b.dataset.xlRemove),version:Number(b.dataset.version)});await draw();}catch(error){fail(b,error.message);}});};
+ await draw();
+}

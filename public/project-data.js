@@ -98,3 +98,23 @@ export function filterProjects(projects,{query='',team='',statuses=[]}={}) {
  const q=query.toLocaleLowerCase('en-GB').trim(),selected=new Set(statuses);
  return projects.filter(project=>(!team||project.auto.team===team)&&(!selected.size||selected.has(project.manual.risk))&&`${project.code} ${project.name} ${clientName(project)||''}`.toLocaleLowerCase('en-GB').includes(q));
 }
+
+// Finds the Zoho element categories a chat channel is about ("DT's" → "DT's", "Shearwalls" → "Shear walls",
+// "Columns" → "Columns (FAB)", "Columns (SUE)"…). Names are compared without case, spaces, punctuation and a plural s;
+// when no name is equal, a category that starts or ends with the channel name (or the other way round) counts:
+// "Slabs" finds "Solid Slabs", "Beams" finds "IT-Beams" and "R-Beams". Returns ids.
+export function matchElementCategories(categories,name) {
+ const norm=text=>String(text||'').toLowerCase().replace(/\([^)]*\)/g,'').replace(/[^a-z0-9а-яіїєґ]+/g,'').replace(/s$/,'');
+ const target=norm(name);if(!target)return [];
+ const list=(categories||[]).map(item=>({id:item.id,key:norm(item.name)}));
+ const exact=list.filter(item=>item.key===target);if(exact.length)return exact.map(item=>item.id);
+ return list.filter(item=>item.key&&(item.key.startsWith(target)||item.key.endsWith(target)||target.startsWith(item.key)||target.endsWith(item.key))).map(item=>item.id);
+}
+
+// The stage an element has reached, the furthest of Drawn → Checked UKR → Checked USA → Job use (Zoho CHECK tasks).
+export function elementStage(item) {
+ if(item?.jobUse)return {key:'jobuse',label:'Job use'};if(item?.checkedUsa)return {key:'usa',label:'Checked USA'};
+ if(item?.checkedUkr)return {key:'ukr',label:'Checked UKR'};if(item?.drawn)return {key:'drawn',label:'Drawn'};return {key:'none',label:'Not drawn'};
+}
+// Ready: the drawing is done and checked in Ukraine, but not yet sent to the USA (not checked there, not submitted).
+export const elementReady=item=>!!item?.checkedUkr&&!item.checkedUsa&&!item.jobUse;

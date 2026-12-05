@@ -1,0 +1,85 @@
+// Element specification opened from a Production chat: chat channel ↔ Zoho category, element stage,
+// a Comment on a mark is posted to the element's chat channel, a Note stays on the mark (version / 409, audit).
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {newStore,seedPeople} from './fixtures.mjs';
+import {createChat} from '../chat.mjs';
+import {matchElementCategories,elementStage} from '../public/project-data.js';
+
+const cats=names=>names.map((name,i)=>({id:'c'+i,name}));
+
+test('a chat channel finds its Zoho categories: exact first, then by start or end of the name',()=>{
+ assert.deepEqual(matchElementCategories(cats(['DT`s','IT-Beams','Walls']),"DT's"),['c0']);
+ assert.deepEqual(matchElementCategories(cats(['Shear walls','Walls','Ramp walls']),'Shearwalls'),['c0']);
+ assert.deepEqual(matchElementCategories(cats(['Shear walls','Walls','Ramp walls']),'Walls'),['c1'],'an equal name wins over Shear walls / Ramp walls');
+ assert.deepEqual(matchElementCategories(cats(['Columns (FAB)','Columns (SUE)','R-Beams (FAB)']),'Columns'),['c0','c1']);
+ assert.deepEqual(matchElementCategories(cats(['Solid Slabs','Stairs']),'Slabs'),['c0']);
+ assert.deepEqual(matchElementCategories(cats(['IT-Beams','R-Beams','Columns']),'Beams'),['c0','c1']);
+ assert.deepEqual(matchElementCategories(cats(['Walls']),''),[]);
+ assert.deepEqual(matchElementCategories(cats(['Walls']),'Erection'),[]);
+});
+
+test('element stage is the furthest step reached',()=>{
+ assert.equal(elementStage({}).key,'none');
+ assert.equal(elementStage({drawn:true}).label,'Drawn');
+ assert.equal(elementStage({drawn:true,checkedUkr:true}).key,'ukr');
+ assert.equal(elementStage({drawn:true,checkedUkr:true,checkedUsa:true}).key,'usa');
+ assert.equal(elementStage({drawn:false,jobUse:true}).key,'jobuse');
+});
+
+const project=async()=>{const s=await seedPeople(await newStore()),chat=await createChat(s),p=(await s.catalog('live'))[0];if(!p)return null;
+ let g=(await chat.tree('you')).groups.find(x=>x.code===p[0]);if(!g){await chat.create({by:'you',code:p[0],names:['Tickets']});g=(await chat.tree('you')).groups.find(x=>x.code===p[0]);}
+ const tickets=g.children.find(c=>c.production);await chat.createProduction({by:'you',parentId:tickets.id,names:["DT's",'Walls']});
+ g=(await chat.tree('you')).groups.find(x=>x.code===p[0]);return {s,chat,code:p[0],group:g,tickets:g.children.find(c=>c.production)};};
+
+test('a comment on a mark goes to its category channel (else Tickets); all comments of a mark are listed',async t=>{
+ const ctx=await project();if(!ctx)return t.skip('no project in the fixture catalog');const {chat,code,tickets}=ctx,dts=tickets.children.find(c=>c.name==="DT's");
+ const r=await chat.elementComment({user:'master',code,element:'T-003',category:'DT`s',body:'Strand pattern differs from the model'});
+ assert.equal(r.channelId,dts.id);
+ const m=(await chat.messages('you',dts.id)).messages.find(x=>x.id===r.id);assert.equal(m.body,'[T-003] Strand pattern differs from the model');
+ const other=await chat.elementComment({user:'vadym',code,element:'SP-101',category:'Spandrels',body:'No channel for spandrels yet'});
+ assert.equal(other.channelId,tickets.id,'no matching element channel → the Tickets channel');
+ await chat.elementComment({user:'you',code,element:'T-003',category:"DT's",body:'Fixed'});
+ const {comments}=await chat.elementNotes('you',code);
+ assert.deepEqual(comments['T-003'].map(x=>[x.by,x.text]),[['master','Strand pattern differs from the model'],['you','Fixed']],'every comment, oldest first');assert.equal(comments['SP-101'][0].channelId,tickets.id);
+ await assert.rejects(chat.elementComment({user:'you',code,element:'T-003',category:"DT's",body:'  '}),/Write/);
+ await assert.rejects(chat.elementComment({user:'you',code:'00000',element:'T-003',body:'x'}),e=>e.status===404);
+});
+
+test('a markup from the PDF viewer comes with its picture and the drawing it was made on; @mentions stay in the text',async t=>{
+ const ctx=await project();if(!ctx)return t.skip('no project in the fixture catalog');const {chat,code,tickets}=ctx,dts=tickets.children.find(c=>c.name==="DT's");
+ const png='data:image/png;base64,iVBORw0KGgo=';
+ const r=await chat.elementComment({user:'master',code,element:'T-003',category:"DT's",body:'Check the opening @you',image:png,pdf:'1-DTs/Drawn/T-003.pdf'});
+ assert.equal(r.channelId,dts.id);
+ const m=(await chat.messages('you',dts.id)).messages.find(x=>x.id===r.id);
+ assert.equal(m.body,'[T-003] Check the opening @you\nPDF: 1-DTs/Drawn/T-003.pdf');assert.equal(m.image,png,'the picture is kept');
+ const only=await chat.elementComment({user:'master',code,element:'T-003',category:"DT's",image:png});
+ assert.match((await chat.messages('you',dts.id)).messages.find(x=>x.id===only.id).body,/^\[T-003\] \(markup\)$/,'a picture alone is enough');
+ await assert.rejects(chat.elementComment({user:'master',code,element:'T-003',category:"DT's",body:'x',image:'data:text/html;base64,PGI+'}),/image/i,'only pictures');
+});
+
+test('a note stays on the mark, not in the chat; a stale version is refused with 409; empty removes it; logged',async t=>{
+ const ctx=await project();if(!ctx)return t.skip('no project in the fixture catalog');const {s,chat,code,tickets}=ctx;
+ const before=(await chat.messages('you',tickets.id)).messages.length;
+ const first=await chat.elementNote({user:'master',code,element:'W-12',note:'Waiting for the opening size',version:0});assert.equal(first.version,1);
+ assert.equal((await chat.messages('you',tickets.id)).messages.length,before,'a note posts nothing to the chat');
+ await assert.rejects(chat.elementNote({user:'vadym',code,element:'W-12',note:'Other text',version:0}),e=>e.status===409);
+ const second=await chat.elementNote({user:'vadym',code,element:'W-12',note:'Opening 3x4 confirmed',version:1});assert.equal(second.version,2);
+ let {notes}=await chat.elementNotes('you',code);assert.equal(notes['W-12'].note,'Opening 3x4 confirmed');assert.equal(notes['W-12'].by,'vadym');assert.equal(notes['W-12'].version,2);
+ await chat.elementNote({user:'you',code,element:'W-12',note:'',version:2});({notes}=await chat.elementNotes('you',code));assert.equal(notes['W-12'],undefined);
+ const log=(await s.db.all("SELECT message FROM events WHERE kind='chat' ORDER BY id")).map(r=>r.message).join('\n');
+ assert.match(log,/master set the note on .* W-12/);assert.match(log,/you removed the note on .* W-12 \(was: Opening 3x4 confirmed\)/);
+});
+
+test('control numbers in a row are shown as a range when rows of a mark are grouped',async()=>{
+ const {controlRanges}=await import('../public/elements.js');
+ assert.equal(controlRanges(['4','5','6','7','18','19','30']),'4–7, 18, 19, 30');
+ assert.equal(controlRanges(['FAB-01','2','3','4']),'FAB-01, 2–4');assert.equal(controlRanges([]),'');
+});
+
+test('Ready = checked in UKR, not yet checked in the USA and not submitted',async()=>{
+ const {elementReady}=await import('../public/project-data.js');
+ assert.equal(elementReady({drawn:true,checkedUkr:true}),true);
+ assert.equal(elementReady({drawn:true,checkedUkr:true,checkedUsa:true}),false);
+ assert.equal(elementReady({checkedUkr:true,jobUse:true}),false);assert.equal(elementReady({drawn:true}),false);assert.equal(elementReady(null),false);
+});

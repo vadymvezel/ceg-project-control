@@ -71,7 +71,26 @@ CREATE TABLE IF NOT EXISTS chat_files(id ${ID},message_id INTEGER NOT NULL,name 
 CREATE INDEX IF NOT EXISTS chat_files_message ON chat_files(message_id);`},
  // Chats a person pinned in the Chat side panel (Pins). Personal: everyone has their own list. chat_key is channel:<id> or dm:<user>.
  {id:7,name:'chat-pinned-conversations',sql:()=>`
-CREATE TABLE IF NOT EXISTS chat_pinned("user" TEXT NOT NULL,chat_key TEXT NOT NULL,created_at TEXT NOT NULL,PRIMARY KEY("user",chat_key));`}
+CREATE TABLE IF NOT EXISTS chat_pinned("user" TEXT NOT NULL,chat_key TEXT NOT NULL,created_at TEXT NOT NULL,PRIMARY KEY("user",chat_key));`},
+ // The element specification (opened from a Production chat): a Comment on a mark is a chat message that carries the mark
+ // (chat_messages.element); a Note stays on the mark only (element_notes), it is not sent to the chat.
+ {id:8,name:'element-comments-and-notes',sql:()=>`
+ALTER TABLE chat_messages ADD COLUMN element TEXT;
+CREATE TABLE IF NOT EXISTS element_notes(code TEXT NOT NULL,element TEXT NOT NULL,note TEXT NOT NULL,updated_by TEXT NOT NULL,updated_at TEXT NOT NULL,version INTEGER NOT NULL,PRIMARY KEY(code,element));
+CREATE INDEX IF NOT EXISTS chat_messages_element ON chat_messages(element);`},
+ // Excel files of a project's element register: Production (constructions from Revit) and Plates. The file is kept
+ // (base64, like chat_files) with its rows read out; one Active file per project and kind.
+ {id:9,name:'element-register-excel-files',sql:({ID})=>`
+CREATE TABLE IF NOT EXISTS element_files(id ${ID},code TEXT NOT NULL,kind TEXT NOT NULL,name TEXT NOT NULL,size INTEGER NOT NULL,sha256 TEXT NOT NULL,data TEXT NOT NULL,rows_json TEXT NOT NULL,row_count INTEGER NOT NULL,columns_json TEXT NOT NULL,summary_json TEXT NOT NULL,sheet TEXT,status TEXT NOT NULL,uploaded_by TEXT NOT NULL,uploaded_at TEXT NOT NULL,version INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS element_files_code ON element_files(code,kind);`},
+ // Manual ticks on a mark of the element list (OVV checked, and later others): one row per project, mark and flag.
+ {id:10,name:'element-manual-flags',sql:()=>`
+CREATE TABLE IF NOT EXISTS element_flags(code TEXT NOT NULL,element TEXT NOT NULL,flag TEXT NOT NULL,value INTEGER NOT NULL,updated_by TEXT NOT NULL,updated_at TEXT NOT NULL,version INTEGER NOT NULL,PRIMARY KEY(code,element,flag));`},
+ // Drawing PDFs moved between folders of a project's ~Production (Admin only): one row per file, grouped in batches,
+ // so a batch can be moved back.
+ {id:11,name:'drawing-moves',sql:({ID})=>`
+CREATE TABLE IF NOT EXISTS drawing_moves(id ${ID},code TEXT NOT NULL,batch TEXT NOT NULL,from_path TEXT NOT NULL,to_path TEXT NOT NULL,moved_by TEXT NOT NULL,moved_at TEXT NOT NULL,undone_by TEXT,undone_at TEXT);
+CREATE INDEX IF NOT EXISTS drawing_moves_code ON drawing_moves(code,batch);`}
 ];
 
 // Brings the database to the latest migration. Returns the ids that ran now.
@@ -93,5 +112,5 @@ export async function migrate(db){
  return ran;
 }
 // Tables in the order a full copy must follow; the copy tool and the checks use it.
-export const tables=['manual','auto','records','events','meta','catalog','comments','calendar_forecasts','team_assignments','team_people','team_timeoff','team_holidays','dialog_threads','dialog_messages','dialog_reads','dialog_notifications','chat_channels','chat_messages','chat_reads','chat_tasks','chat_reactions','chat_files','chat_pinned','people','auth_users','auth_sessions','access'];
-export const identityTables=['events','comments','team_assignments','team_timeoff','dialog_threads','dialog_messages','dialog_notifications','chat_channels','chat_messages','chat_tasks','chat_files'];
+export const tables=['manual','auto','records','events','meta','catalog','comments','calendar_forecasts','team_assignments','team_people','team_timeoff','team_holidays','dialog_threads','dialog_messages','dialog_reads','dialog_notifications','chat_channels','chat_messages','chat_reads','chat_tasks','chat_reactions','chat_files','chat_pinned','element_notes','element_files','element_flags','drawing_moves','people','auth_users','auth_sessions','access'];
+export const identityTables=['events','comments','team_assignments','team_timeoff','dialog_threads','dialog_messages','dialog_notifications','chat_channels','chat_messages','chat_tasks','chat_files','element_files','drawing_moves'];

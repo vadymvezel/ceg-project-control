@@ -58,6 +58,11 @@ Files in `public/` named `*-data.js` (`project-data.js`, `schedule-data.js`, `te
 | dialogs / chat tables | Messages, chat tasks, reactions, pinned messages | Users |
 | `chat_files` | Files attached in Chat (base64, up to 10 MB each) | Users |
 | `chat_pinned` | Chats each person pinned to their own Pins list (`channel:<id>` or `dm:<user>`) | Users |
+| `element_files` | Excel files of a project's element register (`production` from Revit, `plates`): the original file (base64), its rows read out (JSON), Active / Outdated / Inactive, `version`. Read by `xlsx.mjs` with the shared rules in `public/element-files.js` | Users |
+| `drawing_moves` | Drawing PDFs moved between folders of a project's `~Production` by an Admin: from / to path, who and when, the batch, and who moved it back. A replaced PDF (moved to `Void` first) is a second row of the same batch. Lets a batch be moved back. Moves are done by `drawings.mjs` (`planMoves`, `moveDrawing`, `replaceDrawing`) | Users |
+| `element_flags` | Manual ticks on an element mark of a project (`ovv` = OVV checked): value, who and when, `version` guards edits. Drawing PDFs are not stored: `drawings.mjs` reads them from the project's `~Production` folder (read only) | Users |
+| `chat_messages.element`, `.image` | A markup sent from the PDF viewer (`public/pdf-overlay.js`) is a chat message on the mark with a picture of the marked area; the PDF is not changed | Users |
+| `element_notes` | A note on an element mark of a project (element specification); stays on the mark, not sent to the chat. `version` guards edits. Comments on marks are chat messages with `chat_messages.element` set | Users |
 | `events` | Audit log of every change and sync | System |
 
 Rule: Zoho data can always be re-read; user data cannot. User data is never overwritten by sync, every change goes to `events`, and the daily backup plus the pre-update copy protect it.

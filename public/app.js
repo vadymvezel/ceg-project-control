@@ -5,12 +5,14 @@ import {createChat} from './chat.js';
 import './date-field.js';
 import {packageStatuses,healthStatuses,submissionKeys,statusTone,healthLabel,packageStatus,nextSubmission,productionMinutes,clientName,filterProjects,ticketRemaining,editManualField,customPhases,phaseInfo,isPhaseKey,phaseStatus,phaseDate,deliveredStatuses,isHoldStatus,isClosedPackage} from './project-data.js';
 import {createElementDialog} from './elements.js';
+import {createPdfOverlay} from './pdf-overlay.js';
 import {createMembersDialog} from './members.js';
 import {createConnectionPanel} from './connection.js';
 import {createAccessPanel} from './access.js';
 import {createNotifier} from './notify.js';
 import {createTableControls} from './table-controls.js';
-import {loadProjectRegisters} from './project-detail.js';
+import {loadProjectRegisters,loadElementFiles} from './project-detail.js';
+import {readFile as readUpload} from './chat-extras.js';
 import {combinedChart,mountPeopleChart} from './project-charts.js';
 // The page's security policy forbids inline style attributes, so dynamic widths and colours travel as data-* and are applied through the CSSOM.
 const applyDataStyles=root=>{if(root.nodeType!==1)return;for(const el of [root,...root.querySelectorAll('[data-w],[data-bg]')]){if(el.dataset?.w!==undefined)el.style.width=el.dataset.w+'%';if(el.dataset?.bg)el.style.background=el.dataset.bg;}};
@@ -277,6 +279,7 @@ async function openProject(code,editing=false){
   <section class="detail-section detail-forecast"><div class="detail-section-heading"><div><span class="detail-kicker">PRODUCTION</span><h3>Masters & submission</h3></div><span class="detail-manual"><i class="manual-dot"></i>Your input</span></div><div class="formgrid"><div class="package-editor">${select('Production status','productionStatus',m.productionStatus||'Unknown',statuses)}${select('Masters','masters',m.masters,statuses)}${plannedInput('Masters',m)}</div><div class="package-editor"><div class="field source-field"><label><i class="auto-dot"></i>Submitted</label><div class="source-field-value">${ticketButton(p,'jobUse')}</div></div>${plannedInput('Production',m)}</div></div></section></div>
   <section class="detail-section detail-project-fields"><div class="detail-section-heading"><div><span class="detail-kicker">PROJECT DETAILS</span><h3>Client, dates & project health</h3></div></div><div class="detail-fields">${field('Client name','clientOverride',m.clientOverride,'text',`maxlength="255" placeholder="${esc(a.client||'Enter client name')}"`)}${field('Project start / correction','startOverride',m.startOverride,'date')}${field('Expected finish','expectedFinish',m.expectedFinish,'date')}${select('Project health / risk','risk',m.risk,healthStatuses)}</div><p class="detail-caption">Zoho client: ${val(a.client)}. An empty Client name uses the Zoho value.${a.zohoFinish?` Zoho planned finish: ${date(a.zohoFinish)}.`:''}</p></section>
   <section class="detail-section detail-production"><div class="detail-section-heading"><div><span class="detail-kicker">PRODUCTION REGISTER</span><h3>Elements by category</h3></div><button type="button" class="button" data-elements-code="${code}" data-elements-metric="total">Open element register ↗</button></div><div id="detailCategories" aria-live="polite"><p class="detail-empty">Loading production categories…</p></div></section>
+  <section class="detail-section detail-files"><div class="detail-section-heading"><div><span class="detail-kicker">PRODUCTION FILES</span><h3>Excel: Production &amp; Plates</h3></div></div><p class="detail-caption">The Production Excel (from Revit) is the list of the project's elements; the Plates Excel lists its embeds. The newest file you add becomes Active, the one before it Outdated.</p><div id="detailFiles" aria-live="polite"><p class="detail-empty">Loading Excel files…</p></div></section>
   <section class="detail-section detail-people-hours"><div class="detail-section-heading"><div><span class="detail-kicker">PEOPLE & HOURS</span><h3>Project contributors</h3></div><button type="button" class="button" data-members-code="${code}" data-members-scope="all">Explore hours ↗</button></div><p class="detail-caption">${a.sourcePeriod?`Task logs: ${date(a.sourcePeriod.from)} – ${date(a.sourcePeriod.to)}. `:''}Hours cover full project history. Contributors are people with recorded time, rather than the current assigned team.</p><div id="detailPeople" aria-live="polite"><p class="detail-empty">Loading contributors…</p></div></section>
   <details id="discovery"><summary>Zoho source details</summary><p>Project ID: ${val(a.zohoId)} · ${val(a.sourceCounts?.tasks)} tasks · ${val(a.sourceCounts?.timeLogs)} time logs. Mapping priority: task-list ID → milestone ID.</p><pre id="discoveryData">Available after a real-data update.</pre></details>
   <section class="detail-notes"><div class="notes-heading"><div><span class="detail-kicker">PROJECT CONVERSATION</span><h3>Notes & next steps</h3></div><span id="messageCount" class="badge"></span></div><div class="project-chat" aria-label="Project notes"><div id="messageStream" class="chat-stream" role="log" aria-live="polite"><div class="chat-empty">Loading messages…</div></div><div class="chat-compose"><textarea id="messageDraft" aria-label="New message" placeholder="Write a project note or the next step…" maxlength="10000" rows="2"></textarea><button type="button" id="sendMessage" class="primary" disabled>Send ↑</button></div><div class="chat-hint">Enter to send · Shift+Enter for a new line · each message is saved with its date</div></div></section>`;
@@ -304,9 +307,11 @@ async function openProject(code,editing=false){
   left.append(...pick('.detail-planning'),...pick('.detail-charts'));
   right.append(...pick('.detail-notes'),...pick('.detail-production'),...pick('.detail-people-hours'),...pick('#discovery'));
   const cols=document.createElement('div');cols.className='detail-columns';cols.append(left,right);body.append(cols);
+  body.append(...pick('.detail-files')); // the Excel files block is the last one, full width under both columns
  }
  mountProjectMessages(code);
  loadProjectRegisters({project:p,api,container:$('#detailBody'),formatMinutes:fmt,openCategory:category=>openElements(p,'total',category).catch(error=>toast(error.message))});
+ loadElementFiles({project:p,api,container:$('#detailBody'),formatDate:when,canEdit:data?.user?.role!=='Viewer',readFile:readUpload});
  $('#discovery').ontoggle=async e=>{if(e.target.open&&mode==='live')try{$('#discoveryData').textContent=JSON.stringify(await api('/api/discovery?code='+code),null,2);}catch(e){toast(e.message);}};
 }
 // The same conversation is used inside the project window and in the separate notes window.
@@ -368,7 +373,8 @@ window.addEventListener('afterprint',()=>document.documentElement.style.removePr
 $('#tableFocus').onclick=()=>setTableFocus(!document.body.classList.contains('table-focus'));
 setTableFocus(focusPreference,false);renderStatusFilter();
 $('#search').value=new URLSearchParams(location.search).get('project')||'';
-const openElements=createElementDialog({api,getMode:()=>mode,formatDate:when});
+// Moving PDFs on the projects share is for Admin (the single-PC version has no sign-in: the person at the PC may).
+const openElements=createElementDialog({api,getMode:()=>mode,formatDate:when,onOpenChat:v=>dialogsPanel.openConversation(v),canMove:()=>!data?.user||data.user.role==='Admin',openOverlay:createPdfOverlay({formatDate:when,api})});
 const openMembers=createMembersDialog({api,formatDate:when,formatDay:date,formatMinutes:fmt,openReal:()=>{showPage('connection');}});
 const tableControls=createTableControls({getProjects:()=>data?.projects||[],getView:()=>view,onChange:()=>{$('.tablewrap').scrollTop=0;rows();}});
 tableControls.reset();
@@ -376,7 +382,7 @@ const renderConnection=createConnectionPanel({api,load,toast,formatDate:when});
 const accessPanel=createAccessPanel({root:$('#accessList'),api,toast,formatDate:when});
 const schedulePanel=createSchedulePanel({root:$('#schedule'),api,toast,openNotes:code=>openNotes(code).catch(error=>toast(error.message)),noteText:noteHtml,healthLabel,onStatusSaved:(code,before,after)=>noteHoldChanges(code,holdChanges(before,after)).catch(error=>toast(error.message))});
 const teamPanel=createTeamPanel({root:$('#team'),api,toast});
-var openFromChat=code=>{showPage('overview');openProject(code);},dialogsCore=createDialogs({api,projects:()=>data?.projects||[],onOpenProject:openFromChat,rootSelector:'#chatDialogs',onUser:()=>dialogsPanel.userChanged()}),dialogsPanel=createChat({api,projects:()=>data?.projects||[],core:dialogsCore,onOpenProject:openFromChat});
+var openFromChat=code=>{showPage('overview');openProject(code);},dialogsCore=createDialogs({api,projects:()=>data?.projects||[],onOpenProject:openFromChat,rootSelector:'#chatDialogs',onUser:()=>dialogsPanel.userChanged()}),dialogsPanel=createChat({api,projects:()=>data?.projects||[],core:dialogsCore,onOpenProject:openFromChat,onOpenElements:(code,channelName)=>{const p=(data?.projects||[]).find(x=>x.code===code);if(p)openElements(p,'total','',channelName).catch(e=>toast(e.message));}});
 const requestedPage=new URLSearchParams(location.search).get('tab');if(['connection','activity','schedule','team','dialogs','access'].includes(requestedPage))showPage(requestedPage);
 // Pop-up notifications open the issue or the conversation they are about.
 const notifier=createNotifier({api,onOpen:open=>{if(open?.issue)dialogsPanel.openIssue(open.issue);else if(open?.chat)dialogsPanel.openConversation(open.chat);}});

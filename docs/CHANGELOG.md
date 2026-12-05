@@ -2,6 +2,85 @@
 
 Newest first. Each entry says what changed for users, then technical notes.
 
+## 2026-12-05 — move drawing PDFs (Admin), PDF overlay, compact element list, Ready and OVV in By category
+- **Move PDFs (Admin only):** in the element list, ⇄ in a File location cell (one mark) or **⇄ Move PDFs** in the toolbar (every mark shown after the filters).
+  - Only the drawings themselves are listed (redmark files are not moved here). Each PDF has a **status switch** like the theme switch: **Drawn | Ready | In USA | Job use** (where it is now is outlined). Choosing another status moves it to that folder of its own element folder (1-DTs: Drawn, Drawn/Ready, In USA, JU DTs); **All PDFs** sets every row at once.
+  - What will happen shows under each row at once: the new place, or that the element folder has no such folder (it stays).
+  - **A PDF of the same name already there** is shown under the row: both files with time and size (the newer in bold), **⧉ Compare** (overlay of the two) and **Replace it**. Without the tick it stays; with it the old one is kept in the Void folder next to it (e.g. `In USA/Void/T-003 (replaced 2026-12-05 1906).pdf`).
+  - **Move** asks for a confirmation. Every move is in the Activity log; **Recent moves** → **Move back** returns a whole batch, a replaced PDF included.
+- **PDF overlay:** ⧉ in a File location cell (marks with two or more PDFs) lays two PDFs over each other: red = only in A, blue = only in B, black = in both; also "B over A" with a slider, page, zoom and Shift B to line them up. The files are only read.
+- **Mark up a drawing and send it to the chat:** ✎ in a File location cell opens the newest drawing of the mark (A, B and the overlay views stay available). Draw a revision **cloud**, a **box**, an **arrow** or **text** (typed right on the drawing as in a PDF editor: click, type and see it in place; Enter places it, Shift+Enter a new line, Esc cancels, click a text to change it) in red, blue, green or magenta. Markups stay live while you work: **↖ Select** (or click one with any tool) picks a markup — drag it to move, drag a corner of a box or cloud or an end of an arrow to resize, drag the lower right corner of a text to make its letters bigger or smaller, change its colour or **size** (Small / Medium / Large / Extra large: line thickness, letter size; also for new markups), **Delete** (key or button) removes it, double-click a text to change it; **Undo** steps back through every change, **Clear** removes all. The selection frame is not in the picture sent to the chat, write a comment and tag people with **@name** (or **Task @name** for a task), then **Send to chat**. The element's chat channel (as for comments) gets the comment, the PDF it was made on and a picture of the marked area (or of what is on screen when nothing is drawn). The PDF file itself is never changed.
+- **Element list is compact:** one line per row; Zoho tasks, who ticked OVV and who wrote a note are in the hint; comment buttons are ＋ and ↗; folders on one line.
+- **By category:** Checked total is gone; new **Ready** (checked in UKR, not yet checked in the USA nor submitted) and **OVV checked** (manual ticks); Drawn no longer shows "(remaining)" — the Remaining column does; OVV checked and Submitted keep it.
+- **Technical:**
+  - migration 11 adds `drawing_moves`; routes `GET /api/element-files/move-folders|moves`, `POST /api/element-files/move-preview|move|move-undo`, all Admin (`auth.mjs`);
+  - `drawings.mjs`: `listFolders`, `planMoves` (paths to a folder, or items `{path, target:'stage:inusa', replace}`; `stageFolder` finds the folder of a stage), `moveDrawing` (exclusive claim of the target name, then rename), `replaceDrawing` (old file to Void first, put back if the move fails); a replace is two rows of one batch in `drawing_moves`, moved back last-first;
+  - new package `pdfjs-dist` (reason in SECURITY.md), served as `/vendor/pdf.min.mjs`, `/vendor/pdf.worker.min.mjs`, `/vendor/standard_fonts/…`; `public/pdf-overlay.js` (also the markups: `cloudArcs`, `markupBounds`, `hitMarkup`, `dragShape`, `shapeHandles`);
+  - `chat.elementComment` takes `image` (data URL, same check as chat pictures) and `pdf`; `/api/chat/element-comment` accepts bodies up to 1.9 MB;
+  - `elementReady` in `public/project-data.js`.
+
+## 2026-12-05 — element list like Product Schedule: control numbers, mark history, PDF locations, OVV ticks
+- **Element list** (opened from the project's element counts or a chat title):
+  - opens nearly full screen;
+  - when a Production Excel is added, the list is built from it: Mark, Control No, Qty; **Show geometry** shows Height / Depth, Width, Length, Weight (hidden at first); Excel group is hidden;
+  - **Stage**, **Drawn**, **Checked UKR**, **Checked USA** and **Submitted** come from Zoho by mark;
+  - **PDF** shows the furthest folder stage in `~Production` and **⚠ Duplicate** when the same stage lies in two folders or the mark is in two element folders; **Checker** is the `_OVV` code; **File location** shows only the folder of the PDF (Drawn, Redmarks…), once per folder; when a mark is in two folders both are listed and the one with the freshest file is bold; a folder opens its newest PDF; redmarks (UKR Redmarks, USA Redmarks) are not listed there — only the construction drawings — but still count for the PDF stage and the checker;
+  - **Mark history**: the marks a control number had across the added Excel files (DT-138 → T-001), placeholders (DT0, С-ХХХ) left out;
+  - **Group by mark** merges the rows of a mark and lists its control numbers (numbers in a row as ranges: 4–7, 18–23);
+  - **a filter on every column**, as in Product Schedule: Contains / Doesn't contain terms and the list of the column's values with counts (+ / −, (Blanks), dimmed values are filtered out); “Clear column filters” removes them all;
+  - **Columns ▾** (or right-click a heading) shows and hides columns; the choice is kept in this browser;
+  - **sorting**: click a heading — largest first, again for smallest first, a third time to undo; in the element list and in By category;
+  - **By category** is compact (numbers right-aligned) and always lists every category: opening one and coming back no longer hides the others;
+  - **OVV checked**: a manual tick per mark, with who ticked it and when (Planner and up);
+  - **Comments**: every comment of the mark is shown in the row, oldest first;
+  - **Note**: always editable — click the text, type, and it is saved when you leave the field or press Enter (Shift+Enter for a new line; Esc cancels).
+- Without an Excel file the list stays the Zoho list, now with OVV ticks, all comments and editable notes.
+- **Project window:** the Production files block is at the very bottom.
+- **Technical:**
+  - `drawings.mjs` reads (never writes) `<root>\<code> …\~Production`; root is `CEG_DRAWINGS_ROOT`, else `Z:\01) Projects in Progress` on Windows; a scan is cached for a minute;
+  - migration 10 adds `element_flags` (`code, element, flag`, `version` / 409, events of kind `element-files`);
+  - routes `GET /api/element-files/register`, `GET /api/element-files/pdf` (inline, only PDFs inside the project's `~Production`), `POST /api/element-files/flag`;
+  - `chat.elementNotes` returns all comments of a mark as a list;
+  - the column filter rules are in `public/element-columns.js` (shared with the tests).
+
+## 2026-12-05 — Excel files of the element register (Production and Plates)
+- **Project window:** a new **Production files** block. The Excel files of the register can be added there, as in Product Schedule:
+  - **Production**: the constructions list exported from Revit, the project's skeleton;
+  - **Plates**: the embeds.
+- How the files are kept:
+  - the newest file of each kind becomes **Active**, and the one before it **Outdated**;
+  - any file can be set Active again, or Inactive;
+  - the original file can be downloaded;
+  - the Active one cannot be removed while other files exist.
+- The block shows rows, unique marks and rows per category of the Active file.
+- Viewers only look; adding and changing files needs Planner.
+- Headings are read by their usual spellings: MARK / CONTROL_MARK / PIECE MARK, CONTROL NO. / CONTROL_NUMBER / ACN, QTY / QUANTITY, LENGHT…
+  - The category comes from Family / NAME / TYPES.
+  - A plates file must have MARK and Description and no control number.
+  - Old .xls files are refused with a hint to save as .xlsx.
+- **Dark theme:** windows over the page (project, element register, hours, notes) stay light and consistent, instead of a mix of dark and light cells. The stage colours of the element list are solid, so the sticky first column no longer breaks a row.
+- **Technical:**
+  - `xlsx.mjs` reads .xlsx / .xlsm with Node's `zlib` (no new package);
+  - heading rules live in `public/element-files.js` (shared);
+  - `element-files.mjs` stores files;
+  - migration 9 adds `element_files` (file as base64 like `chat_files`, rows as JSON, `version` / 409, events of kind `element-files`);
+  - routes `GET /api/element-files`, `GET /api/element-files/download`, `POST /api/element-files/upload|status|delete`.
+
+## 2026-12-05 — element specification from the chat, with comments and notes
+- **Chat:** the title of a project channel is a link to the element specification (Zoho data):
+  - the project's own channel and the Tickets / Production channel open the counts by category (Total, Drawn, Remaining, Checked UKR / USA, Submitted);
+  - an element channel under it (DT's, Walls…) opens the element list of its category.
+  - Several matching categories (Columns (FAB), Columns (SUE)…) are the ones ticked in the totals.
+  - The ⋯ menu has the same action.
+- **Element list** (also from Project overview):
+  - a **Stage** column with row colours (Not drawn, Drawn, Checked UKR, Checked USA, Job use);
+  - **Comment**: posted to the chat channel of the element's category as `[mark] text` (else to Tickets / Production), with the latest comment, who and when, and **Open chat ↗**;
+  - **Note**: stays on the mark only, never sent to the chat.
+- **Technical:**
+  - migration 8 adds `chat_messages.element` and the `element_notes` table (version and 409, every change in `events`);
+  - routes `GET /api/chat/element-notes`, `POST /api/chat/element-comment`, `POST /api/chat/element-note`;
+  - channel ↔ category matching is `matchElementCategories()` in `public/project-data.js` (shared by server and browser). Nothing is written to Zoho.
+
 ## 2026-12-05 — pin chats from the list
 - **Chat:** right-click a channel or a person in the side panel (Chat, Channels, Pins or search results) for **Pin to Pins** / **Unpin from Pins** and **Open**. Pinned chats show a small 📌 in every list. The pin button and the ⋯ menu in a chat's header still work.
 - **Technical:** the menu reuses `messageMenu()`; rows carry `data-key` (`channel:<id>` / `dm:<user>`), the same key as `POST /api/chat/pin-chat`.

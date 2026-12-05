@@ -1,6 +1,7 @@
 // Chat: channels per project (a project channel has sub-channels as a branch), workspace channels and direct messages.
 // People are the same as in Dialogs (people.mjs). Tables: schema.mjs.
 import {createPeople} from './people.mjs';
+import {matchElementCategories} from './public/project-data.js';
 export const workspaceChannel={name:'CEG-UKRAINE',presets:['General','Tekla','Revit','Design','Info']};
 export const projectPresets=['Tickets','Erection','Incoming','Plates'];
 // “Tickets” is the production channel: its sub-channels are the precast elements being produced.
@@ -232,7 +233,31 @@ export async function createChat(store,people=createPeople(store)){
    await db.tx(async()=>{await dropMessages((await db.all(`SELECT id FROM chat_messages WHERE channel_id IN (${q}) ORDER BY id`,...ids)).map(r=>r.id));await db.run(`DELETE FROM chat_tasks WHERE channel_id IN (${q})`,...ids);await db.run(`DELETE FROM chat_messages WHERE channel_id IN (${q})`,...ids);await db.run(`DELETE FROM chat_reads WHERE channel_id IN (${q})`,...ids);await db.run(`DELETE FROM chat_pinned WHERE chat_key IN (${q})`,...ids.map(x=>'channel:'+x));await db.run(`DELETE FROM chat_channels WHERE id IN (${q})`,...ids);
     await audit(`${by} deleted chat channel “${c.name}” (${count.channels} channel(s), ${count.messages} message(s))`);});
    return {removed:ids,...count};},
-  standardElements:()=>standardElements
+  standardElements:()=>standardElements,
+  // Element specification: every chat comment (oldest first, the whole text) and the note of every mark of a project.
+  async elementNotes(by,code){await user(by);const c=clean(code,20);
+   const notes={},comments={};for(const r of await db.all('SELECT element,note,updated_by,updated_at,version FROM element_notes WHERE code=? ORDER BY element',c))notes[r.element]={note:r.note,by:r.updated_by,byName:await userName(r.updated_by),at:r.updated_at,version:r.version};
+   const rows=await db.all("SELECT m.id,m.channel_id,m.element,m.author,m.body,m.created_at FROM chat_messages m JOIN chat_channels ch ON ch.id=m.channel_id WHERE ch.kind='channel' AND ch.code=? AND m.element IS NOT NULL ORDER BY m.id",c);
+   for(const r of rows)(comments[r.element]??=[]).push({id:r.id,channelId:r.channel_id,text:String(r.body??'').replace(/^\[[^\]]*\]\s*/,''),by:r.author,byName:await userName(r.author),at:r.created_at});
+   return {notes,comments};},
+  // A comment on a mark goes to the chat: the element channel of its category under Production, else Production, else the project.
+  // A markup from the PDF viewer comes with a picture of the marked area (image) and the drawing it was made on (pdf).
+  async elementComment({user:by,code,element,category,body,image,pdf}){await user(by);const c=clean(code,20),mark=clean(element,60),img=imageOf(image),file=clean(pdf,300);
+   const text=(String(body??'').trim().slice(0,3500)+(file?`\nPDF: ${file}`:'')).trim();
+   if(!mark)throw bad('Choose an element');if(!text&&!img)throw bad('Write a comment first');const group=await groupOf(c);if(!group||!c)throw bad('This project has no chat yet',404);
+   const prod=(await db.all("SELECT * FROM chat_channels WHERE kind='channel' AND parent_id=? AND production=1 ORDER BY id",group.id))[0];
+   const subs=prod?await db.all("SELECT * FROM chat_channels WHERE kind='channel' AND parent_id=? ORDER BY id",prod.id):[];
+   const hit=matchElementCategories(subs.map(s=>({id:s.id,name:s.name})),category)[0],target=subs.find(s=>s.id===hit)||prod||group;
+   touch(by);const mid=await db.tx(async()=>{const id=await db.insert('INSERT INTO chat_messages(channel_id,author,body,created_at,element,image) VALUES(?,?,?,?,?,?)',target.id,by,`[${mark}] ${text||'(markup)'}`,now(),mark,img);await markRead(by,target.id);return id;});
+   await audit(`${by} commented on ${c} ${mark} in chat “${target.name}”`);return {id:mid,channelId:target.id,channel:target.name};},
+  // A note stays on the mark (not in the chat). version must be the one the screen showed (409 otherwise); an empty note removes it.
+  async elementNote({user:by,code,element,note,version=0}){await user(by);const c=clean(code,20),mark=clean(element,60),text=String(note??'').trim().slice(0,2000);if(!c||!mark)throw bad('Choose an element');
+   return db.tx(async()=>{const row=await db.get('SELECT note,version FROM element_notes WHERE code=? AND element=?',c,mark);
+    if((row?.version||0)!==Number(version||0))throw bad('Someone else changed this note — reopen to see it',409);
+    if(!text){if(row)await db.run('DELETE FROM element_notes WHERE code=? AND element=?',c,mark);}
+    else await db.run('INSERT INTO element_notes(code,element,note,updated_by,updated_at,version) VALUES(?,?,?,?,?,?) ON CONFLICT(code,element) DO UPDATE SET note=excluded.note,updated_by=excluded.updated_by,updated_at=excluded.updated_at,version=excluded.version',c,mark,text,by,now(),(row?.version||0)+1);
+    await audit(`${by} ${text?'set':'removed'} the note on ${c} ${mark}${row?` (was: ${snippet(row.note).slice(0,80)})`:''}`);
+    return {element:mark,note:text,version:text?(row?.version||0)+1:0};});}
  };
  return api;
 }
