@@ -2,6 +2,10 @@
 
 Newest first. Each entry says what changed for users, then technical notes.
 
+## 2026-12-05 — element categories from the Production Excel
+- **Change:** in a project's element window (By category, the category filter of the Element list, a category opened from Chat or the project page), the categories now come from the project's Active Production Excel (its FAMILY / CATEGORY column) instead of the Zoho task lists. Each unique mark of a category is one element; Drawn, Checked UKR, Ready, Checked USA and Submitted come from the Zoho element with the same mark, and a mark Zoho does not have counts as not drawn. Projects without a Production Excel keep the Zoho categories.
+- **Technical:** `excelCategories` in `public/project-data.js` (marks compared by letters and digits, case ignored, as for the drawings); list rows carry `catId`; a Zoho category id asked for from outside is translated by name. Test in `tests/element-spec.test.mjs`.
+
 ## 2026-12-05 — Team assignments reach the person in Chat
 - **New:** when an assignment in Team is added, changed or removed, the person planned gets a direct message in Chat from whoever changed it, with the project number and name, the Erection section or Production category, the dates and the load (and the note). It pops up like any direct message.
 - Changes in a row (dragging a bar several times) wait a minute and become one message with the final dates; added and removed within that minute sends nothing. Given to someone else: the first person hears it was removed, the second that it is new.

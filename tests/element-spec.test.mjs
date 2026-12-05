@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {newStore,seedPeople} from './fixtures.mjs';
 import {createChat} from '../chat.mjs';
-import {matchElementCategories,elementStage} from '../public/project-data.js';
+import {matchElementCategories,elementStage,excelCategories} from '../public/project-data.js';
 
 const cats=names=>names.map((name,i)=>({id:'c'+i,name}));
 
@@ -82,4 +82,15 @@ test('Ready = checked in UKR, not yet checked in the USA and not submitted',asyn
  assert.equal(elementReady({drawn:true,checkedUkr:true}),true);
  assert.equal(elementReady({drawn:true,checkedUkr:true,checkedUsa:true}),false);
  assert.equal(elementReady({checkedUkr:true,jobUse:true}),false);assert.equal(elementReady({drawn:true}),false);assert.equal(elementReady(null),false);
+});
+
+test('the element window takes its categories from the Production Excel, one element per mark, stages from Zoho by mark',()=>{
+ const rows=[{category:"DT's",mark:'T-003'},{category:"DT's",mark:'T-003'},{category:"DT's",mark:'T-004'},{category:'Beams',mark:'B1'},{category:'',mark:'X9'},{category:'Beams',mark:''}];
+ const zoho=[{name:'26535_T003',drawn:true,checkedUkr:true,checkedUsa:false,jobUse:false,status:'Checked'},{name:'26535_B1',drawn:true,checkedUkr:false,checkedUsa:false,jobUse:false}];
+ const {categories,items}=excelCategories(rows,zoho);
+ assert.deepEqual(categories,[{id:"excel:DT's",name:"DT's"},{id:'excel:Beams',name:'Beams'},{id:'excel:—',name:'—'}],'in the Excel order; no category = —');
+ assert.deepEqual(items.map(i=>[i.name,i.categoryId,i.drawn,i.checkedUkr]),[['T-003',"excel:DT's",true,true],['T-004',"excel:DT's",false,false],['B1','excel:Beams',true,false],['X9','excel:—',false,false]],
+  'two control numbers of one mark are one element; T-003 = 26535_T003; a mark Zoho lacks is not drawn; a row without a mark is skipped');
+ assert.equal(excelCategories(rows,[],false).items[0].drawn,null,'without Zoho data the stages are unknown');
+ assert.deepEqual(matchElementCategories(categories,'DTs'),["excel:DT's"],'a chat channel still finds its category');
 });

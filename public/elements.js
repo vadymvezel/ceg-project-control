@@ -1,4 +1,4 @@
-import {matchElementCategories,elementStage,elementReady} from './project-data.js';
+import {matchElementCategories,elementStage,elementReady,excelCategories} from './project-data.js';
 import {filterByColumns,columnValues,activeRule,addTerm,sortRows,nextSort,folderLocations,isRedmark} from './element-columns.js';
 const isRedmarkPath=path=>isRedmark({dir:String(path||'').split('/').slice(0,-1).join('/')});
 const escape=value=>String(value??'').replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
@@ -32,20 +32,24 @@ export function createElementDialog({api,getMode,formatDate,onOpenChat,canMove=(
   let talk=talk0;
   if(turn!==sequence||!dialog.open)return;
   const excel=!!reg?.file;
+  // Categories: the Production Excel's own (FAMILY / CATEGORY column, one element per mark, stages from Zoho by mark);
+  // without an Excel, the Zoho task lists. A Zoho category asked for from outside opens the Excel one with that name.
+  const cats=excel?excelCategories(reg.rows,data.items,data.available):{categories:data.categories,items:data.items};
+  if(excel&&initialCategory&&!initialCategory.startsWith('excel:'))initialCategory=matchElementCategories(cats.categories,data.categories.find(c=>c.id===initialCategory)?.name||'')[0]||'';
   if(!data.available&&!excel){body.innerHTML=`<div class="register-empty"><h3>No element list yet</h3><p>${escape(data.reason||'Import this project or connect Zoho to inspect its elements.')}</p><p>Or add the Production Excel (from Revit) in the project window.</p></div>`;return;}
   const flags=reg?.flags||{},drawings=reg?.drawings||{available:false},mover=excel&&drawings.available&&canMove();
   if(excel)for(const r of reg.rows)if(r.pdf)r.pdf.mark=r.mark;
   source.innerHTML=[data.available?`<span class="badge live">${data.sourceKind==='chatgpt-zoho-import'?'VERIFIED ZOHO SNAPSHOT':'ZOHO / READ ONLY'}</span><span>${data.items.length} Zoho elements · ${data.sourceKind==='chatgpt-zoho-import'?'Imported':'Updated'} ${formatDate(data.updatedAt)}</span>`:'<span class="badge">NO ZOHO DATA</span>',
    excel?`<span class="badge">EXCEL</span><span title="The Active Production file">${escape(reg.file.name)} · ${reg.rows.length} rows</span>`:'<span class="muted">No Production Excel — add it in the project window for control numbers and mark history</span>',
    excel?(drawings.available?`<span class="badge">PDF</span><span title="${escape(drawings.folder)}">${drawings.files} drawings in ~Production · read ${formatDate(drawings.scannedAt)}</span>`:`<span class="muted" title="${escape(drawings.reason)}">PDF folder not found</span>`):''].join('');
-  let tab=initialCategory||!data.available?'elements':'categories',selectedMetric=metric,query='',category=initialCategory,selected=new Set(data.categories.map(item=>item.id)),grouped=false,limit=500;
+  let tab=initialCategory||!(data.available||excel)?'elements':'categories',selectedMetric=metric,query='',category=initialCategory,selected=new Set(cats.categories.map(item=>item.id)),grouped=false,limit=500;
   let filters={},hidden=loadHidden(),popup=null,catSort={key:null,dir:'desc'},listSort={key:null,dir:'desc'};
   const arrow=(sort,key)=>sort.key===key?(sort.dir==='desc'?' ▼':' ▲'):'';
   // One matching category opens its element list; several (Columns (FAB), Columns (SUE)…) are the ones ticked in the totals.
-  const matched=channelName?matchElementCategories(data.categories,channelName):[];
+  const matched=channelName?matchElementCategories(cats.categories,channelName):[];
   if(matched.length===1){tab='elements';category=matched[0];}else if(matched.length>1)selected=new Set(matched);
   const metrics=[['total','All elements'],['drawn','Drawn'],['checked','Checked'],['jobUse','Submitted']];
-  body.innerHTML=`<div class="register-tabs"><button type="button" data-register-tab="categories" ${data.available?'':'hidden'}>By category</button><button type="button" data-register-tab="elements">Element list</button></div><div class="register-toolbar"><label class="search"><span>⌕</span><input id="elementSearch" aria-label="Search elements" placeholder="Search mark, control number or category…"></label><select id="elementCategory" aria-label="Zoho category" ${data.available?'':'hidden'}><option value="">All Zoho categories</option>${data.categories.map(item=>`<option value="${escape(item.id)}">${escape(item.name)}</option>`).join('')}</select><select id="elementMetric" aria-label="Element status">${metrics.map(([key,label])=>`<option value="${key}">${label}</option>`).join('')}</select><span class="list-tools"><label class="group-toggle" ${excel?'':'hidden'}><input type="checkbox" id="elementGrouped"> Group by mark</label><button type="button" class="tool-button" id="elementGeometry" ${excel?'':'hidden'}>Show geometry</button><button type="button" class="tool-button" id="elementColumns">Columns ▾</button><button type="button" class="tool-button" id="elementMove" hidden title="Move the PDFs of the marks shown to another folder (Admin)">⇄ Move PDFs</button><button type="button" class="tool-button clear-filters" id="elementClearFilters" hidden></button></span></div><div id="registerTable" class="register-table"></div>`;
+  body.innerHTML=`<div class="register-tabs"><button type="button" data-register-tab="categories" ${data.available||excel?'':'hidden'}>By category</button><button type="button" data-register-tab="elements">Element list</button></div><div class="register-toolbar"><label class="search"><span>⌕</span><input id="elementSearch" aria-label="Search elements" placeholder="Search mark, control number or category…"></label><select id="elementCategory" aria-label="Category" ${data.available||excel?'':'hidden'}><option value="">${excel?'All categories':'All Zoho categories'}</option>${cats.categories.map(item=>`<option value="${escape(item.id)}">${escape(item.name)}</option>`).join('')}</select><select id="elementMetric" aria-label="Element status">${metrics.map(([key,label])=>`<option value="${key}">${label}</option>`).join('')}</select><span class="list-tools"><label class="group-toggle" ${excel?'':'hidden'}><input type="checkbox" id="elementGrouped"> Group by mark</label><button type="button" class="tool-button" id="elementGeometry" ${excel?'':'hidden'}>Show geometry</button><button type="button" class="tool-button" id="elementColumns">Columns ▾</button><button type="button" class="tool-button" id="elementMove" hidden title="Move the PDFs of the marks shown to another folder (Admin)">⇄ Move PDFs</button><button type="button" class="tool-button clear-filters" id="elementClearFilters" hidden></button></span></div><div id="registerTable" class="register-table"></div>`;
   const table=body.querySelector('#registerTable'),categorySelect=body.querySelector('#elementCategory'),metricSelect=body.querySelector('#elementMetric'),tools=body.querySelector('.list-tools'),clearButton=body.querySelector('#elementClearFilters'),geometryButton=body.querySelector('#elementGeometry');metricSelect.value=selectedMetric;categorySelect.value=category;
   const sum=(rows,key)=>rows.some(row=>row[key]==null)?null:rows.reduce((n,row)=>n+Number(row[key]),0);
   // By category: Ready = checked in UKR but not yet sent to the USA (Zoho); OVV checked = the manual ticks of the list.
@@ -59,8 +63,8 @@ export function createElementDialog({api,getMode,formatDate,onOpenChat,canMove=(
   const zohoByKey=new Map(data.items.map(item=>[keyOf(markOf(item)),item]));
   // Rows of the list: one per control number of the Excel (or per mark when grouped), else one per Zoho element.
   function listRows(){
-   if(!excel)return data.items.map(item=>({mark:markOf(item),controlNos:[],group:item.category,zoho:item,pdf:null,histories:[]}));
-   const rows=reg.rows.map(r=>({mark:r.mark,controlNos:r.controlNo?[r.controlNo]:[],count:r.count,group:r.category,depth:r.depth,width:r.width,length:r.length,weight:r.weight,pdf:r.pdf,histories:r.history?.length?[r.history]:[],zoho:zohoByKey.get(keyOf(r.mark))||null}));
+   if(!excel)return data.items.map(item=>({mark:markOf(item),controlNos:[],group:item.category,catId:item.categoryId,zoho:item,pdf:null,histories:[]}));
+   const rows=reg.rows.map(r=>({mark:r.mark,controlNos:r.controlNo?[r.controlNo]:[],count:r.count,group:r.category,catId:'excel:'+(String(r.category||'').trim()||'—'),depth:r.depth,width:r.width,length:r.length,weight:r.weight,pdf:r.pdf,histories:r.history?.length?[r.history]:[],zoho:zohoByKey.get(keyOf(r.mark))||null}));
    if(!grouped)return rows;
    const byMark=new Map();
    for(const r of rows){const g=byMark.get(r.mark);if(!g){byMark.set(r.mark,{...r,controlNos:[...r.controlNos],histories:[...r.histories],pieces:1});continue;}
@@ -113,21 +117,21 @@ export function createElementDialog({api,getMode,formatDate,onOpenChat,canMove=(
   function rowTint(r){const s=r.zoho?elementStage(r.zoho).key:'none';return s!=='none'?s:r.pdf?pdfTint[r.pdf.status]||'none':'none';}
   // Rows before the column filters: Zoho category, Zoho status and the search box.
   function baseRows(){const qq=query.toLowerCase().trim();
-   return listRows().filter(r=>(!category||r.zoho?.categoryId===category)&&(selectedMetric==='total'||r.zoho?.[selectedMetric]===true)
+   return listRows().filter(r=>(!category||r.catId===category)&&(selectedMetric==='total'||r.zoho?.[selectedMetric]===true)
     &&(!qq||`${r.mark} ${r.controlNos.join(' ')} ${r.group} ${r.zoho?.category||''} ${r.zoho?.status||''}`.toLowerCase().includes(qq)));}
   function render(){
    closePopup();
    body.querySelectorAll('[data-register-tab]').forEach(button=>button.classList.toggle('selected',button.dataset.registerTab===tab));metricSelect.classList.toggle('off',tab!=='elements');tools.classList.toggle('off',tab!=='elements');categorySelect.classList.toggle('off',tab!=='elements');
    const scroll=table.scrollTop,scrollLeft=table.scrollLeft;
    if(tab==='categories'){
-    const qq=query.toLowerCase().trim(),all=data.items.filter(item=>(!qq||`${item.name} ${item.category} ${item.status}`.toLowerCase().includes(qq)));
+    const qq=query.toLowerCase().trim(),all=cats.items.filter(item=>(!qq||`${item.name} ${item.category} ${item.status}`.toLowerCase().includes(qq)));
     const catCols=[['name','Category'],['total','Total'],['drawn','Drawn'],['remaining','Remaining'],['checkedUkr','Checked UKR'],['ready','Ready'],['checkedUsa','Checked USA'],['ovv','OVV checked'],['jobUse','Submitted']];
-    const categories=sortRows(data.categories.filter(item=>all.some(element=>element.categoryId===item.id)).map(item=>({item,sum:totals(all.filter(element=>element.categoryId===item.id))})),catSort.key,catSort.dir,(c,k)=>k==='name'?c.item.name:c.sum[k]);
+    const categories=sortRows(cats.categories.filter(item=>all.some(element=>element.categoryId===item.id)).map(item=>({item,sum:totals(all.filter(element=>element.categoryId===item.id))})),catSort.key,catSort.dir,(c,k)=>k==='name'?c.item.name:c.sum[k]);
     table.innerHTML=`<table class="category-table"><thead><tr><th><span class="sr-only">Include in total</span></th>${catCols.map(([k,l])=>`<th><button type="button" class="sort-head${catSort.key===k?' on':''}" data-sort-cat="${k}" title="Sort by ${l}: largest first, then smallest first">${l}${arrow(catSort,k)}</button></th>`).join('')}</tr></thead><tbody>${categories.map(({item,sum})=>`<tr><td><input type="checkbox" class="category-check" data-category-id="${escape(item.id)}" aria-label="Include ${escape(item.name)} in total" ${selected.has(item.id)?'checked':''}></td><td><button class="category-link" type="button" data-open-category="${escape(item.id)}">${escape(item.name)} ↗</button></td>${cells(sum)}</tr>`).join('')||'<tr><td colspan="9" class="empty">No matching categories</td></tr>'}</tbody><tfoot><tr><th colspan="2">SELECTED TOTAL</th>${cells(totals(all.filter(item=>selected.has(item.categoryId))))}</tr></tfoot></table>`;
     table.querySelectorAll('[data-sort-cat]').forEach(b=>b.onclick=()=>{catSort=nextSort(catSort,b.dataset.sortCat);render();});
     table.querySelectorAll('[data-category-id]').forEach(box=>box.onchange=()=>{box.checked?selected.add(box.dataset.categoryId):selected.delete(box.dataset.categoryId);render();});
     table.querySelectorAll('[data-open-category]').forEach(button=>button.onclick=()=>{category=button.dataset.openCategory;categorySelect.value=category;tab='elements';selectedMetric='total';metricSelect.value='total';render();});
-    footer.textContent='Select categories to compare totals; project data stays unchanged. Checked UKR / USA reflect current CHECK task statuses, not approval history. Click a category to inspect its elements.';
+    footer.textContent=(excel?`Categories from the Production Excel (${reg.file.name}), one element per mark; Drawn, Checked and Submitted from Zoho by mark (a mark Zoho does not have counts as not drawn). `:'')+'Select categories to compare totals; project data stays unchanged. Checked UKR / USA reflect current CHECK task statuses, not approval history. Click a category to inspect its elements.';
     return;
    }
    const base=baseRows(),items=shownItems=sortRows(filterByColumns(base,filters,valuesOf),listSort.key,listSort.dir,(r,k)=>valuesOf(r,k)[0]),cols=shownColumns(),shown=items.slice(0,limit);

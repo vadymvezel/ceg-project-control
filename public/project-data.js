@@ -118,3 +118,22 @@ export function elementStage(item) {
 }
 // Ready: the drawing is done and checked in Ukraine, but not yet sent to the USA (not checked there, not submitted).
 export const elementReady=item=>!!item?.checkedUkr&&!item.checkedUsa&&!item.jobUse;
+
+// The categories of the element window from the project's Production Excel (its FAMILY / CATEGORY column) instead of
+// the Zoho task lists: one element per unique mark of a category, in the order the Excel lists them. Drawn, Checked
+// and Submitted come from the Zoho element with the same mark (letters and digits, case ignored: T-003 = t003); a mark
+// Zoho does not have counts as not drawn. Without Zoho data at all those counts are unknown (null).
+// rows: [{category, mark}], zohoItems: [{name:'26535_T-003', drawn, checkedUkr, checkedUsa, jobUse, status}].
+export function excelCategories(rows,zohoItems,zohoAvailable=true) {
+ const key=m=>String(m||'').toUpperCase().replace(/[^A-Z0-9А-ЯІЇЄҐ]+/g,'');
+ const zoho=new Map((zohoItems||[]).map(item=>[key(String(item.name).replace(/^\d{5}_/,'')),item]));
+ const categories=[],items=[],seen=new Set();
+ for(const r of rows||[]){
+  const name=String(r.category||'').trim()||'—',id='excel:'+name,mark=String(r.mark||'').trim();
+  if(!categories.some(c=>c.id===id))categories.push({id,name});
+  if(!mark||seen.has(id+'\n'+key(mark)))continue;seen.add(id+'\n'+key(mark));
+  const z=zoho.get(key(mark)),flag=k=>zohoAvailable?!!z?.[k]:null;
+  items.push({name:mark,category:name,categoryId:id,status:z?.status||'',drawn:flag('drawn'),checkedUkr:flag('checkedUkr'),checkedUsa:flag('checkedUsa'),jobUse:flag('jobUse')});
+ }
+ return {categories,items};
+}
