@@ -69,3 +69,22 @@ export function markHistories(files){
  for(const rows of files||[])for(const r of rows||[]){if(!r.controlNo||isPlaceholderMark(r.mark))continue;const list=seen[r.controlNo]??=[];if(list[list.length-1]!==r.mark)list.push(r.mark);}
  return Object.fromEntries(Object.entries(seen).filter(([,list])=>list.length>1));
 }
+
+// Project folders the drawing PDFs are looked up in (set by the administrator): one full path per line, first one that
+// has the project wins. A drive path (Z:\…), a network path (\\server\share\…) or a Linux path (/…); at most 10, each
+// at most 400 characters, no control characters, no ".." parts; blanks and repeats are dropped.
+export const maxProjectFolders=10;
+export function parseProjectFolders(value){
+ const lines=(Array.isArray(value)?value:String(value??'').split(/\r?\n/)).map(v=>String(v??'').trim().replace(/^"(.*)"$/,'$1').trim()).filter(Boolean);
+ const folders=[],errors=[],seen=new Set();
+ for(const f of lines){
+  const key=f.toLowerCase().replace(/[\\/]+$/,'');if(seen.has(key))continue;seen.add(key);
+  if(f.length>400)errors.push(`Too long: ${f.slice(0,60)}…`);
+  else if(/[\u0000-\u001f\u007f]/.test(f))errors.push(`Not a folder path: ${f.slice(0,60)}`);
+  else if(!/^([A-Za-z]:[\\/]|\\\\[^\\/]+[\\/][^\\/]+|\/)/.test(f))errors.push(`Use a full path (Z:\\… or \\\\server\\share\\…): ${f.slice(0,60)}`);
+  else if(f.split(/[\\/]/).includes('..'))errors.push(`".." is not allowed: ${f.slice(0,60)}`);
+  else folders.push(f.replace(/(.)[\\/]+$/,'$1'));
+ }
+ if(folders.length>maxProjectFolders)errors.push(`At most ${maxProjectFolders} folders`);
+ return {folders:folders.slice(0,maxProjectFolders),errors};
+}

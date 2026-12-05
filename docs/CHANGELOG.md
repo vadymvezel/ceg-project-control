@@ -2,6 +2,13 @@
 
 Newest first. Each entry says what changed for users, then technical notes.
 
+## 2026-12-05 — project folders for drawing PDFs, set in the app
+- **Project folders (Admin):** on the Zoho connection page, **Project folders** lists the folders where CEG One looks for a project's `~Production` (drawing PDFs, File location, markups, Move PDFs), one full path per line, e.g. the network paths of *01) Projects in Progress*, *02) Finished Projects*, *03) Sample Projects* and *04) Hold Projects*. They are searched top to bottom; the first that has the project is used, so a project that moved to Finished or Hold keeps its PDFs. Each folder shows ✓ found or ✗ not reachable from the server. Saving is logged in the Activity log with the folders before and after; two Admins saving at once get "reload" (409).
+- **Technical:**
+  - saved in `meta` (`project-folders`: folders, version, who, when), no migration; `GET/POST /api/element-files/project-folders`, Admin only (`auth.mjs`);
+  - `CEG_DRAWINGS_ROOT` (one folder or several separated by `;`) still overrides the saved folders, and the page then shows them as set on the server; with neither, `Z:\01) Projects in Progress` on Windows;
+  - `productionFolder` takes a list (a folder that cannot be read is skipped); `parseProjectFolders` in `public/element-files.js` checks the paths on both sides (full paths only, no `..`, at most 10).
+
 ## 2026-12-05 — move drawing PDFs (Admin), PDF overlay, compact element list, Ready and OVV in By category
 - **Move PDFs (Admin only):** in the element list, ⇄ in a File location cell (one mark) or **⇄ Move PDFs** in the toolbar (every mark shown after the filters).
   - Only the drawings themselves are listed (redmark files are not moved here). Each PDF has a **status switch** like the theme switch: **Drawn | Ready | In USA | Job use** (where it is now is outlined). Choosing another status moves it to that folder of its own element folder (1-DTs: Drawn, Drawn/Ready, In USA, JU DTs); **All PDFs** sets every row at once.

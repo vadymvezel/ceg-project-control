@@ -178,3 +178,39 @@ test('status switch: a PDF moves to the folder of a stage; a same-named PDF is r
   assert.match(log,/TEE\/Drawn\/T-002\.pdf → TEE\/In USA\/T-002\.pdf \(replaced; the old one kept as TEE\/In USA\/Void\/T-002 \(replaced /);
  }finally{await rm(root,{recursive:true,force:true});}
 });
+
+test('project folders: full paths only, one per line, repeats and blanks dropped, at most 10',async()=>{
+ const {parseProjectFolders}=await import('../public/element-files.js');
+ const r=parseProjectFolders('Z:\\01) Projects in Progress\\\n\n\\\\server\\data\\02) Finished Projects\nz:\\01) projects in progress\n"/mnt/projects"\nrelative\\folder\nC:\\a\\..\\b');
+ assert.deepEqual(r.folders,['Z:\\01) Projects in Progress','\\\\server\\data\\02) Finished Projects','/mnt/projects']);
+ assert.equal(r.errors.length,2);assert.match(r.errors[0],/full path/);assert.match(r.errors[1],/\.\./);
+ assert.match(parseProjectFolders(Array.from({length:11},(_,i)=>'Z:\\p'+i)).errors[0],/At most 10/);
+});
+
+test('project folders: an Admin sets them in the app (logged, 409 on a stale version); the server setting wins; PDFs are found there',async t=>{
+ const {mkdtemp,mkdir,writeFile,rm}=await import('node:fs/promises'),{tmpdir}=await import('node:os'),{join}=await import('node:path');
+ const {requiredRole}=await import('../auth.mjs');
+ for(const m of ['GET','POST'])assert.equal(requiredRole(m,'/api/element-files/project-folders'),'Admin');
+ const s=await seedPeople(await newStore()),code=(await s.catalog('live'))[0]?.[0];if(!code)return t.skip('no project in the fixture catalog');
+ const base=await mkdtemp(join(tmpdir(),'ceg-folders-'));
+ const saved=process.env.CEG_DRAWINGS_ROOT;delete process.env.CEG_DRAWINGS_ROOT;
+ try{
+  const progress=join(base,'01) Projects in Progress'),finished=join(base,'02) Finished Projects');
+  await mkdir(join(finished,code+' Test','~Production','TEE','Drawn'),{recursive:true});await mkdir(progress,{recursive:true});
+  await writeFile(join(finished,code+' Test','~Production','TEE','Drawn','T-001.pdf'),'%PDF');
+  const files=createElementFiles(s);
+  const first=await files.projectFolders();assert.equal(first.source,'default');assert.equal(first.version,0);
+  const r=await files.saveProjectFolders({by:'you',folders:[progress,join(base,'missing'),finished],version:0});
+  assert.equal(r.source,'saved');assert.equal(r.version,1);assert.equal(r.updatedBy,'you');
+  assert.deepEqual(r.folders.map(f=>f.ok),[true,false,true],'each folder: found or not');
+  assert.equal((await files.drawings(code)).dir,join(finished,code+' Test','~Production'),'a project in the second folder is found');
+  await assert.rejects(files.saveProjectFolders({by:'master',folders:[progress],version:0}),e=>e.status===409);
+  await assert.rejects(files.saveProjectFolders({by:'you',folders:['relative'],version:1}),/full path/);
+  await assert.rejects(files.saveProjectFolders({by:'you',folders:[],version:1}),/at least one/);
+  const log=(await s.db.all("SELECT message FROM events WHERE kind='settings' ORDER BY id")).map(x=>x.message).join('\n');
+  assert.match(log,/you set the project folders for drawing PDFs: .*01\) Projects in Progress.*02\) Finished Projects \(were: /);
+  const fixed=createElementFiles(s,{projectsRoot:progress});const f=await fixed.projectFolders();
+  assert.equal(f.source,'server');assert.deepEqual(f.folders.map(x=>x.path),[progress],'the server setting wins');
+  await assert.rejects(fixed.saveProjectFolders({by:'you',folders:[finished],version:1}),e=>e.status===409&&/server/.test(e.message));
+ }finally{if(saved!==undefined)process.env.CEG_DRAWINGS_ROOT=saved;await rm(base,{recursive:true,force:true});}
+});

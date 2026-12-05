@@ -7,7 +7,11 @@ import {join,resolve,sep,extname} from 'node:path';
 
 export const drawingStages={drawn:{label:'Drawn',rank:1},ukr:{label:'UKR checked',rank:2},ready:{label:'Ready',rank:3},redmarks:{label:'USA redmarks',rank:4},
  inusa:{label:'In USA',rank:5},jobuse:{label:'Job use',rank:6},onhold:{label:'On hold',rank:0},folder:{label:'Folder',rank:0}};
-export const defaultProjectsRoot=()=>process.env.CEG_DRAWINGS_ROOT||(process.platform==='win32'?'Z:\\01) Projects in Progress':'');
+// The folders projects are looked up in, in this order. The administrator sets them in CEG One (Zoho connection page →
+// Project folders); CEG_DRAWINGS_ROOT (one folder, or several separated by ";") overrides them; with neither, the
+// Windows default below. A project is found in whichever folder holds it (it moves from In Progress to Finished or Hold).
+export const defaultProjectsRoot=()=>process.platform==='win32'?'Z:\\01) Projects in Progress':'';
+export const projectRoots=root=>(Array.isArray(root)?root:String(root||'').split(';')).map(r=>String(r).trim()).filter(Boolean);
 
 // The status of one folder name, or null when the name says nothing ("2-Beams PB DROP-IN", "Sent to Tindall").
 export function segmentStatus(name){
@@ -36,11 +40,16 @@ function nameKeys(name){const w=words(name),keys=new Set();for(let i=0;i<w.lengt
 export function checkerOf(fileName){const w=String(fileName).replace(/\.pdf$/i,'').split(/[^A-Za-zА-Яа-яІЇЄҐії0-9]+/).filter(Boolean),last=w[w.length-1]||'',prev=w[w.length-2]||'';
  const code=[last,prev].find(x=>/^[OО][A-ZА-ЯІЇЄҐ]{2}$/i.test(x));return code?code.toUpperCase():'';}
 
-// The ~Production folder of a project: "<root>\<code> <name>\~Production". null when it is not there.
+// The ~Production folder of a project: "<root>\<code> <name>\~Production", from the first of the roots (one folder, a
+// ";"-separated list or an array) that has it. null when none has it; a root that cannot be read is skipped.
 export async function productionFolder(root,code){
- if(!root||!code||!existsSync(root))return null;
- const entry=(await readdir(root,{withFileTypes:true})).find(d=>d.isDirectory()&&(d.name===code||d.name.startsWith(code+' ')));
- const dir=entry?join(root,entry.name,'~Production'):null;return dir&&existsSync(dir)?dir:null;
+ if(!code)return null;
+ for(const r of projectRoots(root)){
+  let entries;try{if(!existsSync(r))continue;entries=await readdir(r,{withFileTypes:true});}catch{continue;}
+  const entry=entries.find(d=>d.isDirectory()&&(d.name===code||d.name.startsWith(code+' ')));
+  const dir=entry?join(r,entry.name,'~Production'):null;if(dir&&existsSync(dir))return dir;
+ }
+ return null;
 }
 // Every PDF under the folder (not in Void, not the .pschd side folders), with its status, checker and time.
 export async function scanDrawings(dir){

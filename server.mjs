@@ -138,6 +138,8 @@ async function route(req,res,u,mode,user){
     return send(res,200,f.data,'application/pdf',{'Content-Disposition':`inline; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(f.name)}`});}
    if(req.method==='GET'&&route==='/download'){const f=await elementFiles.download(mode,u.searchParams.get('id')),ascii=f.name.replace(/[^\x20-\x7e]|["\\]/g,'_');
     return send(res,200,f.data,'application/octet-stream',{'Content-Disposition':`attachment; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(f.name)}`});}
+   // The project folders drawing PDFs are looked up in: Admin only (auth.mjs).
+   if(route==='/project-folders')return send(res,200,req.method==='POST'?elementFiles.saveProjectFolders({...await body(req,20000),by}):elementFiles.projectFolders());
    if(req.method==='POST'){const b=await body(req,route==='/upload'?22000000:route.startsWith('/move')?300000:20000);
     if(route==='/upload')return send(res,200,elementFiles.upload(mode,{...b,by}));
     if(route==='/status')return send(res,200,elementFiles.setStatus(mode,{...b,by}));

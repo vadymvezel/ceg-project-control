@@ -4,17 +4,22 @@
 // public/element-files.js. Every change is written to the events log.
 import {createHash} from 'node:crypto';
 import {readWorkbook} from './xlsx.mjs';
-import {parseElementWorkbook,summarizeRows,fileKinds,fileStatuses,maxFileBytes,isPlaceholderMark,markHistories} from './public/element-files.js';
-import {productionFolder,scanDrawings,matchDrawings,safePdfPath,defaultProjectsRoot,listFolders,planMoves,moveDrawing,replaceDrawing,asidePath} from './drawings.mjs';
+import {parseElementWorkbook,summarizeRows,fileKinds,fileStatuses,maxFileBytes,isPlaceholderMark,markHistories,parseProjectFolders} from './public/element-files.js';
+import {productionFolder,scanDrawings,matchDrawings,safePdfPath,defaultProjectsRoot,projectRoots,listFolders,planMoves,moveDrawing,replaceDrawing,asidePath} from './drawings.mjs';
 import {randomUUID} from 'node:crypto';
-import {readFile} from 'node:fs/promises';
+import {readFile,stat} from 'node:fs/promises';
 import {basename} from 'node:path';
 export const elementFlags={ovv:'OVV checked'};
 
 const bad=(message,status=400)=>Object.assign(new Error(message),{status});
 const cleanName=v=>String(v??'').replace(/[\u0000-\u001f\u007f<>:"/\\|?*]+/g,'_').replace(/^[.\s]+/,'').trim().slice(0,160)||'workbook.xlsx';
 
-export function createElementFiles(store,{projectsRoot=defaultProjectsRoot()}={}){
+// projectsRoot: folders fixed by the server (CEG_DRAWINGS_ROOT, or the tests); otherwise the ones the administrator saved
+// (meta "project-folders"), else the Windows default.
+export function createElementFiles(store,{projectsRoot=process.env.CEG_DRAWINGS_ROOT||''}={}){
+ const folderKey='project-folders';
+ const savedFolders=async()=>{try{const v=JSON.parse(await store.meta(folderKey)||'null');return v&&Array.isArray(v.folders)?v:null;}catch{return null;}};
+ const roots=async()=>projectsRoot?projectRoots(projectsRoot):(await savedFolders())?.folders||projectRoots(defaultProjectsRoot());
  const scans=new Map(); // code → {at, dir, files}: the drawings folder is read at most once a minute per project
  const {db}=store,now=()=>new Date().toISOString();
  const known=async(mode,code)=>{if(!(await store.catalog(mode)).some(p=>p[0]===code))throw bad('Unknown project',404);return code;};
@@ -76,8 +81,8 @@ export function createElementFiles(store,{projectsRoot=defaultProjectsRoot()}={}
     drawings:{available:drawings.available,reason:drawings.reason||'',folder:drawings.dir||'',files:drawings.files?.length||0,scannedAt:drawings.at||null}};},
   // The drawing PDFs of a project (cached for a minute). Read only: nothing is ever written to the share.
   async drawings(code){const hit=scans.get(code);if(hit&&Date.now()-hit.time<60000)return hit;
-   let dir=null;try{dir=await productionFolder(projectsRoot,code);}catch{}
-   const result=dir?{available:true,dir,files:await scanDrawings(dir),at:new Date().toISOString(),time:Date.now()}:{available:false,reason:projectsRoot?`No ~Production folder of ${code} was found under ${projectsRoot}.`:'The projects folder is not set (CEG_DRAWINGS_ROOT).',files:[],time:Date.now()};
+   const where=await roots();let dir=null;try{dir=await productionFolder(where,code);}catch{}
+   const result=dir?{available:true,dir,files:await scanDrawings(dir),at:new Date().toISOString(),time:Date.now()}:{available:false,reason:where.length?`No ~Production folder of ${code} was found under ${where.join(' or ')}.`:'No project folders are set (Zoho connection page → Project folders).',files:[],time:Date.now()};
    scans.set(code,result);return result;},
   // One PDF of the project's ~Production folder, for opening in the browser.
   async pdf(mode,code,path){await known(mode,code);const d=await api.drawings(code);if(!d.available)throw bad(d.reason,404);
@@ -90,6 +95,19 @@ export function createElementFiles(store,{projectsRoot=defaultProjectsRoot()}={}
     await db.run('INSERT INTO element_flags(code,element,flag,value,updated_by,updated_at,version) VALUES(?,?,?,?,?,?,?) ON CONFLICT(code,element,flag) DO UPDATE SET value=excluded.value,updated_by=excluded.updated_by,updated_at=excluded.updated_at,version=excluded.version',code,mark,flag,on?1:0,by,at,v);
     await log(mode,code,`${by} ${on?'ticked':'cleared'} ${elementFlags[flag]} on ${mark}`);return {element:mark,flag,on:!!on,by,at,version:v};});},
   // ── Moving PDFs between folders of ~Production (Admin only: auth.mjs) ──
+  // The project folders (Admin): where they come from, whether each can be read now, and who saved them last.
+  async projectFolders(){const saved=await savedFolders(),fixed=!!projectsRoot,list=await roots();
+   const folders=await Promise.all(list.map(async path=>{try{return {path,ok:(await stat(path)).isDirectory()};}catch{return {path,ok:false};}}));
+   return {folders,source:fixed?'server':saved?'saved':'default',version:Number(saved?.version||0),updatedBy:saved?.by||null,updatedAt:saved?.at||null};},
+  // Saves the folders (Admin). Refused while the server fixes them (CEG_DRAWINGS_ROOT), on a stale version (409) or a bad path.
+  async saveProjectFolders({by,folders,version}){
+   if(projectsRoot)throw bad('The project folders are set on the server (CEG_DRAWINGS_ROOT) and cannot be changed here',409);
+   const {folders:list,errors}=parseProjectFolders(folders);if(errors.length)throw bad(errors.join('; '));if(!list.length)throw bad('Add at least one folder');
+   return db.tx(async()=>{const saved=await savedFolders();if(Number(saved?.version||0)!==Number(version||0))throw bad('Someone else changed the project folders — reload to see them',409);
+    const before=saved?.folders||projectRoots(defaultProjectsRoot()),next={folders:list,version:Number(saved?.version||0)+1,by,at:now()};
+    await store.setMeta(folderKey,JSON.stringify(next));scans.clear();
+    await store.log('live','','settings',`${by} set the project folders for drawing PDFs: ${list.join('; ')} (were: ${before.join('; ')||'none'})`);
+    return api.projectFolders();});},
   // Folders a PDF can be moved to: the folders inside the element folders ("Drawn", "In USA", "Drawn/UKR Redmarks").
   async moveFolders(mode,code){await known(mode,code);const d=await api.drawings(code);if(!d.available)throw bad(d.reason,404);return listFolders(d.dir);},
   // What a move would do, file by file, before anything is moved. Either paths + target (a folder), or items

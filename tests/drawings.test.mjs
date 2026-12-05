@@ -44,6 +44,21 @@ test('mark history: same control number, another mark, over the files; placehold
  assert.deepEqual(h,{1:['DT-138','T-001']});
 });
 
+test('a project is found in any of the project folders (In Progress, Finished, Sample, Hold), in their order',async()=>{
+ const {projectRoots}=await import('../drawings.mjs');
+ const base=await mkdtemp(join(tmpdir(),'ceg-roots-'));
+ try{
+  const progress=join(base,'01) Projects in Progress'),finished=join(base,'02) Finished Projects'),hold=join(base,'04) Hold Projects');
+  await mkdir(join(progress,'26535 Pearl','~Production'),{recursive:true});await mkdir(join(finished,'19430 New Trails PG','~Production'),{recursive:true});
+  await mkdir(join(hold,'26535 Pearl old','~Production'),{recursive:true});await mkdir(join(finished,'11111 No production'),{recursive:true});
+  const roots=[progress,finished,join(base,'missing'),hold].join(';');
+  assert.equal(await productionFolder(roots,'19430'),join(finished,'19430 New Trails PG','~Production'),'a finished project');
+  assert.equal(await productionFolder(roots,'26535'),join(progress,'26535 Pearl','~Production'),'the first folder that has it wins');
+  assert.equal(await productionFolder(roots,'11111'),null,'no ~Production');assert.equal(await productionFolder([hold],'26535'),join(hold,'26535 Pearl old','~Production'),'a list works too');
+  assert.deepEqual(projectRoots(' a ; ;b'),['a','b']);
+ }finally{await rm(base,{recursive:true,force:true});}
+});
+
 test('moving PDFs: folders to choose, a preview of each file, and no file is ever overwritten',async()=>{
  const {listFolders,planMoves,moveDrawing}=await import('../drawings.mjs');const {existsSync}=await import('node:fs');
  const root=await mkdtemp(join(tmpdir(),'ceg-move-'));
