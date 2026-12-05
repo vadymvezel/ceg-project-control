@@ -52,7 +52,7 @@ export function createElementDialog({api,getMode,formatDate,onOpenChat,canMove=(
   // Drawn has no "(remaining)" (the Remaining column shows it); OVV checked and Submitted keep it.
   const totals=rows=>({total:rows.length,drawn:sum(rows,'drawn'),remaining:sum(rows,'drawn')==null?null:rows.length-sum(rows,'drawn'),checkedUkr:sum(rows,'checkedUkr'),
    ready:rows.some(row=>row.checkedUkr==null)?null:rows.filter(elementReady).length,checkedUsa:sum(rows,'checkedUsa'),ovv:rows.filter(row=>flags[markOf(row)]?.ovv?.on).length,jobUse:sum(rows,'jobUse')});
-  const categoryKeys=['total','drawn','remaining','checkedUkr','ready','checkedUsa','ovv','jobUse'],withRemaining=new Set(['ovv','jobUse']);
+  const categoryKeys=['total','drawn','remaining','checkedUkr','ready','checkedUsa','ovv','jobUse'],withRemaining=new Set(['checkedUkr','ovv','jobUse']);
   const cells=summary=>categoryKeys.map(key=>{const remaining=withRemaining.has(key)&&summary[key]!=null?summary.total-summary[key]:null;return `<td>${value(summary[key])}${remaining==null?'':` <span class="ticket-remaining" title="Remaining = total minus this count">(${remaining})</span>`}</td>`;}).join('');
   // The mark is the element name without the project number (26535_T-003 → T-003).
   const markOf=item=>item.name.replace(/^\d{5}_/,'');

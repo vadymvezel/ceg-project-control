@@ -3,7 +3,7 @@ const count=value=>value==null?'—':escape(value);
 import {splitContributors} from './project-charts.js';
 export function categoryTable(register){
  if(!register.available)return `<div class="detail-empty">${escape(register.reason||'Production categories are not available from Zoho yet.')}</div>`;
- const cells=row=>['total','drawn','checkedUkr','checkedUsa','checked','jobUse'].map(key=>`<td>${count(row[key])}${['drawn','checked','jobUse'].includes(key)&&row[key]!=null?` <span class="ticket-remaining">(${row.total-row[key]})</span>`:''}</td>`).join('');
+ const cells=row=>['total','drawn','checkedUkr','checkedUsa','checked','jobUse'].map(key=>`<td>${count(row[key])}${['drawn','checkedUkr','checked','jobUse'].includes(key)&&row[key]!=null?` <span class="ticket-remaining">(${row.total-row[key]})</span>`:''}</td>`).join('');
  return `<div class="detail-category-scroll"><table class="detail-category-table"><thead><tr><th>Production category</th><th>Total</th><th>Drawn</th><th>Checked UKR</th><th>Checked USA</th><th>Checked total</th><th>Submitted</th></tr></thead><tbody>${register.categories.map(row=>`<tr><td><button type="button" class="detail-category-link" data-detail-category="${escape(row.id)}">${escape(row.name)} <span aria-hidden="true">↗</span></button></td>${cells(row)}</tr>`).join('')||'<tr><td colspan="7" class="detail-empty">No production elements in the mapped Zoho categories.</td></tr>'}</tbody><tfoot><tr><th>ALL CATEGORIES</th>${cells(register.totals)}</tr></tfoot></table></div><p class="detail-caption">Counts: completed (remaining). Categories and current statuses come from Zoho task lists.</p>`;
 }
 export function contributorTable(register,formatMinutes){

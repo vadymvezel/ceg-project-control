@@ -12,7 +12,7 @@ The main view keeps all project columns in one sortable, filterable table. Proje
 
 Project health is editable directly below each project name. The **Status** filter is in that first Project column; there is no duplicate Risk column at the end. Its palette also colors the project icon and the subtle row outline: On track soft blue, Complete green, At risk amber, On hold orange, Blocked muted red, and Unknown neutral. Client and Team use narrower columns while retaining their sorting and filters.
 
-Search by number, name or client. Select Revit/Tekla, combine several project statuses, or use the funnel beside any column. Click a column heading to sort; hours and quantities start with largest first. Zero and unavailable values remain distinct. Drawn, Checked and Job use show **completed (remaining)**, where remaining is Total minus completed.
+Search by number, name or client. Select Revit/Tekla, combine several project statuses, or use the funnel beside any column. Click a column heading to sort; hours and quantities start with largest first. Zero and unavailable values remain distinct. Drawn, Checked UKR, Checked and Job use show **completed (remaining)**, where remaining is Total minus completed.
 
 ## Calendar schedule
 
