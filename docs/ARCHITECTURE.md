@@ -42,6 +42,8 @@ The same tests run on both databases: `npm test` (SQLite) and `npm run test:pg` 
 
 ## Shared rules
 
+The look of the whole application (narrow icon menu, dark header, Light / Dark / Hybrid themes, the Chat page) is in `public/studio.css`, loaded after the other style sheets. `public/theme.js` is a small classic script in `<head>`: it applies the chosen theme before the page is drawn (no flicker) and keeps the choice in the browser (localStorage `ceg.theme`). The other pages keep their own content styles.
+
 Files in `public/` named `*-data.js` (`project-data.js`, `schedule-data.js`, `team-data.js`) are ES modules imported both by the server and by the browser. Validation, status lists, date and load calculations live there so both sides apply exactly the same rules.
 
 ## Data
@@ -55,6 +57,7 @@ Files in `public/` named `*-data.js` (`project-data.js`, `schedule-data.js`, `te
 | `team_assignments`, `team_timeoff`, `team_holidays`, `team_people` | Team planning | Users |
 | dialogs / chat tables | Messages, chat tasks, reactions, pinned messages | Users |
 | `chat_files` | Files attached in Chat (base64, up to 10 MB each) | Users |
+| `chat_pinned` | Chats each person pinned to their own Pins list (`channel:<id>` or `dm:<user>`) | Users |
 | `events` | Audit log of every change and sync | System |
 
 Rule: Zoho data can always be re-read; user data cannot. User data is never overwritten by sync, every change goes to `events`, and the daily backup plus the pre-update copy protect it.

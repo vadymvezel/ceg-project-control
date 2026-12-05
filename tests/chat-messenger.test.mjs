@@ -117,3 +117,27 @@ test('message parts in the browser: quote, forwarded, files, reactions, pinned b
  assert.equal(typingText([{name:'Vadim'}]),'Vadim is typing…');assert.equal(typingText([{name:'A'},{name:'B'},{name:'C'}]),'3 people are typing…');
  assert.deepEqual([fmtSize(900),fmtSize(2048),fmtSize(5*1048576)],['900 B','2 KB','5.0 MB']);assert.equal(fileIcon('Stairs.DWG'),'📐');
 });
+
+test('pinned chats are personal, survive as channel:<id> / dm:<user>, and go away with a deleted channel',async()=>{
+ const {s,chat,general}=await make();
+ assert.deepEqual((await chat.tree('you')).pins,[]);
+ await chat.pinChat({user:'you',key:'channel:'+general});await chat.pinChat({user:'you',key:'dm:master'});
+ await chat.pinChat({user:'you',key:'dm:master'});// pinning twice keeps one
+ assert.deepEqual((await chat.tree('you')).pins.sort(),['channel:'+general,'dm:master'].sort());
+ assert.deepEqual((await chat.tree('master')).pins,[],'nobody else sees your pins');
+ await chat.pinChat({user:'you',key:'dm:master',pinned:false});
+ assert.deepEqual((await chat.tree('you')).pins,['channel:'+general]);
+ await assert.rejects(chat.pinChat({user:'you',key:'dm:you'}),/Choose/);
+ await assert.rejects(chat.pinChat({user:'you',key:'dm:nobody'}),/Choose/);
+ await assert.rejects(chat.pinChat({user:'you',key:'channel:abc'}),/Choose/);
+ const dm=await chat.dm('you','master');await assert.rejects(chat.pinChat({user:'you',key:'channel:'+dm.channel.id}),/Choose/);
+ assert.ok((await s.db.all("SELECT message FROM events WHERE kind='chat' AND message LIKE '%in their Chat list%' ORDER BY id")).length>=3,'logged');
+ await chat.remove({user:'you',id:general});assert.deepEqual((await chat.tree('you')).pins,[]);
+});
+
+test('direct messages carry the time of their last message, for the Chat list',async()=>{
+ const {chat}=await make(),dm=await chat.dm('you','master');
+ assert.equal((await chat.tree('you')).dms.find(d=>d.user==='master').last,null);
+ await chat.send({user:'you',id:dm.channel.id,body:'Hi'});
+ const d=(await chat.tree('you')).dms.find(d=>d.user==='master');assert.ok(d.last&&!Number.isNaN(Date.parse(d.last)));assert.equal(d.preview,'Hi');
+});

@@ -68,7 +68,10 @@ ALTER TABLE chat_messages ADD COLUMN pinned_at TEXT;
 ALTER TABLE chat_messages ADD COLUMN pinned_by TEXT;
 CREATE TABLE IF NOT EXISTS chat_reactions(message_id INTEGER NOT NULL,"user" TEXT NOT NULL,emoji TEXT NOT NULL,created_at TEXT NOT NULL,PRIMARY KEY(message_id,"user",emoji));
 CREATE TABLE IF NOT EXISTS chat_files(id ${ID},message_id INTEGER NOT NULL,name TEXT NOT NULL,type TEXT,size INTEGER NOT NULL,data TEXT NOT NULL,created_at TEXT NOT NULL);
-CREATE INDEX IF NOT EXISTS chat_files_message ON chat_files(message_id);`}
+CREATE INDEX IF NOT EXISTS chat_files_message ON chat_files(message_id);`},
+ // Chats a person pinned in the Chat side panel (Pins). Personal: everyone has their own list. chat_key is channel:<id> or dm:<user>.
+ {id:7,name:'chat-pinned-conversations',sql:()=>`
+CREATE TABLE IF NOT EXISTS chat_pinned("user" TEXT NOT NULL,chat_key TEXT NOT NULL,created_at TEXT NOT NULL,PRIMARY KEY("user",chat_key));`}
 ];
 
 // Brings the database to the latest migration. Returns the ids that ran now.
@@ -90,5 +93,5 @@ export async function migrate(db){
  return ran;
 }
 // Tables in the order a full copy must follow; the copy tool and the checks use it.
-export const tables=['manual','auto','records','events','meta','catalog','comments','calendar_forecasts','team_assignments','team_people','team_timeoff','team_holidays','dialog_threads','dialog_messages','dialog_reads','dialog_notifications','chat_channels','chat_messages','chat_reads','chat_tasks','chat_reactions','chat_files','people','auth_users','auth_sessions','access'];
+export const tables=['manual','auto','records','events','meta','catalog','comments','calendar_forecasts','team_assignments','team_people','team_timeoff','team_holidays','dialog_threads','dialog_messages','dialog_reads','dialog_notifications','chat_channels','chat_messages','chat_reads','chat_tasks','chat_reactions','chat_files','chat_pinned','people','auth_users','auth_sessions','access'];
 export const identityTables=['events','comments','team_assignments','team_timeoff','dialog_threads','dialog_messages','dialog_notifications','chat_channels','chat_messages','chat_tasks','chat_files'];

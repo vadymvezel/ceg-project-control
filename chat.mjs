@@ -107,8 +107,9 @@ export async function createChat(store,people=createPeople(store)){
    for(const g of rows.filter(r=>!r.parent_id))groups.push({...g,tasks:await openTasks(g),issues:g.code?(await db.get("SELECT COUNT(*) n FROM dialog_threads WHERE code=? AND status<>'Closed'",g.code)).n:0,children:rows.filter(r=>r.parent_id===g.id).map(c=>({...c,production:isProduction(c),children:rows.filter(x=>x.parent_id===c.id)}))});
    groups.sort((a,b)=>(a.code?1:0)-(b.code?1:0)||b.code.localeCompare(a.code));
    const dms=[];
-   for(const u of (await people.list()).filter(u=>u.id!==by)){const key=[by,u.id].sort().join('|'),c=await db.get(`SELECT c.id,${unreadSql} unread,(SELECT body FROM chat_messages m WHERE m.channel_id=c.id ORDER BY id DESC LIMIT 1) preview FROM chat_channels c WHERE c.kind='dm' AND c.dm_key=?`,by,by,key);dms.push({user:u.id,name:u.name,role:u.role,online:Date.now()-(seen.get(u.id)||0)<ONLINE_MS,id:c?.id||null,unread:c?.unread||0,preview:c?.preview||''});}
-   return {groups,dms};
+   for(const u of (await people.list()).filter(u=>u.id!==by)){const key=[by,u.id].sort().join('|'),c=await db.get(`SELECT c.id,${unreadSql} unread,(SELECT body FROM chat_messages m WHERE m.channel_id=c.id ORDER BY id DESC LIMIT 1) preview,(SELECT MAX(created_at) FROM chat_messages m WHERE m.channel_id=c.id) last FROM chat_channels c WHERE c.kind='dm' AND c.dm_key=?`,by,by,key);dms.push({user:u.id,name:u.name,role:u.role,online:Date.now()-(seen.get(u.id)||0)<ONLINE_MS,id:c?.id||null,unread:c?.unread||0,preview:c?.preview||'',last:c?.last||null});}
+   const pins=(await db.all('SELECT chat_key FROM chat_pinned WHERE "user"=? ORDER BY created_at,chat_key',by)).map(r=>r.chat_key);
+   return {groups,dms,pins};
   },
   async messages(by,id){const c=await channel(id);await user(by);access(by,c);await markRead(by,c.id);
    const parent=c.parent_id?await channel(c.parent_id):null,path=[];for(let x=parent;x;x=x.parent_id?await channel(x.parent_id):null)path.unshift(x.name);const rollup=isProduction(c);
@@ -208,6 +209,11 @@ export async function createChat(store,people=createPeople(store)){
      files:(await db.all('SELECT name FROM chat_files WHERE message_id=? ORDER BY id',r.id)).map(f=>f.name),where:dm?await userName(other):(await pathOf(c)).map(x=>x.name).join(' › ')});}
    return {query:q,results:out};},
   // "…is typing" and "online": the browser reports typing while a person writes, and asks for both every few seconds.
+  // Pin or unpin a whole conversation in your own Pins list (channel:<id> or dm:<user>); nobody else sees it.
+  async pinChat({user:by,key,pinned=true}){await user(by);const k=String(key||''),m=/^(channel):(\d+)$|^(dm):(.+)$/.exec(k);if(!m)throw bad('Choose a channel or a person');
+   let label;if(m[1]){const c=await visibleTo(by,Number(m[2]));if(c.kind!=='channel')throw bad('Choose a channel or a person');label='channel “'+c.name+'”';}else{if(m[4]===by||!(await people.list()).some(u=>u.id===m[4]))throw bad('Choose a channel or a person');label='direct messages with '+m[4];}
+   if(pinned)await db.run('INSERT INTO chat_pinned("user",chat_key,created_at) VALUES(?,?,?) ON CONFLICT("user",chat_key) DO NOTHING',by,k,now());else await db.run('DELETE FROM chat_pinned WHERE "user"=? AND chat_key=?',by,k);
+   await audit(`${by} ${pinned?'pinned':'unpinned'} ${label} in their Chat list`);return {key:k,pinned:!!pinned};},
   async typing({user:by,id}){await user(by);const c=await visibleTo(by,id);touch(by);if(!typingNow.has(c.id))typingNow.set(c.id,new Map());typingNow.get(c.id).set(by,Date.now());return {ok:true};},
   async live(by,ids){await user(by);touch(by);const t=Date.now(),typing={};
    for(const raw of String(ids||'').split(',').slice(0,6)){const id=Number(raw);if(!id)continue;try{await visibleTo(by,id);}catch{continue;}
@@ -219,7 +225,7 @@ export async function createChat(store,people=createPeople(store)){
    const clash=await db.get("SELECT id FROM chat_channels WHERE kind='channel' AND id<>? AND COALESCE(parent_id,0)=? AND LOWER(name)=LOWER(?)",c.id,c.parent_id||0,n);if(clash)throw bad(`“${n}” already exists here`);
    await db.run('UPDATE chat_channels SET name=? WHERE id=?',n,c.id);await audit(`${by} renamed chat channel “${c.name}” to “${n}”`);return {id:c.id,name:n};},
   async remove({user:by,id}){await user(by);const c=await channel(id);if(c.kind!=='channel')throw bad('Only channels can be deleted');const ids=await family(c.id),q=marks(ids.length),count=await api.info(c.id);
-   await db.tx(async()=>{await dropMessages((await db.all(`SELECT id FROM chat_messages WHERE channel_id IN (${q}) ORDER BY id`,...ids)).map(r=>r.id));await db.run(`DELETE FROM chat_tasks WHERE channel_id IN (${q})`,...ids);await db.run(`DELETE FROM chat_messages WHERE channel_id IN (${q})`,...ids);await db.run(`DELETE FROM chat_reads WHERE channel_id IN (${q})`,...ids);await db.run(`DELETE FROM chat_channels WHERE id IN (${q})`,...ids);
+   await db.tx(async()=>{await dropMessages((await db.all(`SELECT id FROM chat_messages WHERE channel_id IN (${q}) ORDER BY id`,...ids)).map(r=>r.id));await db.run(`DELETE FROM chat_tasks WHERE channel_id IN (${q})`,...ids);await db.run(`DELETE FROM chat_messages WHERE channel_id IN (${q})`,...ids);await db.run(`DELETE FROM chat_reads WHERE channel_id IN (${q})`,...ids);await db.run(`DELETE FROM chat_pinned WHERE chat_key IN (${q})`,...ids.map(x=>'channel:'+x));await db.run(`DELETE FROM chat_channels WHERE id IN (${q})`,...ids);
     await audit(`${by} deleted chat channel “${c.name}” (${count.channels} channel(s), ${count.messages} message(s))`);});
    return {removed:ids,...count};},
   standardElements:()=>standardElements

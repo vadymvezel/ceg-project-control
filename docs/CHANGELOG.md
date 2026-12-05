@@ -2,6 +2,16 @@
 
 Newest first. Each entry says what changed for users, then technical notes.
 
+## 2026-12-05 — CEG One Studio design: new menu, header, themes and Chat
+- **Everywhere:** the left menu is a narrow strip of icons (the name shows when you point at an icon). The header is a dark brand strip with moving blue light lines, the page name, the Zoho update badge (smaller), and your profile in a blue block on the right; its menu shows your login, where the data lives, the version and Sign out. The Export CSV button is removed from the header. The pages Project overview, Calendar, Team and the others keep their own content as before.
+- **Themes:** Light, Dark or Hybrid (dark frame, light chats) — switch in the header; each computer remembers its choice. Moving lines stop when Windows is set to reduce motion.
+- **Chat side panel:** the CEG One logo on top, then **Chat** (your direct messages, latest first, with unread counts), **Channels** (the company and project tree, with Tasks and Issues) and **Pins** (chats you pinned with the pin button in a chat's header — only you see them). Typing in the search box filters chats and people; Enter searches all messages and files; Ctrl+K jumps to it. Open chats show their column number.
+- **Three columns:** each has an icon, name, column number and path, a pin, a ⋯ menu (open project, pin, rename, search, close, delete) and its own message box. The column you work in has a light frame; a chat picked on the left fills a free column or replaces the active one. Unsent text in each column is kept. Project channels show a line with Open project.
+- **Messages:** yours on the right in a blue bubble, everyone else's on the left; the name keeps its colour. Right-click still opens reply, reactions and the other actions.
+- **Task list:** opens from the Task list button in the header (with the number of your open tasks) as a panel on the right; the three chats make room for it. × or Esc closes it. The old "Show task list panel" button in the side panel is gone.
+- **Fixed:** a column with an element channel (e.g. DT's under Production) is no longer dropped after reloading the page.
+- **Technical:** migration 7 `chat_pinned` (personal pins, logged in the Activity log, removed with a deleted channel); `POST /api/chat/pin-chat`; `tree` returns `pins` and each direct message's `last` time. New `public/studio.css`, `public/theme.js` and the logo `public/ceg-one-logo-transparent.svg` (black background made transparent with an SVG filter). No inline styles: the mouse position for the glow is set through `style.setProperty`.
+
 ## 2026-12-04 — message menu on right-click, like Telegram
 - **Cleaner messages:** a message in Chat shows only the name, time, ticks and text (plus its quote, files and reactions). The small buttons above every message are gone.
 - **Right-click a message** (or press the menu key on a selected message, or hold a finger on a touch screen): a row of reactions on top, then Reply, Edit, Pin / Unpin, Copy text (or the selected part), Forward, Create task, Create issue and Delete. Edit and Delete appear only on your own messages. Esc or a click elsewhere closes it.
