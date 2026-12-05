@@ -2,6 +2,9 @@
 
 Newest first. Each entry says what changed for users, then technical notes.
 
+## 2026-12-05 — shortcut icon on the office server
+- **Fix:** on the office server the shortcut still showed "C". IIS asks for Windows sign-in on every request, and browsers fetch the web app manifest without it unless told to, so the manifest came back 401 and the icons were never seen. The manifest link now has `crossorigin="use-credentials"`. Delete the old shortcut and create it again after the update.
+
 ## 2026-12-05 — full names in Users & access, Checked UKR remaining
 - **Fix — names:** a name typed in Users & access lost every letter "s" ("Oleksandr" was saved as "Olek andr"); it is now kept as typed, with repeated spaces made one.
 - **Names in Chat:** an open page took the list of names once, so Chat showed a person's old name until the page was reloaded. The list is now loaded again when Chat opens and every minute.
