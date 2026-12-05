@@ -68,7 +68,7 @@ Private data is in **data/**. Back up this folder privately; never include it in
 
 ## Verification
 
-Run `node --test tests/*.test.mjs`. No npm installation is required. The checks cover preservation of manual fields and notes, OAuth, pagination, time and element aggregation, column sorting/filtering, real-only HTTP behavior, portfolio mapping and rolling throttling.
+Run `node --test "tests/*.test.mjs"` (or `npm test`). No npm installation is required. The checks cover preservation of manual fields and notes, OAuth, pagination, time and element aggregation, column sorting/filtering, real-only HTTP behavior, portfolio mapping and rolling throttling.
 
 ## Version 1.1 — technical changes (no new features)
 

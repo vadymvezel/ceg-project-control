@@ -2,6 +2,9 @@
 
 Newest first. Each entry says what changed for users, then technical notes.
 
+## 2026-12-05 — tests run on Node 24 again (server update fix)
+- **Fix:** the update on the office server stopped at `npm run check`: Node 24.23.0 read `node --test tests/` as one file ("Cannot find module …\tests"). The tests are now started with the file pattern `tests/*.test.mjs` in `scripts/check.mjs`, `scripts/test-pg.mjs` and `npm test`. Checked on Node 24.23.0 (the server's) and 26: 154 tests pass on SQLite and PostgreSQL.
+
 ## 2026-12-05 — project folders for drawing PDFs, set in the app
 - **Project folders (Admin):** on the Zoho connection page, **Project folders** lists the folders where CEG One looks for a project's `~Production` (drawing PDFs, File location, markups, Move PDFs), one full path per line, e.g. the network paths of *01) Projects in Progress*, *02) Finished Projects*, *03) Sample Projects* and *04) Hold Projects*. They are searched top to bottom; the first that has the project is used, so a project that moved to Finished or Hold keeps its PDFs. Each folder shows ✓ found or ✗ not reachable from the server. Saving is logged in the Activity log with the folders before and after; two Admins saving at once get "reload" (409).
 - **Technical:**

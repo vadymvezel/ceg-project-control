@@ -12,7 +12,7 @@
   "test-env": "node server.mjs --env=test",
   "copy-data:dev": "node scripts/copy-data.mjs development",
   "copy-data:test": "node scripts/copy-data.mjs test",
-  "test": "node --test tests/",
+  "test": "node --test \"tests/*.test.mjs\"",
   "test:pg": "node scripts/test-pg.mjs",
   "copy-to-postgres": "node scripts/copy-to-postgres.mjs",
   "set-database-url": "node scripts/set-database-url.mjs",
