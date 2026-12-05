@@ -27,6 +27,9 @@ test('rename: name and @handle set by the administrator, checked, logged; the id
  // Empty name = back to the sign-in name; handle equal to the id = no alias.
  const back=await people.rename('test:Master',{name:'',handle:'master'});assert.deepEqual([back.name,back.handle],['MASTER-AD','master']);
  const log=await s.db.all("SELECT message FROM events WHERE kind='people' ORDER BY id");assert.equal(log.length,2);assert.match(log[0].message,/"handle":"vadim"/);
+ // A full name is kept as typed, letter s included; repeated spaces become one.
+ assert.equal((await people.rename('test:Master',{name:'  Oleksandra   Kyryliak ',handle:'master'})).name,'Oleksandra Kyryliak');
+ await people.rename('test:Master',{name:'',handle:'master'});
  // A newcomer never gets a handle somebody chose.
  await people.rename('test:You',{name:'',handle:'olena'});assert.equal((await people.ensure({account:'test:Olena',name:'Olena'})).id,'olenaa');
 });

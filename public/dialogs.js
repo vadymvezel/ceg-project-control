@@ -93,12 +93,16 @@ export function createDialogs({api,projects,onOpenProject,rootSelector='#dialogs
    $$('#dlgBellMenu .dlg-note').forEach(b=>b.onclick=()=>{menu.hidden=true;go(Number(b.dataset.id));});};
   document.addEventListener('click',e=>{if(!e.target.closest('.dlg-bellwrap'))$('#dlgBellMenu').hidden=true;});
  }
+ // Names and @handles the administrator changes reach open pages within a minute: the list is refreshed in place,
+ // so Chat (which holds the same array) shows the new names too.
+ async function refreshUsers(){const fresh=await api('/api/dialogs/users').catch(()=>null);if(Array.isArray(fresh)&&fresh.length)users.splice(0,users.length,...fresh);}
+ let usersTick=0;
  let showPageFn=null,jump=false;const go=id=>{selected=id;creating=false;jump=true;showPageFn('dialogs');};
  async function bell(){const n=await api('/api/dialogs/notifications?user='+me).catch(()=>null);if(!n)return;const c=$('#dlgBellCount');c.hidden=!n.unread;c.textContent=n.unread>99?'99+':n.unread;}
  return {
-  async init(showPage){users=await api('/api/dialogs/users');me=users.find(u=>u.me)?.id||null;showPageFn=showPage;mountBar();bell();if(visible)this.show();timer=setInterval(()=>{bell();if(visible){refreshList();if(selected&&document.activeElement?.id!=='dlgText')renderThread();}},15000);},
+  async init(showPage){users=await api('/api/dialogs/users');me=users.find(u=>u.me)?.id||null;showPageFn=showPage;mountBar();bell();if(visible)this.show();timer=setInterval(()=>{bell();if(++usersTick%4===0)refreshUsers();if(visible){refreshList();if(selected&&document.activeElement?.id!=='dlgText')renderThread();}},15000);},
   async show(){visible=true;if(!users.length)return;shell();renderMain();await refreshList();bell();},
   hide(){visible=false;},
-  me:()=>me,users:()=>users,go,takeJump(){const j=jump;jump=false;return j?(selected||true):0;},bell
+  me:()=>me,users:()=>users,refreshUsers,go,takeJump(){const j=jump;jump=false;return j?(selected||true):0;},bell
  };
 }

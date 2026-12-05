@@ -23,7 +23,7 @@ export function createPeople(store){
   async byHandle(h){const k=String(h||'').toLowerCase();return shape(await db.get('SELECT * FROM people WHERE id=? OR handle=? ORDER BY id',k,k));},
   // Administrator: the name shown everywhere and the @handle used in mentions and Task@. Empty name = the sign-in name.
   async rename(account,{name,handle}){
-   const clean=String(name??'').trim().replace(/s+/g,' ').slice(0,60),h=String(handle??'').trim().replace(/^@/,'').toLowerCase();
+   const clean=String(name??'').trim().replace(/\s+/g,' ').slice(0,60),h=String(handle??'').trim().replace(/^@/,'').toLowerCase();
    if(!/^[a-z][a-z0-9]{1,23}$/.test(h))throw fail(400,'The @handle must be 2–24 Latin letters or digits, starting with a letter.');
    if(reserved.has(h))throw fail(400,`@${h} is reserved.`);
    return db.tx(async()=>{
