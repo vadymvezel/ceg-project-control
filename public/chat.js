@@ -265,7 +265,7 @@ export function createChat({api,projects,core,onOpenProject}){
   if(v.type==='dialogs'){mode='dialogs';}
    else if(v.type==='issues'){mode='issues';issueProject=v.code||'';core.hide();}
    else if(v.type==='tasks'){mode='tasks';taskProject=v.code||'';if(v.code)taskScope='all';core.hide();}
-  else{mode='panes';const at=panes.findIndex(x=>key(x)===key(v));if(at>=0)active=at;else if(panes.length<MAX){panes.push(v);active=panes.length-1;}else{active=Math.min(Math.max(active,0),MAX-1);panes[active]=v;}store.set('ceg.chatActive',String(active));savePanes();core.hide();}
+  else{mode='panes';const at=panes.findIndex(x=>key(x)===key(v));if(at>=0)active=at;else{const room=panelOn?MAX-1:MAX;if(panes.length<room){panes.push(v);active=panes.length-1;}else{active=Math.min(Math.max(active,0),room-1);panes[active]=v;}}store.set('ceg.chatActive',String(active));savePanes();core.hide();}
   renderNav();await renderMain();
  }
  function closePane(i){panes.splice(i,1);if(active>=panes.length)active=Math.max(0,panes.length-1);store.set('ceg.chatActive',String(active));savePanes();renderNav();renderMain();}
@@ -273,7 +273,7 @@ export function createChat({api,projects,core,onOpenProject}){
  const short=iso=>{const d=new Date(iso),t=new Date();return d.toDateString()===t.toDateString()?d.toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit',hour12:false,timeZone:'Europe/Kyiv'}):d.toLocaleDateString('en-GB',{day:'2-digit',month:'short',timeZone:'Europe/Kyiv'});};
  // The column you work in has a light frame; a chat picked on the left replaces it once all three are in use.
  function setActive(i){if(active===i)return;active=i;store.set('ceg.chatActive',String(i));$$('#chMain .chat-pane').forEach((p,j)=>p.classList.toggle('active',j===i));}
- function toggleTasks(on=!panelOn){panelOn=on;store.set('ceg.chatTaskDrawer',on?'1':'0');renderTasksPanel();if(on)$('#chTasks')?.querySelector('button')?.focus();else $('#taskListBtn')?.focus();}
+ function toggleTasks(on=!panelOn){panelOn=on;if(on&&active>=MAX-1&&panes.length>=MAX){active=MAX-2;store.set('ceg.chatActive',String(active));$$('#chMain .chat-pane').forEach((p,j)=>p.classList.toggle('active',j===active));}store.set('ceg.chatTaskDrawer',on?'1':'0');renderTasksPanel();if(on)$('#chTasks')?.querySelector('button')?.focus();else $('#taskListBtn')?.focus();}
  // A chat you pinned stays in your Pins list (only you see it).
  async function pinChat(k,on){try{await api('/api/chat/pin-chat',{user:me,key:k,pinned:on});await loadTree();$$(`#chMain .chat-pane[data-key="${CSS.escape(k)}"] [data-pinchat]`).forEach(b=>{b.classList.toggle('on',on);b.setAttribute('aria-pressed',String(on));b.title=on?'Unpin this chat':'Pin this chat to your Pins list';});}catch(e){alert(e.message);}}
  async function renderPane(i,el){

@@ -2,6 +2,10 @@
 
 Newest first. Each entry says what changed for users, then technical notes.
 
+## 2026-12-05 — Task list as the third column
+- **Chat:** when the Task list is open, two chats stay and the Task list takes the place of the third one, at the same width. The third chat is kept and comes back when the list closes. A chat picked on the left while the list is open goes into one of the two visible columns.
+- **Technical:** `studio.css` sizes the list as one of three equal columns (`calc((100% - 24px) / 3)`); `select()` in `chat.js` uses two columns while the list is open.
+
 ## 2026-12-05 — only the administrator creates and deletes channels
 - **Chat:** creating channels (including element channels such as DT's) and deleting channels is for the administrator only. Other people do not see the + buttons or Delete. They still write in every channel, rename channels, pin chats and use direct messages.
 - **Technical:** `addChannels`, `addProduction` and `remove` in `chat.mjs` check that the person has the Admin role (the accounts in `CEG_ADMIN_ACCOUNTS`; on a single computer its owner) and answer 403 otherwise; `tree` returns `canManage` for the buttons. Test people: "You" is the administrator.

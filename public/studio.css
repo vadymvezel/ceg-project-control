@@ -191,11 +191,15 @@ body.page-dialogs .chat-panes{height:calc(100vh - 72px - 28px);gap:12px;transiti
 .chat-pane .chat-typing{background:var(--card);margin:0;padding:0 14px}
 
 /* ---------- Task list: a drawer from the header button; the three chats make room for it ---------- */
-body.page-dialogs .chat.with-tasks .chat-panes{margin-right:306px}
-body.page-dialogs .chat-tasks{position:fixed;top:86px;right:14px;bottom:14px;width:294px;max-height:none;z-index:30;border-radius:17px;padding:16px;background:var(--drawer);color:var(--drawer-text);border:1px solid var(--drawer-line);box-shadow:-12px 12px 32px rgba(1,12,31,.25);animation:drawer-in .22s ease-out}
+/* With the Task list open, two chats stay and the Task list is the third column, as wide as a chat.
+   The third chat is kept (it comes back when the list closes). Widths: three equal columns with 12 px gaps. */
+body.page-dialogs .chat{position:relative}
+body.page-dialogs .chat.with-tasks .chat-panes{margin-right:calc((100% + 12px) / 3)}
+body.page-dialogs .chat.with-tasks .chat-pane:nth-child(n+3){display:none}
+body.page-dialogs .chat.with-tasks .chat-panes,body.page-dialogs .chat.with-tasks .chat-panes.n1,body.page-dialogs .chat.with-tasks .chat-panes.n2{grid-auto-columns:minmax(0,1fr)}
+body.page-dialogs .chat-tasks{position:absolute;top:0;right:0;height:calc(100vh - 72px - 28px);width:calc((100% - 24px) / 3);max-height:none;z-index:5;border-radius:17px;padding:16px;overflow:auto;background:var(--drawer);color:var(--drawer-text);border:1px solid var(--drawer-line);box-shadow:var(--card-shadow);animation:drawer-in .22s ease-out}
 @keyframes drawer-in{from{transform:translateX(30px);opacity:0}to{transform:none;opacity:1}}
 .chat-tasks .tk-head{align-items:center}.chat-tasks .tk-head .linkbutton{margin-left:auto}
-@media(max-width:1450px){body.page-dialogs .chat-tasks{width:262px}body.page-dialogs .chat.with-tasks .chat-panes{margin-right:274px}}
 
 /* ---------- Themes. Light: light panel and cards. Dark: everything dark. Hybrid: dark frame, light cards. ---------- */
 html{--chat-bg:#E4EFF9;--nav-bg:#F8FBFE;--nav-solid:#F8FBFE;--nav-text:#506B80;--nav-strong:#26475E;--nav-muted:#7F98AC;--nav-line:#DDE7F0;--nav-hover:#EDF5FB;--nav-active:#E3F4FC;--nav-active-text:#066C9E;
@@ -247,7 +251,7 @@ html[data-theme="dark"] .chat-tasks .linkbutton{color:#69D3FD}html[data-theme="d
 @media(max-width:1420px){main>header{gap:8px;padding-inline:16px}main>header .header-right{gap:7px}.theme-picker{padding:3px}.theme-option{padding:7px}main>header .last-sync{display:none}}
 @media(max-width:1260px){main>header .theme-option span{display:none}main>header .theme-option{min-width:30px;justify-content:center}.profile-menu .who{display:none}.task-trigger .task-label{display:none}}
 @media(max-width:1100px){body.page-dialogs .chat-nav{width:220px}body.page-dialogs main{margin-left:290px}.head-title{font-size:18px}
- body.page-dialogs .chat.with-tasks .chat-panes{margin-right:0}body.page-dialogs .chat-tasks{box-shadow:-12px 0 42px rgba(11,48,78,.3)}}
+}
 @media(max-width:780px){.sidebar.rail{width:52px}.sidebar.rail .nav{width:40px;height:40px}main{margin-left:52px}body.page-dialogs .chat-nav{left:52px;width:190px}body.page-dialogs main{margin-left:242px}
  .head-logo,main>header .crumb,main>header .sync-badge{display:none}}
 @media(prefers-reduced-motion:reduce){main>header::before,main>header::after,body.page-dialogs .chat-nav::before,body.page-dialogs .chat-nav::after,body.page-dialogs .chat-tasks{animation:none!important}.sidebar.rail .nav,.theme-option{transition:none}}
