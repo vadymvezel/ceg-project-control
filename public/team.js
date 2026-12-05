@@ -178,17 +178,19 @@ export function createTeamPanel({root,api,toast}){
  const endpoint=item=>item.kind==='off'?'/api/team/timeoff':'/api/team/assignment';
  const payload=item=>item.kind==='off'?{id:item.id??undefined,version:item.version,person:item.person,kind:item.offKind,start:item.start,end:item.end,note:item.note||''}:{id:item.id??undefined,version:item.version,person:item.person,code:item.code,workKey:item.workKey,start:item.start,end:item.end,load:item.load,check:!!item.check,note:item.note||''};
  const asItem=(kind,x)=>kind==='off'?{...x,kind:'off',offKind:x.kind}:{...x,kind:'work'};
+ // What happens to the Chat message about the change (sent a minute later, so drags in a row make one message).
+ const notifyNote=(n,person)=>!n||n.self?'':n.missing?` · no message: nobody in Users & access is named ${person}`:` · ${n.name} gets a Chat message in a minute`;
  async function save(item,fromPopup=false){
   if(saving)return;saving=true;
   try{const saved=await api(endpoint(item),payload(item)),list=item.kind==='off'?data.timeOff:data.assignments,i=list.findIndex(x=>x.id===saved.id);if(i>=0)list[i]=saved;else list.push(saved);
-   if(fromPopup)closePop();render();toast(item.kind==='off'?`Saved · ${saved.person} · ${saved.kind} ${dateLabel(saved.start)} → ${dateLabel(saved.end,true)}`:`Saved · ${saved.person} · ${saved.code} ${workName(saved.code,saved.workKey)}`);}
+   if(fromPopup)closePop();render();toast(item.kind==='off'?`Saved · ${saved.person} · ${saved.kind} ${dateLabel(saved.start)} → ${dateLabel(saved.end,true)}`:`Saved · ${saved.person} · ${saved.code} ${workName(saved.code,saved.workKey)}${notifyNote(saved.notify,saved.person)}`);}
   catch(error){if(fromPopup&&!pop.hidden)pop.querySelector('.tp-error').textContent=error.message;else{toast(error.message);await refresh();}}
   finally{saving=false;}
  }
  async function remove(item){
   const what=item.kind==='off'?`${item.person} · ${item.offKind}`:`${item.person} · ${item.code} ${workName(item.code,item.workKey)}`;
   if(!confirm(`Delete this ${item.kind==='off'?'time off':'assignment'}?\n${what}`))return;
-  try{await api(endpoint(item),{delete:true,id:item.id,version:item.version});if(item.kind==='off')data.timeOff=data.timeOff.filter(x=>x.id!==item.id);else data.assignments=data.assignments.filter(x=>x.id!==item.id);closePop();render();toast('Deleted');}catch(error){pop.querySelector('.tp-error').textContent=error.message;}
+  try{const r=await api(endpoint(item),{delete:true,id:item.id,version:item.version});if(item.kind==='off')data.timeOff=data.timeOff.filter(x=>x.id!==item.id);else data.assignments=data.assignments.filter(x=>x.id!==item.id);closePop();render();toast('Deleted'+(item.kind==='off'?'':notifyNote(r?.notify,item.person)));}catch(error){pop.querySelector('.tp-error').textContent=error.message;}
  }
  const findItem=key=>{const [kind,id]=key.split(':');const x=(kind==='off'?data.timeOff:data.assignments).find(v=>String(v.id)===id);return x?asItem(kind,x):null;};
  function openPersonMenu(name,anchor){

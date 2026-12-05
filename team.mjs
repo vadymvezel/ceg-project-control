@@ -10,6 +10,7 @@ export function createTeamStore(store){
  const get=id=>db.get('SELECT * FROM team_assignments WHERE id=?',id),getOff=id=>db.get('SELECT * FROM team_timeoff WHERE id=?',id);
  const conflict=message=>Object.assign(Error(message),{status:409});
  return {
+  async assignment(id){const r=await get(Number(id));return r?shape(r):null;},
   async assignments(){return (await db.all('SELECT * FROM team_assignments ORDER BY start_day,id')).map(shape);},
   async holidays(){return (await db.all('SELECT day,name FROM team_holidays ORDER BY day')).map(r=>({day:r.day,name:r.name}));},
   async saveHoliday(value){const v=validateHoliday(value);await db.tx(async()=>{await db.run('INSERT INTO team_holidays(day,name,updated_at) VALUES(?,?,?) ON CONFLICT(day) DO UPDATE SET name=excluded.name,updated_at=excluded.updated_at',v.day,v.name,new Date().toISOString());await store.log('live',null,'holiday',JSON.stringify({action:'added',after:v}));});return v;},

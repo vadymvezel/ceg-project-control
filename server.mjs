@@ -11,6 +11,7 @@ import { ticketRegister } from './tickets.mjs';
 import { timeLogRegister } from './time-logs.mjs';
 import {createScheduleStore,buildSchedule,buildPortfolio} from './schedule.mjs';
 import {createBackupService} from './backup.mjs';
+import {createAssignmentNotifier} from './assign-notify.mjs';
 import {createTeamStore,buildTeamFact,teamView} from './team.mjs';
 import {createDialogs} from './dialogs.mjs';
 import {createChat} from './chat.mjs';
@@ -36,7 +37,7 @@ const auth=authFromEnv({store,publicUrl:origin,dataDir,listen,envName:env.name})
 if(!['127.0.0.1','::1','localhost'].includes(listen)&&!auth&&process.env.CEG_ALLOW_NO_AUTH!=='1'){console.error(`Refusing to listen on ${listen} without sign-in. Set CEG_AUTH=windows or CEG_AUTH=entra (see docs/SERVER_SETUP.md), or CEG_ALLOW_NO_AUTH=1 for a closed pilot.`);process.exit(2);}
 // Outside production every page carries a coloured "DEVELOPMENT"/"TEST" ribbon so nobody mistakes a copy for the real data.
 const indexHtml=()=>{const html=readFileSync(join(dir,'public','index.html'),'utf8');return env.name==='production'?html:html.replace('<body ',`<body data-env="${env.name}" `);};
-const calendarStore=createScheduleStore(store),teamStore=createTeamStore(store),people=createPeople(store),dialogs=createDialogs(store,people),chat=await createChat(store,people),elementFiles=createElementFiles(store),notifyFeed=createNotifyFeed(store,people);
+const calendarStore=createScheduleStore(store),teamStore=createTeamStore(store),people=createPeople(store),dialogs=createDialogs(store,people),chat=await createChat(store,people),assignNotifier=createAssignmentNotifier({people,chat}),elementFiles=createElementFiles(store),notifyFeed=createNotifyFeed(store,people);
 // Who writes in Chat and Dialogs: the signed-in person, or on the single-PC version the one local user (CEG_LOCAL_USER, default the Windows account name).
 const localName=process.env.CEG_LOCAL_USER||userInfo().username||'Local user';
 const personOf=user=>user?people.ensure({account:user.account||'entra:'+user.id,name:user.name,email:user.email,role:user.role}):people.ensure({account:'local',name:localName,role:'Admin'});
@@ -124,7 +125,12 @@ async function route(req,res,u,mode,user){
    const b=await body(req),project=await calendarProject(b.code);return send(res,200,calendarStore.save(b.code,b.key,b.forecast,b.version,project.rows.map(r=>r.key)));
   }
   if(u.pathname==='/api/team'&&req.method==='GET')return send(res,200,{today:calendarToday(),...await teamView(await cachedTeamFact(),teamStore)});
-  if(u.pathname==='/api/team/assignment'&&req.method==='POST'){const b=await body(req);return send(res,200,b.delete?teamStore.deleteAssignment(b.id,b.version):teamStore.saveAssignment(b,(await cachedTeamFact()).projects));}
+  // Each saved change also tells the person planned, by a direct message in Chat a minute later (assign-notify.mjs).
+  if(u.pathname==='/api/team/assignment'&&req.method==='POST'){const b=await body(req),projects=(await cachedTeamFact()).projects,before=b.id!=null?await teamStore.assignment(b.id):null;
+   let saved;try{saved=b.delete?await teamStore.deleteAssignment(b.id,b.version):await teamStore.saveAssignment(b,projects);}catch(e){return send(res,e.status||400,{error:e.message});}
+   const after=b.delete?null:saved;let notify=null;
+   if(before||after){try{notify=await assignNotifier.queue({by:(await personOf(user)).id,id:(after||before).id,before,after,projects});}catch(e){console.error('Assignment message not queued: '+e.message);}}
+   return send(res,200,{...saved,notify});}
   if(u.pathname==='/api/team/timeoff'&&req.method==='POST'){const b=await body(req);return send(res,200,b.delete?teamStore.deleteTimeOff(b.id,b.version):teamStore.saveTimeOff(b));}
   if(u.pathname==='/api/team/holiday'&&req.method==='POST'){const b=await body(req);if(Array.isArray(b.add)){const saved=[];for(const h of b.add.slice(0,40))saved.push(await teamStore.saveHoliday(h));return send(res,200,saved);}return send(res,200,b.delete?teamStore.deleteHoliday(b.day):teamStore.saveHoliday(b));}
   if(u.pathname==='/api/team/person'&&req.method==='POST')return send(res,200,teamStore.savePerson(await body(req)));

@@ -2,6 +2,12 @@
 
 Newest first. Each entry says what changed for users, then technical notes.
 
+## 2026-12-05 — Team assignments reach the person in Chat
+- **New:** when an assignment in Team is added, changed or removed, the person planned gets a direct message in Chat from whoever changed it, with the project number and name, the Erection section or Production category, the dates and the load (and the note). It pops up like any direct message.
+- Changes in a row (dragging a bar several times) wait a minute and become one message with the final dates; added and removed within that minute sends nothing. Given to someone else: the first person hears it was removed, the second that it is new.
+- The person in Team is the Zoho name; the message goes to the CEG One user whose name in Chat is the same (set the full name in Users & access exactly as in Zoho). The save message in Team says who gets the message, or that nobody in Users & access has that name. Planning yourself sends nothing.
+- **Technical:** `assign-notify.mjs` (texts, name matching, a one-minute in-memory queue per assignment; a restart inside that minute drops the message, never the plan); `POST /api/team/assignment` answers with `notify`; `teamStore.assignment(id)`. Tests: `tests/assign-notify.test.mjs`.
+
 ## 2026-12-05 — shortcut icon on the office server
 - **Fix:** on the office server the shortcut still showed "C". IIS asks for Windows sign-in on every request, and browsers fetch the web app manifest without it unless told to, so the manifest came back 401 and the icons were never seen. The manifest link now has `crossorigin="use-credentials"`. Delete the old shortcut and create it again after the update.
 

@@ -13,6 +13,7 @@ server.mjs  ── Node.js http server, routes, caching, static files
    ├─ store.mjs        projects, manual fields, notes, events (audit log)   ┐
    ├─ schedule.mjs     calendar rows, forecasts, portfolio                  │
    ├─ team.mjs         Team tab: assignments, time off, holidays, people    │  db.mjs → SQLite file data/ceg.sqlite
+   ├─ assign-notify.mjs Team assignment → direct message in Chat to the person planned
    ├─ dialogs.mjs      project dialogs                                      │        or PostgreSQL (server, Supabase)
    ├─ chat.mjs         chat                                                 │
    ├─ notify.mjs       pop-up notifications: issues, direct messages, @mentions │  schema.mjs: numbered migrations
