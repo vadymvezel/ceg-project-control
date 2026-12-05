@@ -2,6 +2,16 @@
 
 Newest first. Each entry says what changed for users, then technical notes.
 
+## 2026-12-05 — full names in Users & access, Checked UKR remaining
+- **Fix — names:** a name typed in Users & access lost every letter "s" ("Oleksandr" was saved as "Olek andr"); it is now kept as typed, with repeated spaces made one.
+- **Names in Chat:** an open page took the list of names once, so Chat showed a person's old name until the page was reloaded. The list is now loaded again when Chat opens and every minute.
+- **Checked UKR (remaining):** in the category tables (element list and project page), Checked UKR now shows what is left to check in brackets, like Drawn and Job use: total minus Checked UKR.
+- **Technical:** `people.rename` whitespace pattern fixed (`/\s+/`); `dialogs` refreshes the users array in place (`refreshUsers`), so Chat, which holds the same array, sees new names. Covered in `tests/names-and-mentions.test.mjs`.
+
+## 2026-12-05 — CEG One icon on shortcuts
+- **Fix:** a desktop or taskbar shortcut to CEG One (Chrome/Edge "Create shortcut" or "Install") showed a plain letter "C". Browsers take a shortcut's picture from PNG icons in a web app manifest, and CEG One only had the SVG mark. The mark now also comes as PNG (32, 180, 192, 512 px) with `manifest.webmanifest` (name CEG One, opens as its own window). An existing shortcut keeps its old picture: delete it and create it again.
+- **Technical:** the PNGs are the `ceg-one-mark.svg` drawing rendered once; the icons and the manifest are served without sign-in (like the logo), because browsers fetch the manifest without the session cookie. Covered in `tests/http.test.mjs`.
+
 ## 2026-12-05 — tests run on Node 24 again (server update fix)
 - **Fix:** the update on the office server stopped at `npm run check`: Node 24.23.0 read `node --test tests/` as one file ("Cannot find module …\tests"). The tests are now started with the file pattern `tests/*.test.mjs` in `scripts/check.mjs`, `scripts/test-pg.mjs` and `npm test`. Checked on Node 24.23.0 (the server's) and 26: 154 tests pass on SQLite and PostgreSQL.
 
