@@ -227,6 +227,9 @@ export function createChat({api,projects,core,onOpenProject}){
    $$('[data-side]').forEach(b=>b.onclick=()=>{side=b.dataset.side;store.set('ceg.chatSide',side);$$('[data-side]').forEach(x=>{x.classList.toggle('selected',x===b);x.setAttribute('aria-pressed',String(x===b));});renderNav();});
 
    root().onclick=e=>{const i=e.target.closest('.chat-img');if(i)zoom(i.src);};
+   $('.chat-side-scroll').oncontextmenu=e=>{const b=e.target.closest('[data-key]');if(!b)return;e.preventDefault();const k=b.dataset.key,on=(tree.pins||[]).includes(k),v=b.dataset.dm?{type:'dm',with:b.dataset.dm}:{type:'channel',id:Number(b.dataset.open)};
+    let x=e.clientX,y=e.clientY;if(!x&&!y){const r=b.getBoundingClientRect();x=r.left+30;y=r.bottom;}
+    messageMenu(x,y,{items:[{icon:'📌',label:on?'Unpin from Pins':'Pin to Pins',run:()=>pinChat(k,!on)},{icon:'↗',label:'Open',run:()=>select(v)}]});};
  }
  function renderNav(){
   if(!$('#chTree'))return;
@@ -257,6 +260,7 @@ export function createChat({api,projects,core,onOpenProject}){
   $$('#chTree [data-del]').forEach(b=>b.onclick=()=>openDelete(Number(b.dataset.del)));
   $$('#chTree [data-prod]').forEach(b=>b.onclick=()=>openProduction(Number(b.dataset.prod),b.dataset.code));
   $$('.chat-side-scroll [data-dm]').forEach(b=>b.onclick=()=>select({type:'dm',with:b.dataset.dm}));$$('#chPins [data-open],#chFound [data-open]').forEach(b=>b.onclick=()=>select({type:'channel',id:Number(b.dataset.open)}));
+  const pins=new Set(tree.pins||[]);$$('.chat-side-scroll [data-open],.chat-side-scroll [data-dm]').forEach(b=>{const k=b.dataset.dm?'dm:'+b.dataset.dm:'channel:'+b.dataset.open;b.dataset.key=k;b.title=(pins.has(k)?'Pinned · ':'')+'Right-click to pin or unpin';if(pins.has(k)&&!b.querySelector('.row-pin')){const pin='<span class="row-pin" aria-label="Pinned">📌</span>',at=b.querySelector('time,.slot,.chat-badge');if(at)at.insertAdjacentHTML('beforebegin',pin);else b.insertAdjacentHTML('beforeend',pin);}});
   $('#chDialogs')?.classList.toggle('active',mode==='issues');$('#chTasksNav')?.classList.toggle('active',mode==='tasks');navBadge();
  }
  async function loadTree(){tree=await api('/api/chat/tree?user='+me);renderNav();}

@@ -272,3 +272,7 @@ html[data-theme="dark"] .chat-pane .m-quote b{color:#7FD9FF}html[data-theme="dar
 html[data-theme="dark"] .chat-pane .m-react b{color:inherit}
 /* Three columns stay usable next to the open Task list: each at least 280 px, scrolling sideways when the window is narrow */
 body.page-dialogs .chat-panes,body.page-dialogs .chat-panes.n1,body.page-dialogs .chat-panes.n2{grid-auto-columns:minmax(280px,1fr)}
+
+/* A pinned chat shows a small pin in the lists; right-click a chat or a person to pin or unpin it */
+.chat-nav .row-pin{flex:none;margin-left:auto;font-size:10px;opacity:.85}
+.chat-nav .row-pin+.slot,.chat-nav .row-pin+.chat-badge,.chat-nav .row-pin+time{margin-left:4px}

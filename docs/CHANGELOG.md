@@ -2,6 +2,10 @@
 
 Newest first. Each entry says what changed for users, then technical notes.
 
+## 2026-12-05 — pin chats from the list
+- **Chat:** right-click a channel or a person in the side panel (Chat, Channels, Pins or search results) for **Pin to Pins** / **Unpin from Pins** and **Open**. Pinned chats show a small 📌 in every list. The pin button and the ⋯ menu in a chat's header still work.
+- **Technical:** the menu reuses `messageMenu()`; rows carry `data-key` (`channel:<id>` / `dm:<user>`), the same key as `POST /api/chat/pin-chat`.
+
 ## 2026-12-05 — Task list as the third column
 - **Chat:** when the Task list is open, two chats stay and the Task list takes the place of the third one, at the same width. The third chat is kept and comes back when the list closes. A chat picked on the left while the list is open goes into one of the two visible columns.
 - **Technical:** `studio.css` sizes the list as one of three equal columns (`calc((100% - 24px) / 3)`); `select()` in `chat.js` uses two columns while the list is open.
