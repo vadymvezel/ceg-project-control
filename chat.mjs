@@ -70,8 +70,12 @@ export async function createChat(store,people=createPeople(store)){
  }
  const dropMessages=async ids=>{if(!ids.length)return;const q=marks(ids.length);await db.run(`DELETE FROM chat_reactions WHERE message_id IN (${q})`,...ids);await db.run(`DELETE FROM chat_files WHERE message_id IN (${q})`,...ids);};
  const systemNote=(t,by,text)=>db.run('INSERT INTO chat_messages(channel_id,author,body,created_at,task_id) VALUES(?,?,?,?,?)',t.channel_id,by,'⚙ '+text,now(),t.id);
+ // Only the administrator (the accounts set in the server settings, CEG_ADMIN_ACCOUNTS; on a single computer its owner)
+ // creates and deletes channels. Everyone else writes in them, renames them and pins them.
+ const isManager=async by=>(seeding&&by==='system')||(await people.list()).find(u=>u.id===by)?.role==='Admin';
+ const manager=async by=>{await user(by);if(!await isManager(by))throw bad('Only the administrator can create or delete channels',403);return by;};
  async function addChannels({by,code='',names=[]}){
-  await user(by);code=clean(code,40);
+  await manager(by);code=clean(code,40);
   return db.tx(async()=>{
    let group=await groupOf(code),created=[],groupId;
    if(code){const p=await projectOf(code);if(!p)throw bad('Choose a project from the list');if(!group){groupId=await insert(null,'channel',code,`${p[0]} ${p[1]}`,by);created.push(groupId);}}
@@ -85,7 +89,7 @@ export async function createChat(store,people=createPeople(store)){
  }
  // Sub-sub-channels live only under a project's “Tickets” (production) channel, one per element type (DT's, Walls, Columns…).
  async function addProduction({by,parentId,names=[]}){
-  await user(by);const parent=await channel(parentId);if(!isProduction(parent)||(await channel(parent.parent_id)).parent_id)throw bad('Sub-channels of this level can only be added to a Tickets channel');
+  await manager(by);const parent=await channel(parentId);if(!isProduction(parent)||(await channel(parent.parent_id)).parent_id)throw bad('Sub-channels of this level can only be added to a Tickets channel');
   return db.tx(async()=>{
    const have=new Set((await db.all('SELECT name FROM chat_channels WHERE parent_id=?',parent.id)).map(r=>r.name.toLowerCase())),created=[];
    for(const raw of names){const n=clean(raw,40);if(!n)continue;if(have.has(n.toLowerCase()))throw bad(`Channel “${n}” already exists here`);have.add(n.toLowerCase());created.push(await insert(parent.id,'channel',parent.code,n,by));}
@@ -109,7 +113,7 @@ export async function createChat(store,people=createPeople(store)){
    const dms=[];
    for(const u of (await people.list()).filter(u=>u.id!==by)){const key=[by,u.id].sort().join('|'),c=await db.get(`SELECT c.id,${unreadSql} unread,(SELECT body FROM chat_messages m WHERE m.channel_id=c.id ORDER BY id DESC LIMIT 1) preview,(SELECT MAX(created_at) FROM chat_messages m WHERE m.channel_id=c.id) last FROM chat_channels c WHERE c.kind='dm' AND c.dm_key=?`,by,by,key);dms.push({user:u.id,name:u.name,role:u.role,online:Date.now()-(seen.get(u.id)||0)<ONLINE_MS,id:c?.id||null,unread:c?.unread||0,preview:c?.preview||'',last:c?.last||null});}
    const pins=(await db.all('SELECT chat_key FROM chat_pinned WHERE "user"=? ORDER BY created_at,chat_key',by)).map(r=>r.chat_key);
-   return {groups,dms,pins};
+   return {groups,dms,pins,canManage:await isManager(by)};
   },
   async messages(by,id){const c=await channel(id);await user(by);access(by,c);await markRead(by,c.id);
    const parent=c.parent_id?await channel(c.parent_id):null,path=[];for(let x=parent;x;x=x.parent_id?await channel(x.parent_id):null)path.unshift(x.name);const rollup=isProduction(c);
@@ -224,7 +228,7 @@ export async function createChat(store,people=createPeople(store)){
   async rename({user:by,id,name}){await user(by);const c=await channel(id);if(c.kind!=='channel')throw bad('Only channels can be renamed');const n=clean(name,c.parent_id?40:80);if(!n)throw bad('Write a name first');
    const clash=await db.get("SELECT id FROM chat_channels WHERE kind='channel' AND id<>? AND COALESCE(parent_id,0)=? AND LOWER(name)=LOWER(?)",c.id,c.parent_id||0,n);if(clash)throw bad(`“${n}” already exists here`);
    await db.run('UPDATE chat_channels SET name=? WHERE id=?',n,c.id);await audit(`${by} renamed chat channel “${c.name}” to “${n}”`);return {id:c.id,name:n};},
-  async remove({user:by,id}){await user(by);const c=await channel(id);if(c.kind!=='channel')throw bad('Only channels can be deleted');const ids=await family(c.id),q=marks(ids.length),count=await api.info(c.id);
+  async remove({user:by,id}){await manager(by);const c=await channel(id);if(c.kind!=='channel')throw bad('Only channels can be deleted');const ids=await family(c.id),q=marks(ids.length),count=await api.info(c.id);
    await db.tx(async()=>{await dropMessages((await db.all(`SELECT id FROM chat_messages WHERE channel_id IN (${q}) ORDER BY id`,...ids)).map(r=>r.id));await db.run(`DELETE FROM chat_tasks WHERE channel_id IN (${q})`,...ids);await db.run(`DELETE FROM chat_messages WHERE channel_id IN (${q})`,...ids);await db.run(`DELETE FROM chat_reads WHERE channel_id IN (${q})`,...ids);await db.run(`DELETE FROM chat_pinned WHERE chat_key IN (${q})`,...ids.map(x=>'channel:'+x));await db.run(`DELETE FROM chat_channels WHERE id IN (${q})`,...ids);
     await audit(`${by} deleted chat channel “${c.name}” (${count.channels} channel(s), ${count.messages} message(s))`);});
    return {removed:ids,...count};},

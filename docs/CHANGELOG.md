@@ -2,6 +2,10 @@
 
 Newest first. Each entry says what changed for users, then technical notes.
 
+## 2026-12-05 — only the administrator creates and deletes channels
+- **Chat:** creating channels (including element channels such as DT's) and deleting channels is for the administrator only. Other people do not see the + buttons or Delete. They still write in every channel, rename channels, pin chats and use direct messages.
+- **Technical:** `addChannels`, `addProduction` and `remove` in `chat.mjs` check that the person has the Admin role (the accounts in `CEG_ADMIN_ACCOUNTS`; on a single computer its owner) and answer 403 otherwise; `tree` returns `canManage` for the buttons. Test people: "You" is the administrator.
+
 ## 2026-12-05 — CEG One Studio design: new menu, header, themes and Chat
 - **Everywhere:** the left menu is a narrow strip of icons (the name shows when you point at an icon). The header is a dark brand strip with moving blue light lines, the page name, the Zoho update badge (smaller), and your profile in a blue block on the right; its menu shows your login, where the data lives, the version and Sign out. The Export CSV button is removed from the header. The pages Project overview, Calendar, Team and the others keep their own content as before.
 - **Themes:** Light, Dark or Hybrid (dark frame, light chats) — switch in the header; each computer remembers its choice. Moving lines stop when Windows is set to reduce motion.

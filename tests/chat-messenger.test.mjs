@@ -141,3 +141,16 @@ test('direct messages carry the time of their last message, for the Chat list',a
  await chat.send({user:'you',id:dm.channel.id,body:'Hi'});
  const d=(await chat.tree('you')).dms.find(d=>d.user==='master');assert.ok(d.last&&!Number.isNaN(Date.parse(d.last)));assert.equal(d.preview,'Hi');
 });
+
+test('only the administrator creates and deletes channels; others still write in them and rename them',async()=>{
+ const {chat,general}=await make();
+ assert.equal((await chat.tree('you')).canManage,true);assert.equal((await chat.tree('master')).canManage,false);
+ await assert.rejects(chat.create({by:'master',code:'',names:['Night shift']}),e=>e.status===403&&/administrator/.test(e.message));
+ await assert.rejects(chat.remove({user:'master',id:general}),e=>e.status===403);
+ const tickets=(await chat.tree('you')).groups.flatMap(g=>g.children).find(c=>c.production);
+ if(tickets)await assert.rejects(chat.createProduction({by:'vadym',parentId:tickets.id,names:["DT's"]}),e=>e.status===403);
+ await chat.send({user:'master',id:general,body:'Still allowed to write'});
+ assert.equal((await chat.rename({user:'master',id:general,name:'Common'})).name,'Common');
+ const {created}=await chat.create({by:'you',code:'',names:['Night shift']});
+ assert.equal((await chat.remove({user:'you',id:created[0]})).removed.length>=1,true);
+});

@@ -19,4 +19,4 @@ export const folderDatabase=dir=>onPostgres?'pglite:'+dir.replaceAll('\\','/')+'
 
 // Three people for Chat and Dialogs tests (@you, @master, @vadym), as if they had signed in.
 import {createPeople} from '../people.mjs';
-export async function seedPeople(store){const p=createPeople(store);for(const name of ['You','Master','Vadym'])await p.ensure({account:'test:'+name,name,role:'Planner'});return store;}
+export async function seedPeople(store){const p=createPeople(store);for(const name of ['You','Master','Vadym'])await p.ensure({account:'test:'+name,name,role:name==='You'?'Admin':'Planner'});return store;}
