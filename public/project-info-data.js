@@ -1,9 +1,40 @@
 // Rules and figures of the project information window (B+), shared by the server and the browser.
 
-// Status of a Production category of a project, set in the project window. Hold (CEG) = held by us, Hold (A/E) = waiting
-// for the architect or engineer.
-export const categoryStatuses=[['not_started','Not started'],['in_progress','In progress'],['hold_ceg','Hold (CEG)'],['hold_ae','Hold (A/E)']];
+// Status of a Production category of a project. The steps in order (In progress … Job use are also set automatically
+// from Zoho and the PDF folders), then Hold (CEG) = held by us and Hold (A/E) = waiting for the architect or engineer.
+export const categoryStatuses=[['not_started','Not started'],['in_progress','In progress'],['drawn','Drawn'],['checking','Checking'],['checked','Checked'],['job_use','Job use'],['hold_ceg','Hold (CEG)'],['hold_ae','Hold (A/E)']];
 export const categoryStatusLabel=key=>(categoryStatuses.find(s=>s[0]===key)||categoryStatuses[0])[1];
+const stepRank={not_started:0,in_progress:1,drawn:2,checking:3,checked:4,job_use:5};
+// Drawn / Checked UKR / Checked USA / JU of one category, counted as "at least this far": a mark checked in UKR is
+// also drawn. A mark counts when Zoho says so or its PDF is in a folder that far along (~Production): Drawn and later
+// = drawn; UKR Redmarks, Ready and later = checked UKR; USA Redmarks, In USA, Job use = checked USA; Job use = JU.
+// items: [{name, drawn, checkedUkr, checkedUsa}] (Zoho flags, null when Zoho is not connected); stageOf(mark) → the
+// PDF stage key or ''. A column is null (shown "—") only when neither Zoho nor the PDF folders know anything.
+const stageRank={drawn:1,ukr:2,ready:3,redmarks:4,inusa:5,jobuse:6};
+export function categoryCounts(items,stageOf=()=>'',pdfKnown=false){
+ const zoho=!items.some(i=>i.drawn==null);if(!zoho&&!pdfKnown)return {drawn:null,checkedUkr:null,checkedUsa:null,ju:null};
+ const rank=i=>stageRank[stageOf(i.name)]||0,n=test=>items.filter(test).length;
+ return {
+  drawn:n(i=>i.drawn||i.checkedUkr||i.checkedUsa||rank(i)>=1),
+  checkedUkr:n(i=>i.checkedUkr||i.checkedUsa||rank(i)>=2),
+  checkedUsa:n(i=>i.checkedUsa||rank(i)>=4),
+  ju:pdfKnown?n(i=>rank(i)>=6):null
+ };
+}
+// The step a category has reached by its drawings (n from categoryCounts, total = marks of the category):
+// Job use = every mark in Job use; Checked = every mark checked in UKR; Checking = every mark drawn and checking begun
+// (only once all are drawn); Drawn = every mark drawn; In progress = at least one drawn; else Not started.
+export function autoCategoryStep(n,total){
+ if(!total||!n)return 'not_started';const all=k=>(n[k]||0)>=total;
+ if(all('ju'))return 'job_use';if(all('checkedUkr'))return 'checked';if(all('drawn'))return (n.checkedUkr||0)>0?'checking':'drawn';
+ return (n.drawn||0)>0?'in_progress':'not_started';
+}
+// The status shown for a category. A Hold someone chose always stays. Otherwise the further of the chosen step and the
+// step the drawings have reached (auto = the drawings decided it), so it never goes back below a chosen step.
+export function shownCategoryStatus(saved,n,total){
+ const chosen=saved?.status||'not_started';if(!(chosen in stepRank))return {status:chosen,auto:false};
+ const auto=autoCategoryStep(n,total);return stepRank[auto]>stepRank[chosen]?{status:auto,auto:true}:{status:chosen,auto:false};
+}
 const clean=(value,max)=>String(value??'').replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g,'').trim().slice(0,max);
 const bad=message=>Object.assign(Error(message),{status:400});
 

@@ -5,8 +5,8 @@ import assert from 'node:assert/strict';
 import {newStore,seedPeople} from './fixtures.mjs';
 import {createPeople} from '../people.mjs';
 import {createProjectStatus} from '../project-status.mjs';
-import {validateCategoryStatus,validateStatusComment,categoryStatusLabel,plannedDays,hoursTimeline} from '../public/project-info-data.js';
-import {timelineSvg} from '../public/project-view.js';
+import {validateCategoryStatus,validateStatusComment,categoryStatusLabel,shownCategoryStatus,categoryCounts,plannedDays,hoursTimeline} from '../public/project-info-data.js';
+import {timelineSvg,dateBadge} from '../public/project-view.js';
 
 test('category status and comment rules',()=>{
  assert.deepEqual(validateCategoryStatus({category:' WALL ',status:'hold_ae',note:'  waiting   for\nA/E  '}),{category:'WALL',status:'hold_ae',note:'waiting for A/E'});
@@ -77,4 +77,50 @@ test('the project window scrolls as one page on wide screens too',async()=>{
  const css=await readFile(new URL('../public/style.css',import.meta.url),'utf8');
  const old=css.indexOf('#detail[data-view="info"] .dialogbody{display:flex;flex-direction:column;overflow:hidden}'),fix=css.lastIndexOf('#detail.pv-info .dialogbody{display:block;overflow-y:auto');
  assert.ok(fix>old,'the B+ rule comes after the old fit-to-window rule, so it wins');
+});
+
+test('category status follows the drawings: In progress, Drawn, Checking, Checked, Job use; a Hold stays',()=>{
+ const n=(drawn,checkedUkr=0,ju=0)=>({drawn,checkedUkr,checkedUsa:0,ju});
+ assert.deepEqual(shownCategoryStatus(null,n(0),10),{status:'not_started',auto:false},'nothing saved yet');
+ assert.deepEqual(shownCategoryStatus(null,n(3),10),{status:'in_progress',auto:true},'some drawn');
+ assert.deepEqual(shownCategoryStatus(null,n(9,4),10),{status:'in_progress',auto:true},'checking starts only when all are drawn');
+ assert.deepEqual(shownCategoryStatus(null,n(10),10),{status:'drawn',auto:true});
+ assert.deepEqual(shownCategoryStatus(null,n(10,4),10),{status:'checking',auto:true});
+ assert.deepEqual(shownCategoryStatus(null,n(10,10),10),{status:'checked',auto:true});
+ assert.deepEqual(shownCategoryStatus(null,n(10,10,10),10),{status:'job_use',auto:true});
+ assert.deepEqual(shownCategoryStatus({status:'hold_ae'},n(10,10),10),{status:'hold_ae',auto:false},'a Hold someone chose stays');
+ assert.deepEqual(shownCategoryStatus({status:'drawn'},n(2),10),{status:'drawn',auto:false},'never below a chosen step');
+ assert.deepEqual(shownCategoryStatus({status:'in_progress'},n(10,3),10),{status:'checking',auto:true},'the drawings move it on');
+ assert.deepEqual(shownCategoryStatus(null,n(0),0),{status:'not_started',auto:false},'no marks');
+ for(const k of ['drawn','checking','checked','job_use'])assert.equal(validateCategoryStatus({category:'TEE',status:k}).status,k);
+});
+
+test('Production counts: a checked mark is also drawn; PDF folders count as well as Zoho',()=>{
+ const items=[{name:'T-1',drawn:false,checkedUkr:true,checkedUsa:false},{name:'T-2',drawn:true,checkedUkr:false,checkedUsa:false},{name:'T-3',drawn:false,checkedUkr:false,checkedUsa:false},{name:'T-4',drawn:false,checkedUkr:false,checkedUsa:false},{name:'T-5',drawn:false,checkedUkr:false,checkedUsa:false}];
+ const stage={'T-3':'inusa','T-4':'ukr','T-5':'jobuse'};
+ assert.deepEqual(categoryCounts(items,m=>stage[m]||'',true),{drawn:5,checkedUkr:4,checkedUsa:2,ju:1});
+ assert.deepEqual(categoryCounts(items),{drawn:2,checkedUkr:1,checkedUsa:0,ju:null},'Zoho only: still cumulative');
+ const noZoho=items.map(i=>({name:i.name,drawn:null,checkedUkr:null,checkedUsa:null}));
+ assert.deepEqual(categoryCounts(noZoho,m=>stage[m]||'',true),{drawn:3,checkedUkr:3,checkedUsa:2,ju:1},'PDF folders alone');
+ assert.equal(categoryCounts(noZoho).drawn,null,'nothing known: —');
+});
+
+test('planned dates show as pills: late, soon, done or none',()=>{
+ const today=new Date(2026,11,7);
+ assert.match(dateBadge('2026-10-04','In progress','Planned submission',today),/pv-date is-late.*04 Oct 2026 · 64 d late/);
+ assert.match(dateBadge('2026-12-15','In progress','x',today),/is-soon.*in 8 d/);
+ assert.match(dateBadge('2026-10-04','Approved','x',today),/is-done/);assert.match(dateBadge('2026-10-04','For Approval','x',today),/is-done/,'sent for approval: the submission is done');
+ assert.match(dateBadge('2027-03-01','','x',today),/class="pv-date "/);
+ assert.match(dateBadge('','','x',today),/No date/);
+});
+
+test('timeline: packages on one day share a marker, production is its own colour, labels do not overlap',()=>{
+ const t=hoursTimeline({actual:new Map([['2026-06-02',600],['2026-12-01',480]]),plan:new Map([['2026-12-01',480],['2027-01-10',480]]),today:'2026-12-07',deadline:'2026-12-31'});
+ const svg=timelineSvg(t,[],{submissionDates:{Foundation:'2026-10-04',Horizontal:'2026-10-04',Vertical:'2026-10-04',Stairs:'2026-10-04',Masters:'2026-11-01',Production:'2026-12-30'}});
+ assert.equal((svg.match(/class="tl-sub tl-erec"/g)||[]).length,1,'four packages, one marker');
+ assert.match(svg,/>Erection: Foundation, Horizontal, Vertical, Stairs</);
+ assert.equal((svg.match(/class="tl-sub tl-prod"/g)||[]).length,2,'masters and production in their own colour');
+ assert.match(svg,/tl-today-label" text-anchor="end">Today/,'today steps left of a close deadline');
+ assert.match(svg,/tl-dl-label">Deadline/,'the deadline label goes right of its line');
+ assert.doesNotMatch(svg,/style=/);
 });

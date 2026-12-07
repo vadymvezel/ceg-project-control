@@ -4,11 +4,16 @@
 import {statusTone,healthLabel,clientName,productionMinutes,customPhases,phaseStatus,phaseDate,excelCategories} from './project-data.js';
 import {mountPeopleChart,splitContributors} from './project-charts.js';
 import {contributorTable,loadElementFiles} from './project-detail.js';
-import {categoryStatuses,categoryStatusLabel,plannedDays,hoursTimeline,dayNum} from './project-info-data.js';
+import {categoryStatuses,categoryStatusLabel,shownCategoryStatus,categoryCounts,plannedDays,hoursTimeline,dayNum} from './project-info-data.js';
 
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const months=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
 const dmy=s=>{const m=/^(\d{4})-(\d{2})-(\d{2})/.exec(String(s||''));return m?`${m[3]} ${months[m[2]-1]} ${m[1]}`:'—';};
+// A planned date as a pill: red when it has passed and the step is not finished, amber within two weeks.
+export const dateBadge=(iso,status,what,today=new Date())=>{const m=/^(\d{4})-(\d{2})-(\d{2})/.exec(String(iso||''));if(!m)return '<span class="pv-date is-none">No date</span>';
+ const days=Math.round((Date.UTC(+m[1],m[2]-1,+m[3])-Date.UTC(today.getFullYear(),today.getMonth(),today.getDate()))/86400000),done=/approv|ifc|complete|done|submitted|issued/i.test(String(status||''));
+ const cls=done?'is-done':days<0?'is-late':days<=14?'is-soon':'',when=done?'':days<0?` · ${-days} d late`:days===0?' · today':days<=14?` · in ${days} d`:'';
+ return `<span class="pv-date ${cls}" title="${what}: ${dmy(iso)}"><span aria-hidden="true">📅</span> ${dmy(iso)}${when}</span>`;};
 const dm=s=>{const m=/^(\d{4})-(\d{2})-(\d{2})/.exec(String(s||''));return m?`${Number(m[3])} ${months[m[2]-1]}`:'';};
 const stamp=iso=>{if(!iso)return '';const d=new Date(iso);return d.toLocaleString('en-GB',{timeZone:'Europe/Kyiv',day:'numeric',month:'short',hour:'2-digit',minute:'2-digit',hour12:false});};
 const hours=min=>min==null?'—':Math.round(min/60).toLocaleString('en-GB').replace(/,/g,' ');
@@ -34,9 +39,9 @@ export function createProjectView({api,toast,canEdit,openElements,openMembers,mo
     <article><label>Erection</label><strong>${hm(a.hours?.erection)}<small> h</small></strong><span>${member(p,'erection')} people</span></article>
     <article><label>Production</label><strong>${hm(productionMinutes(a.hours))}<small> h</small></strong><span>${member(p,'production')} people</span></article>
     <article><label>Tickets</label><strong>${ticket(p,'total')}</strong><span>Unique elements</span></article>
-    <article><label>Drawn</label><strong>${ticket(p,'drawn')}</strong><span>Completed (remaining)</span></article>
-    <article><label>Checked</label><strong>${ticket(p,'checked')}</strong><span>Completed (remaining)</span></article>
-    <article><label>Submitted</label><strong>${ticket(p,'jobUse')}</strong><span>Completed (remaining)</span></article>
+    <article class="pv-fill pv-fill-drawn" data-fill="${fillOf(p,'drawn')}"><label>Drawn<span class="pv-pct">${fillOf(p,'drawn')==null?'':fillOf(p,'drawn')+'%'}</span></label><strong>${ticket(p,'drawn')}</strong><span>Completed (remaining)</span></article>
+    <article class="pv-fill pv-fill-checked" data-fill="${fillOf(p,'checked')}"><label>Checked<span class="pv-pct">${fillOf(p,'checked')==null?'':fillOf(p,'checked')+'%'}</span></label><strong>${ticket(p,'checked')}</strong><span>Completed (remaining)</span></article>
+    <article class="pv-fill pv-fill-jobUse" data-fill="${fillOf(p,'jobUse')}"><label>Submitted<span class="pv-pct">${fillOf(p,'jobUse')==null?'':fillOf(p,'jobUse')+'%'}</span></label><strong>${ticket(p,'jobUse')}</strong><span>Completed (remaining)</span></article>
    </div>
    <div class="pv-two" data-in="overview erection production">
     <section class="pv-card" id="pvErection" data-in="overview erection"></section>
@@ -53,6 +58,8 @@ export function createProjectView({api,toast,canEdit,openElements,openMembers,mo
    <section class="pv-card pv-tabpanel" id="pvChat" data-in="chat"><p class="detail-empty">Loading the project chat…</p></section>
    <section class="pv-card pv-tabpanel" id="pvTasks" data-in="tasks"><p class="detail-empty">Loading tasks…</p></section>
    <section class="pv-card pv-tabpanel" id="pvIssues" data-in="issues"><p class="detail-empty">Loading issues…</p></section>`;
+  // The three progress cards fill from the bottom up to their share of all tickets (geometry set in code: CSP).
+  body.querySelectorAll('.pv-fill[data-fill]').forEach(el=>{const v=Number(el.dataset.fill);if(el.dataset.fill===''||!Number.isFinite(v))return;el.style.setProperty('--fill','0%');requestAnimationFrame(()=>requestAnimationFrame(()=>el.style.setProperty('--fill',Math.max(0,Math.min(100,Number(el.dataset.fill)||0))+'%')));});
   const show=tab=>{body.dataset.tab=tab;body.querySelectorAll('[data-in]').forEach(el=>el.hidden=!el.dataset.in.split(' ').includes(tab));
    $('#detailTabs').querySelectorAll('[data-pv-tab]').forEach(b=>b.setAttribute('aria-selected',String(b.dataset.pvTab===tab)));body.scrollTop=0;
    if(tab==='chat')chatTab.load();if(tab==='tasks')tasksTab.load();if(tab==='issues')issuesTab.load();};
@@ -75,7 +82,7 @@ export function createProjectView({api,toast,canEdit,openElements,openMembers,mo
   }
   function drawErection(){
    const box=$('#pvErection');if(!box)return;const groups=customPhases[code];
-   const item=(name,status,planned,section)=>`<div class="pv-pkg"><div class="pv-pkg-top"><b>${esc(name)}</b>${chip(status)}</div><div class="pv-muted pv-small">${planned?`Planned submission ${dmy(planned)}`:'No planned submission date'}</div>${commentLine(section)}</div>`;
+   const item=(name,status,planned,section)=>`<div class="pv-pkg"><div class="pv-pkg-top"><b>${esc(name)}</b><span class="pv-row-right">${dateBadge(planned,status,'Planned submission')}${chip(status)}</span></div>${commentLine(section)}</div>`;
    box.innerHTML=`<div class="pv-card-head"><h3>Erection · packages &amp; submissions</h3><span class="pv-overall"><span class="pv-muted pv-small">Overall</span> ${chip(m.erectionStatus)}</span></div>`+
     (groups?groups.map(g=>`<h4 class="pv-group">${esc(g.title)}</h4>`+g.items.map(i=>item(`${i.name} · ${i.sectors}`,phaseStatus(m,i.id),phaseDate(m,i.id),'phase:'+i.id)).join('')).join('')
      :stages.map(s=>item(s,m.erection?.[s],m.submissionDates?.[s],'erection:'+s)).join(''));
@@ -83,11 +90,11 @@ export function createProjectView({api,toast,canEdit,openElements,openMembers,mo
   }
   function drawMasters(){
    const box=$('#pvMasters');if(!box)return;
-   const row=(name,status,dateText,section)=>`<div class="pv-row"><div class="pv-row-top"><b>${esc(name)}</b><span class="pv-row-right"><span class="pv-muted pv-small">${dateText}</span>${status}</span></div>${section?commentLine(section):''}</div>`;
+   const row=(name,status,dateText,section)=>`<div class="pv-row"><div class="pv-row-top"><b>${esc(name)}</b><span class="pv-row-right">${dateText}${status}</span></div>${section?commentLine(section):''}</div>`;
    box.innerHTML=`<div class="pv-card-head"><h3>Production · masters &amp; submission</h3></div>`+
     row('Production status',chip(m.productionStatus),'','production')+
-    row('Masters',chip(m.masters),m.submissionDates?.Masters?'planned '+dm(m.submissionDates.Masters):'','masters')+
-    row('Production submission',`<span class="pv-small">${ticket(p,'jobUse')} submitted</span>`,m.submissionDates?.Production?'planned '+dm(m.submissionDates.Production):'',null);
+    row('Masters',chip(m.masters),dateBadge(m.submissionDates?.Masters,m.masters,'Planned masters'),'masters')+
+    row('Production submission',`<span class="pv-small">${ticket(p,'jobUse')} submitted</span>`,dateBadge(m.submissionDates?.Production,'','Planned production submission'),null);
    bindComments(box);bindCounts(box,p);
   }
   function bindComments(box){
@@ -104,23 +111,38 @@ export function createProjectView({api,toast,canEdit,openElements,openMembers,mo
   // Production categories: the Production Excel's (else Zoho's), their status and note, and JU = PDFs in a JU folder.
   Promise.all([api('/api/elements?code='+encodeURIComponent(code)).catch(()=>({available:false,items:[],categories:[]})),
    api('/api/element-files/register?code='+encodeURIComponent(code)).catch(()=>null),statusLoad]).then(([zoho,reg])=>{if(live())drawCategories(zoho,reg);});
+  // Drawn / Checked / Submitted cards: with the Production Excel and the PDF folders, count every mark as far as
+  // Zoho or its PDF folder says (Zoho drawing subtasks are often left open); Submitted = PDF in a Job use folder.
+  function cardsFromFolders(zoho,reg){
+   if(!reg?.file||!reg.drawings?.available)return;
+   const cats=excelCategories(reg.rows,zoho.items,zoho.available),key=v=>String(v||'').toUpperCase().replace(/[^A-Z0-9А-ЯІЇЄҐ]+/g,'');
+   const rankOf={drawn:1,ukr:2,ready:3,redmarks:4,inusa:5,jobuse:6},stage=new Map();
+   for(const r of reg.rows){const k=key(r.mark),st=r.pdf?.status;if(st&&(rankOf[st]||0)>(rankOf[stage.get(k)]||0))stage.set(k,st);}
+   const n=categoryCounts(cats.items,m=>stage.get(key(m))||'',true),total=cats.items.length;if(!total)return;
+   const card=(metric,value)=>{const el=body.querySelector('.pv-fill-'+metric);if(!el)return;const v=value;
+    const pct=Math.round(v/total*100);el.querySelector('strong').innerHTML=`<button type="button" class="ticket-count" data-elements-code="${p.code}" data-elements-metric="${metric}" title="Open element register · Zoho and the PDF folders">${v} <span class="ticket-remaining">(${total-v})</span><span class="ticket-arrow" aria-hidden="true">↗</span></button>`;
+    el.querySelector('.pv-pct').textContent=pct+'%';el.dataset.fill=pct;el.style.setProperty('--fill',pct+'%');el.title='Zoho and the PDF folders: '+v+' of '+total+' marks';bindCounts(el,p);};
+   card('drawn',n.drawn);card('checked',n.checkedUkr);card('jobUse',n.ju);
+  }
   function drawCategories(zoho,reg){
-   const box=$('#pvCategories');if(!box)return;
+   const box=$('#pvCategories');if(!box)return;try{cardsFromFolders(zoho,reg);}catch{}
    const excel=!!reg?.file,cats=excel?excelCategories(reg.rows,zoho.items,zoho.available):{categories:zoho.categories||[],items:zoho.items||[]};
    if(!cats.categories.length){box.innerHTML=`<p class="detail-empty">${esc(zoho.reason||'No production categories yet: add the Production Excel (Production files) or connect Zoho.')}</p>`;return;}
    const key=s=>String(s||'').toUpperCase().replace(/[^A-Z0-9А-ЯІЇЄҐ]+/g,'');
-   const ju=new Map();if(excel)for(const r of reg.rows)if(r.pdf?.status==='jobuse')ju.set(key(r.mark),true);
+   // The furthest PDF folder of each mark (~Production, read only); a mark has several rows, one per control number.
+   const rankOf={drawn:1,ukr:2,ready:3,redmarks:4,inusa:5,jobuse:6},stage=new Map(),pdfKnown=excel&&!!reg.drawings?.available;
+   if(pdfKnown)for(const r of reg.rows){const k=key(r.mark),st=r.pdf?.status;if(st&&(rankOf[st]||0)>(rankOf[stage.get(k)]||0))stage.set(k,st);}
+   const stageOf=m=>stage.get(key(m))||'';
    const saved=new Map((status.categories||[]).map(c=>[c.category,c]));
-   const sum=(list,k)=>list.some(i=>i[k]==null)?null:list.filter(i=>i[k]).length;
    const cell=(n,total,rem=true)=>n==null?'<td>—</td>':`<td>${n}${rem?` <span class="ticket-remaining">(${total-n})</span>`:''}</td>`;
-   const rows=cats.categories.map(c=>{const list=cats.items.filter(i=>i.categoryId===c.id),total=list.length,s=saved.get(c.name)||{status:'not_started',note:'',version:0};
-    const juCount=excel?list.filter(i=>ju.has(key(i.name))).length:null;
+   const rows=cats.categories.map(c=>{const list=cats.items.filter(i=>i.categoryId===c.id),total=list.length,stored=saved.get(c.name),n=categoryCounts(list,stageOf,pdfKnown),shown=shownCategoryStatus(stored,n,total),s={note:'',version:0,...stored,status:shown.status};
+    const autoNote=shown.auto?' title="Set automatically from Zoho and the PDF folders (In progress, Drawn, Checking, Checked, Job use). A Hold you choose always stays."':'';
     return `<tr data-category="${esc(c.name)}" data-version="${s.version}"><td><button type="button" class="detail-category-link" data-open-category="${esc(c.id)}">${esc(c.name)} <span aria-hidden="true">↗</span></button></td>
-     <td>${edit?`<select class="pv-cat-status cat-${s.status}" aria-label="Status of ${esc(c.name)}">${categoryStatuses.map(([k,l])=>`<option value="${k}"${k===s.status?' selected':''}>${l}</option>`).join('')}</select>`:`<span class="pv-cat-chip cat-${s.status}">${categoryStatusLabel(s.status)}</span>`}</td>
-     <td>${total}</td>${cell(sum(list,'drawn'),total)}${cell(sum(list,'checkedUkr'),total)}${cell(sum(list,'checkedUsa'),total,false)}${cell(juCount,total)}
+     <td>${edit?`<select class="pv-cat-status cat-${s.status}${shown.auto?' is-auto':''}"${autoNote} aria-label="Status of ${esc(c.name)}${shown.auto?' (automatic)':''}">${categoryStatuses.map(([k,l])=>`<option value="${k}"${k===s.status?' selected':''}>${l}</option>`).join('')}</select>`:`<span class="pv-cat-chip cat-${s.status}${shown.auto?' is-auto':''}"${autoNote}>${categoryStatusLabel(s.status)}${shown.auto?' · auto':''}</span>`}</td>
+     <td>${total}</td>${cell(n.drawn,total)}${cell(n.checkedUkr,total)}${cell(n.checkedUsa,total)}${cell(n.ju,total)}
      <td>${edit?`<input class="pv-cat-note" maxlength="300" value="${esc(s.note)}" placeholder="Add a note…" aria-label="Note for ${esc(c.name)}">`:esc(s.note)||'<span class="pv-muted">—</span>'}</td></tr>`;}).join('');
    box.innerHTML=`<div class="detail-category-scroll"><table class="pv-cat-table"><thead><tr><th>Category</th><th>Status</th><th>Total</th><th>Drawn</th><th>Checked UKR</th><th>Checked USA</th><th title="Drawings whose PDF is in a JU folder">JU</th><th>Note</th></tr></thead><tbody>${rows}</tbody></table></div>
-    <p class="pv-muted pv-small">Counts: completed (remaining). ${excel?`Categories from the Production Excel (${esc(reg.file.name)}); Drawn and Checked from Zoho by mark; JU = drawings whose PDF is in a JU folder.`:'Categories from Zoho task lists (no Production Excel yet); JU needs the Production Excel and the PDF folders.'}</p>`;
+    <p class="pv-muted pv-small">Counts: completed (remaining). A dashed status was set automatically from the drawings. ${excel?`Categories from the Production Excel (${esc(reg.file.name)}); Drawn and Checked count a mark when Zoho says so or its PDF is in that folder or a later one (Drawn → UKR Redmarks → Ready → USA Redmarks / In USA → JU); a checked mark is also drawn. JU = PDF in a Job use folder.`:'Categories from Zoho task lists (no Production Excel yet); JU needs the Production Excel and the PDF folders.'}</p>`;
    box.querySelectorAll('[data-open-category]').forEach(b=>b.onclick=()=>openElements(p,'total',b.dataset.openCategory));
    const save=async tr=>{const sel=tr.querySelector('.pv-cat-status'),note=tr.querySelector('.pv-cat-note');
     try{const r=await api('/api/project-status/category',{code,category:tr.dataset.category,status:sel.value,note:note.value,version:Number(tr.dataset.version)});tr.dataset.version=r.version;sel.className='pv-cat-status cat-'+r.status;
@@ -145,7 +167,7 @@ export function createProjectView({api,toast,canEdit,openElements,openMembers,mo
    sums.innerHTML=`<div class="pv-sum"><span class="pv-kicker">Done</span><b>${hours(t.done)} h${planned?` of ${hours(t.planTotal)}`:''}</b></div>`+
     `<div class="pv-sum ${planned?(behind?'warn':'good'):''}"><span class="pv-kicker">vs plan</span><b>${planned?`${t.gap>=0?'+':'−'}${hours(Math.abs(t.gap))} h ${t.gap>=0?'ahead':'behind'}`:'No plan in Team'}</b></div>`+
     `<div class="pv-sum ${t.daysVsDeadline>0?'bad':''}"><span class="pv-kicker">Forecast finish</span><b>${t.finish?`${dm(t.finish)}${t.daysVsDeadline!=null?` · ${t.daysVsDeadline>0?'+':t.daysVsDeadline<0?'−':'±'}${Math.abs(t.daysVsDeadline)} days`:''}`:planned?'No recent pace':'—'}</b></div>`;
-   box.innerHTML=timelineSvg(t,[...holds.values()],m)+`<div class="pv-legend"><span class="lg-actual">━ Actual (cumulative)</span><span class="lg-plan">╍ Plan (Team assignments)</span><span class="lg-fc">┈ Forecast at the last 8 weeks’ pace</span><span class="lg-gap">■ Shaded = gap to plan</span><span class="lg-sub">○ Planned submissions</span><span class="lg-hold">■ Hold periods</span></div>`;
+   box.innerHTML=timelineSvg(t,[...holds.values()],m)+`<div class="pv-legend"><span class="lg-actual">━ Actual (cumulative)</span><span class="lg-plan">╍ Plan (Team assignments)</span><span class="lg-fc">┈ Forecast at the last 8 weeks’ pace</span><span class="lg-gap">■ Shaded = gap to plan</span><span class="lg-sub">○ Erection submissions</span><span class="lg-prod">○ Masters &amp; production submission</span><span class="lg-hold">■ Hold periods</span></div>`;
   }
   // Contributors: split bars on Overview, the full table on People.
   api('/api/members?code='+encodeURIComponent(code)).then(r=>{if(!live())return;
@@ -167,6 +189,8 @@ export function createProjectView({api,toast,canEdit,openElements,openMembers,mo
   d.showModal();loadElementFiles({project:p,api,container:d,formatDate,canEdit:canEdit(),readFile:readUpload});
  }
  function member(p,scope){const n=scope==='erection'?p.auto.erectionModelers:p.auto.modelers;return n==null?'—':`<button type="button" class="ticket-count member-count" data-members-code="${p.code}" data-members-scope="${scope}" title="Open people and project hours">${esc(n)}<span class="ticket-arrow" aria-hidden="true">↗</span></button>`;}
+ // Share of all tickets that reached a step, for the fill of the progress cards; null when unknown.
+ function fillOf(p,metric){const t=p.auto.tickets;return t?.[metric]==null||!t.total?null:Math.round(t[metric]/t.total*100);}
  function ticket(p,metric){const t=p.auto.tickets;if(t?.[metric]==null)return '—';const rem=metric==='total'?null:t.total-t[metric];return `<button type="button" class="ticket-count" data-elements-code="${p.code}" data-elements-metric="${metric}" title="Open element register">${esc(t[metric])}${rem==null?'':` <span class="ticket-remaining">(${rem})</span>`}<span class="ticket-arrow" aria-hidden="true">↗</span></button>`;}
  function bindCounts(root,p){
   root.querySelectorAll('[data-elements-code]').forEach(b=>b.onclick=e=>{e.stopPropagation();openElements(p,b.dataset.elementsMetric);});
@@ -296,10 +320,19 @@ export function timelineSvg(t,holds=[],manual={}){
  const clip=d=>Math.min(Math.max(dayNum(d),from),to);
  const bands=holds.filter(h=>h.status==='hold'||h.status==='block').map(h=>{const a=clip(h.start<'2000'?t.from:h.start),b=clip(h.end||t.today);if(b<=a)return '';const xa=L+(a-from)/(to-from)*(R-L),xb=L+(b-from)/(to-from)*(R-L);return `<rect x="${xa.toFixed(1)}" y="${T}" width="${(xb-xa).toFixed(1)}" height="${B-T}" class="tl-hold"><title>${h.status==='hold'?'On hold':'Blocked'} ${dmy(h.start<'2000'?t.from:h.start)} → ${h.end?dmy(h.end):'now'}</title></rect>`;}).join('');
  let gap='';if(t.plan.length){const until=t.today,planPart=t.plan.filter(([d])=>d<=until),act=new Map(t.actual);if(planPart.length>1){const back=[...planPart].reverse().map(([d])=>[d,act.get(d)??t.done]);gap=`<polygon points="${pts(planPart)} ${pts(back)}" class="tl-gap"/>`;}}
- const subs=Object.entries(manual.submissionDates||{}).filter(([,d])=>d&&dayNum(d)>=from&&dayNum(d)<=to).map(([k,d])=>{const px=x(d).toFixed(1);return `<line x1="${px}" y1="${T}" x2="${px}" y2="${B}" class="tl-sub-line"/><circle cx="${px}" cy="${B-6}" r="4" class="tl-sub"><title>${esc(k)} · planned submission ${dmy(d)}</title></circle><text x="${(+px+5).toFixed(1)}" y="${T+10}" class="tl-label">${esc(k)}</text>`;}).join('');
+ // Planned submissions: erection packages in purple, masters and production in orange. Packages planned on the same day
+ // share one marker ("Erection: Foundation, Horizontal…"); labels that would touch move down a row.
+ const kindOf=k=>['Masters','Production'].includes(k)?'prod':'erec';
+ const byDay=new Map();for(const [k,d] of Object.entries(manual.submissionDates||{})){if(!d||dayNum(d)<from||dayNum(d)>to)continue;const key=kindOf(k)+'|'+d;if(!byDay.has(key))byDay.set(key,{kind:kindOf(k),d,names:[]});byDay.get(key).names.push(k);}
+ const lanes=[],subs=[...byDay.values()].sort((a,b)=>dayNum(a.d)-dayNum(b.d)||a.kind.localeCompare(b.kind)).map(g=>{
+  const px=x(g.d),label=g.kind==='erec'&&g.names.length>1?'Erection: '+g.names.join(', '):g.names.join(' · '),w=label.length*6.2+10,right=px>R-w-8;
+  const a=right?px-w:px,b=right?px:px+w;let lane=lanes.findIndex(end=>end<a);if(lane<0){lane=lanes.length;lanes.push(b);}else lanes[lane]=b;
+  return `<line x1="${px.toFixed(1)}" y1="${T}" x2="${px.toFixed(1)}" y2="${B}" class="tl-sub-line tl-${g.kind}"/><circle cx="${px.toFixed(1)}" cy="${B-6}" r="4" class="tl-sub tl-${g.kind}"><title>${esc(g.names.join(', '))} · planned submission ${dmy(g.d)}</title></circle><text x="${(right?px-5:px+5).toFixed(1)}" y="${T+10+lane*13}" class="tl-label tl-${g.kind}-label"${right?' text-anchor="end"':''}>${esc(label)}</text>`;}).join('');
  const todayX=x(t.today).toFixed(1),fc=t.finish&&t.planTotal!=null?`<polyline points="${x(t.today).toFixed(1)},${y(t.done).toFixed(1)} ${x(t.finish).toFixed(1)},${y(t.planTotal).toFixed(1)}" class="tl-forecast"/><text x="${(x(t.finish)+(x(t.finish)>R-120?-4:4)).toFixed(1)}" y="${(y(t.planTotal)-6).toFixed(1)}" class="tl-label tl-fc-label"${x(t.finish)>R-120?' text-anchor="end"':''}>Forecast ${dm(t.finish)}</text>`:'';
- const dl=t.deadline&&dayNum(t.deadline)>=from&&dayNum(t.deadline)<=to?`<line x1="${x(t.deadline).toFixed(1)}" y1="${T-8}" x2="${x(t.deadline).toFixed(1)}" y2="${B}" class="tl-deadline"/><text x="${(x(t.deadline)-4).toFixed(1)}" y="${T-12}" class="tl-label" text-anchor="end">Deadline ${dm(t.deadline)}</text>`:'';
+ // Today and the deadline close together: Today's label goes left of its line, the deadline's right of its line.
+ const near=!!t.deadline&&Math.abs(x(t.deadline)-x(t.today))<170&&dayNum(t.deadline)>=dayNum(t.today);
+ const dl=t.deadline&&dayNum(t.deadline)>=from&&dayNum(t.deadline)<=to?`<line x1="${x(t.deadline).toFixed(1)}" y1="${T-8}" x2="${x(t.deadline).toFixed(1)}" y2="${B}" class="tl-deadline"/><text x="${(x(t.deadline)+(near?4:-4)).toFixed(1)}" y="${T-12}" class="tl-label tl-dl-label"${near?'':' text-anchor="end"'}>Deadline ${dm(t.deadline)}</text>`:'';
  return `<svg viewBox="0 0 ${W} ${H}" class="pv-timeline" role="img" aria-label="Cumulative hours: actual ${Math.round(t.done/60)} h${t.planTotal!=null?', plan '+Math.round(t.planTotal/60)+' h':''}${t.finish?', forecast finish '+dmy(t.finish):''}">${grid}${bands}${gap}
   ${t.plan.length?`<polyline points="${pts(t.plan)}" class="tl-plan"/>`:''}<polyline points="${pts(t.actual)}" class="tl-actual"/>${fc}${subs}
-  <line x1="${todayX}" y1="${T-14}" x2="${todayX}" y2="${B}" class="tl-today"/><text x="${todayX}" y="${T-16}" class="tl-label tl-today-label" text-anchor="middle">Today · ${dm(t.today)}</text>${dl}${monthsTxt}</svg>`;
+  <line x1="${todayX}" y1="${T-14}" x2="${todayX}" y2="${B}" class="tl-today"/><text x="${near?(+todayX-4).toFixed(1):todayX}" y="${T-16}" class="tl-label tl-today-label" text-anchor="${near?'end':'middle'}">Today · ${dm(t.today)}</text>${dl}${monthsTxt}</svg>`;
 }
