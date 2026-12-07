@@ -1,0 +1,66 @@
+// Activity tab: drawings new / updated / checked are found by comparing the PDF folder with the last look; the first
+// look only remembers; who drew comes from Zoho time logs, who checked from the initials at the end of the file name.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {newStore} from './fixtures.mjs';
+import {diffDrawings,drawersByMark,createActivity} from '../activity.mjs';
+import {tabOf,tabs} from '../access.mjs';
+import {groupActivity} from '../public/news.js';
+
+const f=(path,mark,status,size=100,modified='2026-12-01T10:00:00.000Z',extra={})=>({path,mark,category:'WALL',status,size,modified,checker:'',...extra});
+
+test('new, updated and checked drawings',()=>{
+ const prev=[f('4-Walls/Drawn/W-101.pdf','W-101','drawn'),f('4-Walls/Drawn/W-102.pdf','W-102','drawn'),f('4-Walls/Drawn/W-103.pdf','W-103','drawn')];
+ const now=[
+  f('4-Walls/Drawn/W-101.pdf','W-101','drawn'),                                   // unchanged
+  f('4-Walls/Drawn/W-102.pdf','W-102','drawn',140,'2026-12-07T09:00:00.000Z'),     // replaced → updated
+  f('4-Walls/Drawn/UKR Redmarks/W-103_OOM.pdf','W-103','ukr',100,'2026-12-07T11:00:00.000Z',{checker:'OOM'}), // moved to UKR → checked
+  f('4-Walls/Drawn/W-104.pdf','W-104','drawn',90,'2026-12-07T08:00:00.000Z'),      // first time → new
+  f('4-Walls/Drawn/W-101 - 1.pdf','W-101','drawn',80,'2026-12-07T12:00:00.000Z'),  // another file of a known mark → updated
+  f('4-Walls/In USA/W-105.pdf','W-105','inusa')];
+ prev.push(f('4-Walls/Drawn/UKR Redmarks/W-106_OOM.pdf','W-106','ukr'));now.push(f('4-Walls/Drawn/UKR Redmarks/W-106_OOM.pdf','W-106','ukr'),f('4-Walls/Drawn/UKR Redmarks/W-106_OVV.pdf','W-106','ukr',1,'2026-12-07T12:30:00.000Z',{checker:'OVV'})); // checked again by someone else                                  // only In USA: not followed
+ const ev=diffDrawings(prev,now,'2026-12-07T13:00:00.000Z').map(e=>[e.mark,e.kind,e.checker,e.at]);
+ assert.deepEqual(ev.sort(),[
+  ['W-101','updated','','2026-12-07T12:00:00.000Z'],['W-102','updated','','2026-12-07T09:00:00.000Z'],
+  ['W-103','checked','OOM','2026-12-07T11:00:00.000Z'],['W-104','new','','2026-12-07T08:00:00.000Z'],['W-106','checked','OVV','2026-12-07T12:30:00.000Z']]);
+ assert.deepEqual(diffDrawings(now,now),[],'nothing changed, nothing to say');
+ // A mark that appears straight in UKR Redmarks is new and checked.
+ assert.deepEqual(diffDrawings([],[f('x/UKR Redmarks/T-9_OVV.pdf','T-9','ukr',1,'2026-12-07T10:00:00.000Z',{checker:'OVV'})]).map(e=>e.kind).sort(),['checked','new']);
+});
+
+test('who drew: most time logged on the element, checking subtasks left out',()=>{
+ const tasks=[{id:1,name:'26535_W-101',depth:0,tasklist:{id:9}},{id:2,name:'W-101 D',parental_info:{parent_task_id:1},tasklist:{id:9}},{id:3,name:'W-101 C',parental_info:{parent_task_id:1},tasklist:{id:9}},{id:4,name:'W-102',depth:0,tasklist:{id:8}}];
+ const logs=[{module_detail:{id:2},owner:{name:'Polina Bilous'},log_hour:'03:00'},{module_detail:{id:1},owner:{name:'Bohdan Shust'},log_hour:'01:00'},{module_detail:{id:3},owner:{name:'Mariia Kyryliak'},log_hour:'09:00'},{module_detail:{id:4},owner:{name:'X'},log_hour:'01:00'}];
+ const m=drawersByMark(tasks,logs,{ticketTasklistIds:['9'],ticketSteps:{checked:{suffixes:[' C']}}});
+ assert.equal(m.get('W101'),'Polina Bilous','project prefix of the Zoho task dropped');
+ assert.equal(drawersByMark(tasks,logs,{ticketTasklistIds:['9'],ticketSteps:{checked:{suffixes:[' C']}}},true).get('W101'),'Mariia Kyryliak','checker from the checking subtask');assert.equal(m.has('W102'),false,'other task lists are not elements');
+});
+
+test('the first look remembers; later looks record changes with who did it',async()=>{
+ const s=await newStore();let files=[{path:'4-Walls/Drawn/W-101.pdf',status:'drawn',size:10,modified:'2026-12-01T10:00:00.000Z',checker:''}];
+ const reg=()=>({file:{id:1},drawings:{available:true},rows:[{mark:'W-101',category:'WALL',pdf:{locations:files}},{mark:'W-102',category:'WALL',pdf:null}]});
+ await s.db.run("INSERT INTO element_files(code,kind,name,size,sha256,data,rows_json,row_count,columns_json,summary_json,status,uploaded_by,uploaded_at,version) VALUES('26535','production','p.xlsx',1,'x','','[]',2,'[]','{}','active',?,?,1)",'you','2026-12-01T00:00:00Z');
+ const a=createActivity({store:s,elementFiles:{register:async()=>reg()},catalog:async()=>[['26535','Pearl Landing Parking Garage']],
+  whoDrew:async()=>new Map([['W101','Polina Bilous'],['W102','Bohdan Shust']]),checkerName:async c=>c==='OOM'?'Olena Moroz':c});
+ assert.equal((await a.scan('26535')).baseline,true);
+ assert.equal((await a.list({days:30})).events.length,0,'what was already there is not news');
+ files=[{path:'4-Walls/Drawn/UKR Redmarks/W-101_OOM.pdf',status:'ukr',size:10,modified:new Date().toISOString(),checker:'OOM'}];
+ const second=()=>({file:{id:1},drawings:{available:true},rows:[{mark:'W-101',category:'WALL',pdf:{locations:files}},{mark:'W-102',category:'WALL',pdf:{locations:[{path:'4-Walls/Drawn/W-102.pdf',status:'drawn',size:5,modified:new Date().toISOString(),checker:''}]}}]});
+ const b=createActivity({store:s,elementFiles:{register:async()=>second()},catalog:async()=>[['26535','Pearl Landing Parking Garage']],
+  whoDrew:async()=>new Map([['W101','Polina Bilous'],['W102','Bohdan Shust']]),checkerName:async c=>c==='OOM'?'Olena Moroz':c});
+ assert.equal((await b.scan('26535')).events,2);
+ const list=await b.list({days:7});
+ assert.deepEqual(list.events.map(e=>[e.mark,e.kind,e.who,e.project]).sort(),[['W-101','checked','Olena Moroz','Pearl Landing Parking Garage'],['W-102','new','Bohdan Shust','Pearl Landing Parking Garage']]);
+ assert.ok(list.baselines['26535']);
+});
+
+test('grouping by project and construction; the tab is closable',()=>{
+ const ev=[{code:'26535',project:'Pearl',mark:'W-1',category:'WALL',kind:'new',at:'2026-12-07T10:00:00Z',who:'Polina Bilous'},{code:'26535',project:'Pearl',mark:'T-1',category:'TEE',kind:'checked',at:'2026-12-07T09:00:00Z',who:'Olena'},
+  {code:'26535',project:'Pearl',mark:'W-2',category:'WALL',kind:'updated',at:'2026-12-06T10:00:00Z',who:'Polina Bilous'},{code:'26566',project:'Aura',mark:'S-1',category:'SPANDREL',kind:'new',at:'2026-12-07T10:00:00Z',who:'Bohdan'}];
+ const g=groupActivity(ev);
+ assert.deepEqual(g.projects.map(p=>[p.code,p.cats.map(c=>[c.name,c.saved.length,c.checked.length])]),[['26535',[['TEE',0,1],['WALL',2,0]]],['26566',[['SPANDREL',1,0]]]]);
+ assert.deepEqual(g.totals,{new:2,updated:1,checked:1});assert.deepEqual(g.leaders[0],['Polina Bilous',2]);
+ assert.equal(groupActivity(ev,{project:'26535',kind:'new'}).totals.updated,0);
+ assert.equal(groupActivity(ev,{today:'2026-12-06'}).events.length,1);
+ assert.equal(tabOf('GET','/api/activity'),'news');assert.ok(tabs.some(t=>t[0]==='news'));
+});

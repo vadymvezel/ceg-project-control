@@ -1,0 +1,109 @@
+// Activity tab: what happened to the drawing PDFs of each project, found by comparing the ~Production folder with what
+// CEG One saw there last time (the share is only read, never written).
+//  new      a mark of the Production Excel whose PDF is seen for the first time;
+//  updated  a mark seen before whose PDF in Drawn or UKR Redmarks was replaced (other size or time) or got another file;
+//  checked  a new PDF of the mark in UKR Redmarks, a second check too (the checker is the "_OOM" at the end of its name).
+// The first look at a project only remembers what is there: nothing that existed before CEG One looked is called new.
+// Who drew a mark comes from Zoho: whoever logged the most time on its element task (checking steps left out).
+import {markKey,drawingStages} from './drawings.mjs';
+import {minutes} from './time-logs.mjs';
+
+const watched=new Set(['drawn','ukr']);
+
+// What changed between the last snapshot and the files found now. previous: [{path,mark,status,size,modified}];
+// current: [{path,mark,category,status,size,modified,checker}]. Returns events [{mark,category,kind,path,checker,at}].
+export function diffDrawings(previous,current,now=new Date().toISOString()){
+ const before=new Map(previous.map(p=>[p.path,p])),seenMarks=new Set(previous.map(p=>markKey(p.mark)));
+ const byMark=new Map();for(const f of current){const k=markKey(f.mark);if(!byMark.has(k))byMark.set(k,[]);byMark.get(k).push(f);}
+ const events=[],at=f=>f.modified||now;
+ for(const [k,files] of byMark){
+  const add=(kind,f)=>{if(!events.some(e=>markKey(e.mark)===k&&e.kind===kind))events.push({mark:f.mark,category:f.category||'',kind,path:f.path,checker:f.checker||'',at:at(f)});};
+  const checked=files.filter(f=>f.status==='ukr').sort((a,b)=>String(b.modified).localeCompare(String(a.modified)))[0];
+  if(!seenMarks.has(k)){
+   const first=[...files].sort((a,b)=>(drawingStages[a.status]?.rank||9)-(drawingStages[b.status]?.rank||9))[0];
+   if(files.some(f=>watched.has(f.status)))add('new',files.find(f=>f.status==='drawn')||first);
+   if(checked)add('checked',checked);
+   continue;
+  }
+  for(const f of files){
+   if(!watched.has(f.status))continue;const p=before.get(f.path);
+   if(!p){add(f.status==='drawn'?'updated':'checked',f);continue;}
+   if(Number(p.size)!==Number(f.size||0)||String(p.modified||'')!==String(f.modified||''))add('updated',f);
+  }
+ }
+ return events;
+}
+
+// The Zoho person who drew each mark: most minutes logged on the element's root task ("26535_T-010") and its subtasks,
+// checking subtasks (names ending with a "checked" suffix of the ticket mapping, "_CHECK") left out. With checking=true:
+// who logged the most on the checking subtasks instead. Map markKey (project prefix dropped) → name.
+export function drawersByMark(tasks,logs,mapping={},checking=false){
+ const listIds=(mapping.ticketTasklistIds||[]).map(String),checkSuffixes=(mapping.ticketSteps?.checked?.suffixes||[]).map(s=>String(s).toUpperCase());
+ const roots=tasks.filter(t=>(!listIds.length||listIds.includes(String(t.tasklist?.id)))&&(t.depth===0||(t.depth==null&&!t.parental_info?.parent_task_id)));
+ const owner=new Map();for(const r of roots)owner.set(String(r.id),String(r.id));
+ for(const t of tasks){const parent=String(t.parental_info?.parent_task_id||'');if(!owner.has(parent))continue;const isCheck=checkSuffixes.some(s=>String(t.name||'').trim().toUpperCase().endsWith(s));if(isCheck===checking)owner.set(String(t.id),parent);}
+ if(checking)for(const r of roots)owner.delete(String(r.id));
+ const sums=new Map();
+ for(const log of logs){const root=owner.get(String(log.module_detail?.id||''));const name=String(log.owner?.name||'').trim();if(!root||!name)continue;
+  let m=0;try{m=minutes(log.log_hour||log.hours);}catch{continue;}
+  if(!sums.has(root))sums.set(root,new Map());const per=sums.get(root);per.set(name,(per.get(name)||0)+m);}
+ const out=new Map();
+ for(const r of roots){const per=sums.get(String(r.id));if(!per)continue;const top=[...per].sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0]))[0];out.set(markKey(String(r.name).replace(/^\d{5}_/,'')),top[0]);}
+ return out;
+}
+
+export function createActivity({store,elementFiles,catalog,whoDrew,checkerName,everyMs=10*60000}){
+ const {db}=store,lastScan=new Map();let running=null;
+ const baselineKey=code=>'activity.baseline.'+code;
+ // Looks at one project's folder and records what changed. Skips projects without a Production Excel or folder.
+ async function scan(code){
+  const reg=await elementFiles.register('live',code).catch(()=>null);lastScan.set(code,Date.now());
+  if(!reg?.file||!reg.drawings?.available)return {code,skipped:true};
+  const current=[],marks=new Set();
+  for(const r of reg.rows){const k=markKey(r.mark);if(!k||marks.has(k)||!r.pdf)continue;marks.add(k);
+   for(const l of r.pdf.locations)current.push({path:l.path,mark:r.mark,category:r.category||'',status:l.status,size:l.size||0,modified:l.modified||null,checker:l.checker||''});}
+  const now=new Date().toISOString();
+  return db.tx(async()=>{
+   const previous=await db.all('SELECT path,mark,status,size,modified FROM drawing_seen WHERE code=? ORDER BY path',code);
+   const first=!(await store.meta(baselineKey(code)));
+   const events=first?[]:diffDrawings(previous,current,now);
+   for(const e of events)await db.insert('INSERT INTO drawing_events(code,mark,category,kind,path,checker,at,detected_at) VALUES(?,?,?,?,?,?,?,?)',code,e.mark,e.category,e.kind,e.path,e.checker,e.at,now);
+   const keep=new Set(current.map(f=>f.path));
+   for(const p of previous)if(!keep.has(p.path))await db.run('DELETE FROM drawing_seen WHERE code=? AND path=?',code,p.path);
+   for(const f of current)await db.run('INSERT INTO drawing_seen(code,path,mark,status,size,modified,seen_at) VALUES(?,?,?,?,?,?,?) ON CONFLICT(code,path) DO UPDATE SET mark=excluded.mark,status=excluded.status,size=excluded.size,modified=excluded.modified,seen_at=excluded.seen_at',code,f.path,f.mark,f.status,f.size,f.modified,now);
+   if(first)await store.setMeta(baselineKey(code),now);
+   return {code,baseline:first,events:events.length,files:current.length};
+  });
+ }
+ // Every project with an Active Production Excel, one after another.
+ async function scanAll(){
+  if(running)return running;
+  running=(async()=>{const codes=(await db.all("SELECT DISTINCT code FROM element_files WHERE kind='production' AND status='active' ORDER BY code")).map(r=>r.code);
+   const out=[];for(const c of codes){try{out.push(await scan(c));}catch(e){out.push({code:c,error:e.message});}}return out;})().finally(()=>{running=null;});
+  return running;
+ }
+ return {
+  scan,scanAll,
+  // Events of the last `days` days (all projects or one), newest first, with who did it.
+  async list({days=7,code=''}={}){
+   const since=new Date(Date.now()-Math.max(1,Math.min(90,Number(days)||7))*86400000).toISOString();
+   // Folders not looked at for 2 minutes are looked at again first, so the tab is current when opened.
+   const stale=Date.now()-Math.max(...[...lastScan.values()],0)>120000;if(stale)await scanAll();
+   const rows=await db.all(`SELECT id,code,mark,category,kind,path,checker,at FROM drawing_events WHERE at>=?${code?' AND code=?':''} ORDER BY at DESC,id DESC`,...(code?[since,code]:[since]));
+   const names=new Map((await catalog()).map(p=>[p[0],p[1]])),drawers=new Map(),checkers=new Map();
+   const events=[];
+   for(const r of rows.slice(0,2000)){
+    if(!drawers.has(r.code))drawers.set(r.code,await whoDrew(r.code).catch(()=>new Map()));
+    let who='';
+    if(r.kind==='checked'){const key=r.checker||'';if(key){if(!checkers.has(key))checkers.set(key,await checkerName(key));who=checkers.get(key);}
+     else{if(!checkers.has('#'+r.code))checkers.set('#'+r.code,await whoDrew(r.code,true).catch(()=>new Map()));who=checkers.get('#'+r.code).get(markKey(r.mark))||'';}}
+    else who=drawers.get(r.code).get(markKey(r.mark))||'';
+    events.push({id:r.id,code:r.code,project:names.get(r.code)||'',mark:r.mark,category:r.category,kind:r.kind,path:r.path,at:r.at,who,checker:r.checker});
+   }
+   const projects=(await db.all("SELECT DISTINCT code FROM element_files WHERE kind='production' AND status='active' ORDER BY code")).map(r=>({code:r.code,name:names.get(r.code)||''}));
+   const baselines={};for(const p of projects)baselines[p.code]=await store.meta(baselineKey(p.code));
+   return {days:Number(days)||7,events,projects,baselines,scannedAt:lastScan.size?new Date(Math.max(...lastScan.values())).toISOString():null};
+  },
+  start(){const t=setInterval(()=>scanAll().catch(()=>{}),everyMs);t.unref?.();const first=setTimeout(()=>scanAll().catch(()=>{}),20000);first.unref?.();return ()=>{clearInterval(t);clearTimeout(first);};}
+ };
+}

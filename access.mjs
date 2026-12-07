@@ -4,7 +4,7 @@
 
 // Tabs the administrator can close for a person (keys = the page names of the browser). Project overview is always open;
 // Zoho connection and Users & access are for administrators only.
-export const tabs=[['schedule','Calendar schedule'],['team','Team'],['dialogs','Chat'],['activity','Activity log']];
+export const tabs=[['schedule','Calendar schedule'],['team','Team'],['dialogs','Chat'],['activity','Activity log'],['news','Activity']];
 const tabKeys=new Set(tabs.map(t=>t[0]));
 export const DEFAULT_ROLE='Planner';
 // The tab a data request belongs to, or null when it serves every tab. GET /api/schedule?code= stays open: the project
@@ -14,6 +14,7 @@ export function tabOf(method,path){
  if(path==='/api/team'||path.startsWith('/api/team/'))return 'team';
  if(path==='/api/chat'||path.startsWith('/api/chat/'))return 'dialogs';
  if(path==='/api/events')return 'activity';
+ if(path==='/api/activity'||path.startsWith('/api/activity/'))return 'news';
  return null;
 }
 const fail=(status,message)=>Object.assign(Error(message),{status});

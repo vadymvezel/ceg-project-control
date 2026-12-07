@@ -15,6 +15,7 @@ server.mjs  ── Node.js http server, routes, caching, static files
    ├─ team.mjs         Team tab: assignments, time off, holidays, people    │  db.mjs → SQLite file data/ceg.sqlite
    ├─ assign-notify.mjs Team assignment → direct message in Chat to the person planned
    ├─ project-status.mjs project window: comments under statuses, status and note per Production category
+   ├─ activity.mjs     Activity tab: drawing PDFs new / updated / checked, found by comparing the folders every 10 min
    ├─ dialogs.mjs      project dialogs                                      │        or PostgreSQL (server, Supabase)
    ├─ chat.mjs         chat                                                 │
    ├─ notify.mjs       pop-up notifications: issues, direct messages, @mentions │  schema.mjs: numbered migrations
@@ -53,6 +54,10 @@ Files in `public/` named `*-data.js` (`project-data.js`, `project-info-data.js`,
 The project information window (layout B+) is `public/project-view.js`: a dark header (team, client, dates, health, Production files ↗, Edit) and the tabs Overview, Erection, Production, People, Chat, Tasks and Issues. Each part loads on its own from existing routes: `/api/elements` and `/api/element-files/register` (Production table; JU = drawings whose PDF is in a JU folder), `/api/schedule?daily=1` (actual hours per day, holds), `/api/project-plan` (the project's Team assignments and holidays → planned hours), `/api/project-status` (comments and category statuses), `/api/members`, `/api/chat/*` and `/api/dialogs`. The plan, the cumulative lines and the forecast at the last 8 weeks' pace are computed in `public/project-info-data.js` (`plannedDays`, `hoursTimeline`); the chart is SVG with attributes only. Edit mode keeps the form in `app.js`.
 
 Comments are kept per section (`erection:<stage>`, `phase:<id>`, `masters`, `production`) in `project_status_comments`, the newest shown; category status and note in `project_category_status` with a `version` (409 on conflict). Both are written to the events log (`status-comment`, `category-status`).
+
+## Activity tab
+
+`activity.mjs` looks at the ~Production folder of every project with an Active Production Excel every 10 minutes (and when the tab is opened after 2 minutes without a look), through `element-files.mjs` → `drawings.mjs`, read only. `drawing_seen` keeps each PDF last seen (path, mark, status, size, time); the difference with the new look is written to `drawing_events`: **new** (a mark of the Excel whose PDF appears for the first time), **updated** (a PDF in Drawn or UKR Redmarks replaced, or another file added for a known mark), **checked** (a new PDF of the mark in UKR Redmarks, a second check too; the checker is the "_OOM" at the end of the name). The first look at a project only records a baseline (meta `activity.baseline.<code>`). Who drew comes from Zoho time logs (most minutes on the element's root task and subtasks, checking subtasks left out). `GET /api/activity?days=&code=`; the page is `public/news.js` (tab key `news`, closable in Users & access).
 
 ## Data
 

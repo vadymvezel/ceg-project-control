@@ -5,6 +5,13 @@ Newest first. Each entry says what changed for users, then technical notes.
 ## 2026-12-07 — project window scrolls on wide screens
 - **Fix:** on screens wider than 1200 px the new project window could not be scrolled, so the Production table, the hours timeline and the people charts below the first screen were out of reach. A rule left from the old two-column view kept the window body fixed; the new window now scrolls as one page at every width. Test in `tests/project-info.test.mjs`.
 
+## 2026-12-07 — Activity tab: drawings saved and checked
+- **New tab — Activity** (left menu, under Team): what happened to the drawing PDFs of the projects, with who did it. Projects in a row at the top, the project's Production constructions under them, then one card per project with a row per construction: **Saved · Drawn** (each drawing marked **New** or **Updated**) and **Checked · UKR**, with the person and the time. Period Today / 7 days / 30 days; filters All / New / Updated; totals and the most active people. A mark opens its PDF.
+- **New** = a mark of the Production Excel whose PDF appears in the folders for the first time; **Updated** = its PDF in Drawn or UKR Redmarks was replaced or another file was added; **Checked** = a new PDF of it in UKR Redmarks, a second check too (the checker is the initials at the end of the file name, e.g. "_OOM", shown with their name from Users & access). Drawn by = who logged the most time on the element in Zoho.
+- CEG One looks at the folders every 10 minutes, read only. The first look at a project only remembers what is there, so drawings saved before the update are not listed as new.
+- The tab can be closed for a person in Users & access ("Activity"). The old "Activity log" (changes made in CEG One) stays as it is.
+- **Technical:** `activity.mjs`, migration 13 (`drawing_seen`, `drawing_events`), `GET /api/activity`, `public/news.js`; `drawings.mjs` keeps the file size. Tests: `tests/activity.test.mjs`, `tests/http.test.mjs`.
+
 ## 2026-12-06 — new project window (B+)
 - **New:** clicking a project opens a redesigned window. The dark header shows the team, client, start → expected finish and health, with **Production files ↗** (the Excel files now open in their own window) and **Edit**. Tabs: Overview, Erection, Production, People, Chat · N, Tasks · N, Issues · N (N = unread messages, open tasks, open issues).
 - **Overview:** six metrics; Erection packages with status, planned submission and the latest comment under each status (✎ Comment, saved in CEG One with author and date); Production masters and submission; Notes & next steps; the Production table; the hours timeline; who worked on which days; contributors.

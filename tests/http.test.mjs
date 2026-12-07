@@ -55,7 +55,8 @@ test('HTTP local app: real-only workspace, manual persistence, CSRF, registers a
   assert.equal((await fetch(origin+'/vendor/standard_fonts/FoxitFixed.pfb')).status,200);assert.equal((await fetch(origin+'/vendor/standard_fonts/..%2Fpackage.json')).status,404);assert.equal((await fetch(origin+'/vendor/LICENSE')).status,404);
   assert.equal((await fetch(origin+'/members.js')).status,200);
   // Project window B+: its modules are served; comments and category statuses are saved locally; the plan comes from Team.
-  for(const f of ['/project-view.js','/project-info-data.js'])assert.equal((await fetch(origin+f)).status,200,f);
+  for(const f of ['/project-view.js','/project-info-data.js','/news.js'])assert.equal((await fetch(origin+f)).status,200,f);
+  {const a=await (await fetch(origin+'/api/activity?days=7')).json();assert.ok(Array.isArray(a.events)&&Array.isArray(a.projects),'Activity tab data');}
   {const c=await post('/api/project-status/comment',{code:'26520',section:'masters',body:'Masters sent for review'});assert.equal(c.status,200);
    const k=await (await post('/api/project-status/category',{code:'26520',category:'WALL',status:'hold_ceg',note:'',version:0})).json();assert.equal(k.version,1);
    assert.equal((await post('/api/project-status/category',{code:'26520',category:'WALL',status:'in_progress',version:0})).status,409);

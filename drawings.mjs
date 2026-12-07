@@ -60,8 +60,8 @@ export async function scanDrawings(dir){
    if(e.isDirectory()){if(/\.pschd\./i.test(e.name)||e.name.startsWith('.'))continue;await walk(join(path,e.name),[...segments,e.name]);continue;}
    if(!e.isFile()||extname(e.name).toLowerCase()!=='.pdf'||e.name.startsWith('~$'))continue;
    const status=folderStatus(segments);if(!status)continue;
-   let modified=null;try{modified=(await stat(join(path,e.name))).mtime.toISOString();}catch{}
-   out.push({path:[...segments,e.name].join('/'),dir:segments.join('/'),category:segments[0]||'',name:e.name,status,checker:checkerOf(e.name),modified,keys:nameKeys(e.name.replace(/\.pdf$/i,''))});
+   let modified=null,size=0;try{const st=await stat(join(path,e.name));modified=st.mtime.toISOString();size=st.size;}catch{}
+   out.push({path:[...segments,e.name].join('/'),dir:segments.join('/'),category:segments[0]||'',name:e.name,status,checker:checkerOf(e.name),modified,size,keys:nameKeys(e.name.replace(/\.pdf$/i,''))});
   }
  }
  await walk(dir,[]);return out;
@@ -72,7 +72,7 @@ export function matchDrawings(marks,files){
  const byKey=new Map();for(const f of files)for(const k of f.keys){if(!byKey.has(k))byKey.set(k,[]);byKey.get(k).push(f);}
  const result={};
  for(const m of new Set(marks)){const k=markKey(m);if(!k)continue;const found=byKey.get(k)||[];if(!found.length)continue;
-  const locations=found.map(f=>({status:f.status,label:drawingStages[f.status].label,dir:f.dir,name:f.name,path:f.path,checker:f.checker,modified:f.modified}))
+  const locations=found.map(f=>({status:f.status,label:drawingStages[f.status].label,dir:f.dir,name:f.name,path:f.path,checker:f.checker,modified:f.modified,size:f.size||0}))
    .sort((a,b)=>drawingStages[a.status].rank-drawingStages[b.status].rank||a.path.localeCompare(b.path));
   const top=locations.reduce((best,l)=>drawingStages[l.status].rank>drawingStages[best].rank?l.status:best,locations[0].status);
   const perStage=new Map();for(const l of locations){if(!perStage.has(l.status))perStage.set(l.status,new Set());perStage.get(l.status).add(l.dir);}

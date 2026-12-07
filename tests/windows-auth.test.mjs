@@ -105,7 +105,7 @@ test('Windows sign-in on the server: IIS header, Users & access, closed tabs, au
   assert.equal((await get('/api/team','CEG-UKR\\olena')).status,200);
   const boss=await state('CEG-UKR\\ovv');assert.equal(boss.user.role,'Admin');assert.equal(boss.manageAccess,true);
   const list=await (await get('/api/access','CEG-UKR\\ovv')).json();
-  assert.deepEqual(list.tabs.map(t=>t[0]),['schedule','team','dialogs','activity']);
+  assert.deepEqual(list.tabs.map(t=>t[0]),['schedule','team','dialogs','activity','news']);
   const person=list.people.find(p=>p.id==='windows:ceg-ukr\\olena');assert.equal(person.role,'Planner');
   assert.equal((await post('/api/access',{id:person.id,role:'Viewer',hiddenTabs:['team'],version:person.version},'CEG-UKR\\olena',olena.csrf)).status,403,'a Planner cannot change access');
   const saved=await post('/api/access',{id:person.id,role:'Viewer',hiddenTabs:['team'],version:person.version},'CEG-UKR\\ovv',boss.csrf);assert.equal(saved.status,200);
