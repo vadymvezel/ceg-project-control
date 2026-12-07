@@ -792,3 +792,5 @@ body[data-env="test"]::before{background:#7c3aed}
 .sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 @media(max-width:1200px){.pv-metrics{grid-template-columns:repeat(3,1fr)}.pv-two{grid-template-columns:1fr}.pv-form{grid-template-columns:1fr 1fr}}
 #detail .pv-card .detail-category-scroll,#detail .pv-card .detail-people-scroll{max-height:none}.pv-two:has(>[hidden]){grid-template-columns:1fr}.pv-overall{display:flex;gap:8px;align-items:center}
+/* The B+ window scrolls as one page at every width (the rules above fit the old two-column view into the window). */
+#detail.pv-info .dialogbody{display:block;overflow-y:auto;overflow-x:hidden}

@@ -2,6 +2,9 @@
 
 Newest first. Each entry says what changed for users, then technical notes.
 
+## 2026-12-07 — project window scrolls on wide screens
+- **Fix:** on screens wider than 1200 px the new project window could not be scrolled, so the Production table, the hours timeline and the people charts below the first screen were out of reach. A rule left from the old two-column view kept the window body fixed; the new window now scrolls as one page at every width. Test in `tests/project-info.test.mjs`.
+
 ## 2026-12-06 — new project window (B+)
 - **New:** clicking a project opens a redesigned window. The dark header shows the team, client, start → expected finish and health, with **Production files ↗** (the Excel files now open in their own window) and **Edit**. Tabs: Overview, Erection, Production, People, Chat · N, Tasks · N, Issues · N (N = unread messages, open tasks, open issues).
 - **Overview:** six metrics; Erection packages with status, planned submission and the latest comment under each status (✎ Comment, saved in CEG One with author and date); Production masters and submission; Notes & next steps; the Production table; the hours timeline; who worked on which days; contributors.

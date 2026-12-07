@@ -71,3 +71,10 @@ test('status comments and category rows are stored, versioned and logged',async(
  const kinds=(await s.db.all("SELECT kind FROM events WHERE kind IN ('status-comment','category-status') ORDER BY id")).map(r=>r.kind);
  assert.deepEqual(kinds,['status-comment','status-comment','category-status','category-status']);
 });
+
+test('the project window scrolls as one page on wide screens too',async()=>{
+ const {readFile}=await import('node:fs/promises');
+ const css=await readFile(new URL('../public/style.css',import.meta.url),'utf8');
+ const old=css.indexOf('#detail[data-view="info"] .dialogbody{display:flex;flex-direction:column;overflow:hidden}'),fix=css.lastIndexOf('#detail.pv-info .dialogbody{display:block;overflow-y:auto');
+ assert.ok(fix>old,'the B+ rule comes after the old fit-to-window rule, so it wins');
+});
