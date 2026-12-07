@@ -102,7 +102,13 @@ CREATE TABLE IF NOT EXISTS project_category_status(code TEXT NOT NULL,category T
 CREATE TABLE IF NOT EXISTS drawing_seen(code TEXT NOT NULL,path TEXT NOT NULL,mark TEXT NOT NULL,status TEXT NOT NULL,size INTEGER NOT NULL DEFAULT 0,modified TEXT,seen_at TEXT NOT NULL,PRIMARY KEY(code,path));
 CREATE TABLE IF NOT EXISTS drawing_events(id ${ID},code TEXT NOT NULL,mark TEXT NOT NULL,category TEXT NOT NULL,kind TEXT NOT NULL,path TEXT NOT NULL,checker TEXT NOT NULL DEFAULT '',at TEXT NOT NULL,detected_at TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS drawing_events_at ON drawing_events(at,id);
-CREATE INDEX IF NOT EXISTS drawing_events_code ON drawing_events(code,at);`}
+CREATE INDEX IF NOT EXISTS drawing_events_code ON drawing_events(code,at);`},
+ // New people now start with only Chat open. Everyone who has already signed in keeps what they had: people with no
+ // access row yet get one with every tab open; people the administrator set to Chat only also lose the two tabs that
+ // came later (Project overview became closable, Activity is new).
+ {id:14,name:'access-existing-people-keep-their-tabs',sql:()=>`
+INSERT INTO access(account,role,hidden_tabs,version,updated_at) SELECT id,'Planner','[]',1,'${new Date().toISOString()}' FROM auth_users WHERE id NOT IN (SELECT account FROM access);
+UPDATE access SET hidden_tabs='["activity","news","overview","schedule","team"]',version=version+1 WHERE hidden_tabs='["activity","schedule","team"]';`}
 ];
 
 // Brings the database to the latest migration. Returns the ids that ran now.

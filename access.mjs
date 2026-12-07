@@ -1,12 +1,14 @@
 // Who may do and see what, set by the administrator inside the app (Users & access screen). Used with Windows sign-in:
 // the administrators are fixed in the server settings (CEG_ADMIN_ACCOUNTS) and cannot be granted here; everyone else
-// is a Planner with every tab open until the administrator changes it. Every change is in the Activity log.
+// is a Planner with only Chat open until the administrator opens more. Every change is in the Activity log.
 
-// Tabs the administrator can close for a person (keys = the page names of the browser). Project overview is always open;
-// Zoho connection and Users & access are for administrators only.
-export const tabs=[['schedule','Calendar schedule'],['team','Team'],['dialogs','Chat'],['activity','Activity log'],['news','Activity']];
+// Tabs the administrator can close for a person (keys = the page names of the browser). Zoho connection and Users & access
+// are for administrators only. Closing Project overview closes the page; the project list stays available to Chat.
+export const tabs=[['overview','Project overview'],['schedule','Calendar schedule'],['team','Team'],['dialogs','Chat'],['activity','Activity log'],['news','Activity']];
 const tabKeys=new Set(tabs.map(t=>t[0]));
 export const DEFAULT_ROLE='Planner';
+// A person the administrator has not set up yet sees only Chat; the administrator opens the rest in Users & access.
+export const DEFAULT_HIDDEN=tabs.map(t=>t[0]).filter(k=>k!=='dialogs').sort();
 // The tab a data request belongs to, or null when it serves every tab. GET /api/schedule?code= stays open: the project
 // card of Project overview shows the project's own chart from it.
 export function tabOf(method,path){
@@ -22,7 +24,7 @@ const parseTabs=text=>{try{const t=JSON.parse(text||'[]');return Array.isArray(t
 
 export function createAccess(store,{isAdmin}){
  const {db}=store;
- const shape=(id,row)=>({role:row?.role||DEFAULT_ROLE,hiddenTabs:parseTabs(row?.hidden_tabs),version:row?.version||0});
+ const shape=(id,row)=>({role:row?.role||DEFAULT_ROLE,hiddenTabs:row?.hidden_tabs!=null?parseTabs(row.hidden_tabs):[...DEFAULT_HIDDEN],version:row?.version||0});
  return {
   // Role and closed tabs of one account (auth_users id, e.g. "windows:ceg-ukr\\olena").
   async of(id){return shape(id,await db.get('SELECT role,hidden_tabs,version FROM access WHERE account=?',id));},

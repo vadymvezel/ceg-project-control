@@ -2,6 +2,11 @@
 
 Newest first. Each entry says what changed for users, then technical notes.
 
+## 2026-12-07 — new people start with only Chat
+- **Users & access:** a person who opens CEG One for the first time now sees only **Chat**. The administrator ticks the other tabs they need on Users & access. **Project overview** is now a column there too and can be closed; a person without it lands on Chat.
+- People who had already signed in keep the tabs they had. People the administrator had set to Chat only also have the two later tabs closed (Project overview and the new Activity), so they stay Chat only.
+- Technical: `access.mjs` `DEFAULT_HIDDEN` (every tab but `dialogs`) for a person with no access row; migration 14 gives existing people a row; `app.js` `firstOpen()` picks the first open page instead of always Project overview. Tests in `tests/access-defaults.test.mjs`, `tests/windows-auth.test.mjs`.
+
 ## 2026-12-07 — project window scrolls on wide screens
 - **Fix:** on screens wider than 1200 px the new project window could not be scrolled, so the Production table, the hours timeline and the people charts below the first screen were out of reach. A rule left from the old two-column view kept the window body fixed; the new window now scrolls as one page at every width. Test in `tests/project-info.test.mjs`.
 

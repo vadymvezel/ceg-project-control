@@ -38,7 +38,7 @@ IIS checks who the person is and tells the app; the app reads the person's name,
 
 **Who gets in.** Create one AD security group, e.g. `CEG-One-Users` (the name is set in step 3), and add the people or staff groups who may use CEG One; nested groups count. Anyone else is refused with "No access to CEG One". Do not use a primary group such as *Domain Users* in it: AD does not record primary-group membership in `memberOf`, so it is not found.
 
-**Roles.** The administrator is fixed in the settings (`CEG_ADMIN_ACCOUNTS`, e.g. `CEG-UKR\ovv`) and needs no group. Everyone else starts as **Planner** with every tab open. The administrator can, on **Users & access** in the app, make a person a Viewer or close tabs for them (Calendar schedule, Team, Chat, Activity log); it applies at once and is recorded in the Activity log. Nobody can be made Admin in the app.
+**Roles.** The administrator is fixed in the settings (`CEG_ADMIN_ACCOUNTS`, e.g. `CEG-UKR\ovv`) and needs no group. Everyone else starts as **Planner** with only **Chat** open. The administrator opens more tabs on **Users & access** in the app, or makes a person a Viewer (tabs: Project overview, Calendar schedule, Team, Chat, Activity log, Activity); it applies at once and is recorded in the Activity log. Nobody can be made Admin in the app.
 
 **IIS site** `https://ceg-one.ceg-ukr.local` (needs the *Windows Authentication*, *URL Rewrite* and *Application Request Routing* features):
 1. **Authentication:** *Windows Authentication* on, *Anonymous Authentication* off. Providers: Negotiate, then NTLM. For Kerberos, register the SPN `HTTP/ceg-one.ceg-ukr.local` for the account the site's authentication runs as (with kernel-mode authentication on, the server's computer account).

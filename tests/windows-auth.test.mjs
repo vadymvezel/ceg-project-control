@@ -8,7 +8,7 @@ import {mkdtempSync,rmSync,writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {createWindowsAuth,parseAccount} from '../windows-auth.mjs';
-import {tabOf} from '../access.mjs';
+import {tabOf,DEFAULT_HIDDEN} from '../access.mjs';
 import {requiredRole} from '../auth.mjs';
 import {newStore,onPostgres} from './fixtures.mjs';
 
@@ -47,7 +47,7 @@ test('Windows sign-in: entry group, fixed administrator, Planner by default, rol
  const boss=await auth.session(req('CEG-UKR\\OVV'));
  assert.equal(boss.role,'Admin','the administrator needs no group');assert.deepEqual(boss.hiddenTabs,[]);
  const olena=await auth.session(req('CEG-UKR\\Olena'));
- assert.equal(olena.role,'Planner','everyone else starts as Planner');assert.deepEqual(olena.hiddenTabs,[]);
+ assert.equal(olena.role,'Planner','everyone else starts as Planner');assert.deepEqual(olena.hiddenTabs,DEFAULT_HIDDEN,'with only Chat open');
  assert.equal(olena.name,'Олена Коваленко');assert.equal(olena.email,'olena@ceg-ukr.local');
  assert.equal(olena.login,'CEG-UKR\\olena');assert.equal(olena.account,'windows:ceg-ukr\\olena');assert.match(olena.csrf,/^[0-9a-f]{64}$/);
  assert.equal((await auth.session(req('ceg-ukr\\OLENA'))).csrf,olena.csrf,'same person, same token');assert.notEqual(boss.csrf,olena.csrf);
@@ -76,7 +76,7 @@ test('Windows sign-in: entry group, fixed administrator, Planner by default, rol
  await assert.rejects(auth.access.set('windows:ceg-ukr\\olena',{role:'Planner',hiddenTabs:['connection'],version:1}),/Unknown tab/);
  await assert.rejects(auth.access.set('windows:ceg-ukr\\someone',{role:'Planner',hiddenTabs:[],version:0}),e=>e.status===404);
  const change=JSON.parse((await store.db.get("SELECT message FROM events WHERE kind='access' ORDER BY id DESC")).message);
- assert.deepEqual(change,{person:'Олена Коваленко',account:'windows:ceg-ukr\\olena',before:{role:'Planner',hiddenTabs:[]},after:{role:'Viewer',hiddenTabs:['activity','team']}});
+ assert.deepEqual(change,{person:'Олена Коваленко',account:'windows:ceg-ukr\\olena',before:{role:'Planner',hiddenTabs:DEFAULT_HIDDEN},after:{role:'Viewer',hiddenTabs:['activity','team']}});
  const signins=(await store.db.all("SELECT message FROM events WHERE kind='signin' ORDER BY id")).map(e=>JSON.parse(e.message).account);
  assert.deepEqual(signins,['CEG-UKR\\ovv','CEG-UKR\\olena','CEG-UKR\\ivan'],'one sign-in entry per person, not per request');
 });
@@ -99,13 +99,13 @@ test('Windows sign-in on the server: IIS header, Users & access, closed tabs, au
   assert.equal((await get('/auth/logout','CEG-UKR\\olena')).status,303,'no Microsoft sign-in pages in this mode');
   const olena=await state('CEG-UKR\\olena');
   assert.equal(olena.auth,'windows');assert.equal(olena.manageAccess,false);
-  assert.deepEqual(olena.user,{name:'Олена Коваленко',email:'olena@ceg-ukr.local',role:'Planner',login:'CEG-UKR\\olena',hiddenTabs:[]});
+  assert.deepEqual(olena.user,{name:'Олена Коваленко',email:'olena@ceg-ukr.local',role:'Planner',login:'CEG-UKR\\olena',hiddenTabs:DEFAULT_HIDDEN});
   assert.equal((await get('/api/access','CEG-UKR\\olena')).status,403,'only the administrator sees Users & access');
   assert.equal((await get('/api/connection','CEG-UKR\\olena')).status,403,'and the Zoho connection');
-  assert.equal((await get('/api/team','CEG-UKR\\olena')).status,200);
+  assert.equal((await get('/api/team','CEG-UKR\\olena')).status,403,'a new person has only Chat open');
   const boss=await state('CEG-UKR\\ovv');assert.equal(boss.user.role,'Admin');assert.equal(boss.manageAccess,true);
   const list=await (await get('/api/access','CEG-UKR\\ovv')).json();
-  assert.deepEqual(list.tabs.map(t=>t[0]),['schedule','team','dialogs','activity','news']);
+  assert.deepEqual(list.tabs.map(t=>t[0]),['overview','schedule','team','dialogs','activity','news']);
   const person=list.people.find(p=>p.id==='windows:ceg-ukr\\olena');assert.equal(person.role,'Planner');
   assert.equal((await post('/api/access',{id:person.id,role:'Viewer',hiddenTabs:['team'],version:person.version},'CEG-UKR\\olena',olena.csrf)).status,403,'a Planner cannot change access');
   const saved=await post('/api/access',{id:person.id,role:'Viewer',hiddenTabs:['team'],version:person.version},'CEG-UKR\\ovv',boss.csrf);assert.equal(saved.status,200);
