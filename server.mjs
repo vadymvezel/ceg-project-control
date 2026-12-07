@@ -39,7 +39,7 @@ const auth=authFromEnv({store,publicUrl:origin,dataDir,listen,envName:env.name})
 if(!['127.0.0.1','::1','localhost'].includes(listen)&&!auth&&process.env.CEG_ALLOW_NO_AUTH!=='1'){console.error(`Refusing to listen on ${listen} without sign-in. Set CEG_AUTH=windows or CEG_AUTH=entra (see docs/SERVER_SETUP.md), or CEG_ALLOW_NO_AUTH=1 for a closed pilot.`);process.exit(2);}
 // Outside production every page carries a coloured "DEVELOPMENT"/"TEST" ribbon so nobody mistakes a copy for the real data.
 const indexHtml=()=>{const html=readFileSync(join(dir,'public','index.html'),'utf8');return env.name==='production'?html:html.replace('<body ',`<body data-env="${env.name}" `);};
-const calendarStore=createScheduleStore(store),teamStore=createTeamStore(store),people=createPeople(store),dialogs=createDialogs(store,people),chat=await createChat(store,people),assignNotifier=createAssignmentNotifier({people,chat}),projectStatus=createProjectStatus(store,people),elementFiles=createElementFiles(store),notifyFeed=createNotifyFeed(store,people);
+const calendarStore=createScheduleStore(store),teamStore=createTeamStore(store),people=createPeople(store),dialogs=createDialogs(store,people),chat=await createChat(store,people),assignNotifier=createAssignmentNotifier({people,chat}),projectStatus=createProjectStatus(store,people),elementFiles=createElementFiles(store),notifyFeed=createNotifyFeed(store,people,chat.canOpen);
 // Who writes in Chat and Dialogs: the signed-in person, or on the single-PC version the one local user (CEG_LOCAL_USER, default the Windows account name).
 const localName=process.env.CEG_LOCAL_USER||userInfo().username||'Local user';
 const personOf=user=>user?people.ensure({account:user.account||'entra:'+user.id,name:user.name,email:user.email,role:user.role}):people.ensure({account:'local',name:localName,role:'Admin'});
@@ -234,6 +234,7 @@ async function route(req,res,u,mode,user){
      return send(res,200,{categories:zoho,packages:chat.standardElements(),note:zoho.length?'':'This project has no element lists in Zoho yet, so only the standard precast types are offered.'});
     }
     if(route==='/info')return send(res,200,chat.info(q.id));
+    if(route==='/members')return send(res,200,chat.members(q.user,q.id));
     if(route==='/element-notes')return send(res,200,chat.elementNotes(q.user,q.code));
     if(route==='/tasks')return send(res,200,chat.tasks(q.user,q.scope));
     if(route==='/task')return send(res,200,chat.task(q.user,q.id));
@@ -263,6 +264,7 @@ async function route(req,res,u,mode,user){
     if(route==='/message/task')return send(res,200,chat.taskFromMessage(b));
     if(route==='/message/delete')return send(res,200,chat.deleteMessage(b));
     if(route==='/rename')return send(res,200,chat.rename(b));
+    if(route==='/members')return send(res,200,chat.setMembers(b));
     if(route==='/delete')return send(res,200,chat.remove(b));
     if(route==='/production')return send(res,200,chat.createProduction({by:b.user,parentId:b.parentId,names:Array.isArray(b.names)?b.names:[]}));
     if(route==='/channels')return send(res,200,chat.create({by:b.user,code:b.code,names:Array.isArray(b.names)?b.names:[]}));

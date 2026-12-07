@@ -4,7 +4,8 @@
 const preview=text=>String(text||'').replace(/!\[[^\]]*\]\([^)]*\)/g,'[image]').replace(/\s+/g,' ').trim().slice(0,140);
 const escapeRe=s=>s.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
 
-export function createNotifyFeed(store,people){
+// canOpen(person, channelId): false for a chat the person is not a member of (its @mentions do not reach them).
+export function createNotifyFeed(store,people,canOpen=async()=>true){
  const {db}=store;
  const maxId=async table=>Number((await db.get(`SELECT MAX(id) m FROM ${table}`))?.m||0);
  // me: the person's handle; cursor: {d, c} from the previous answer; chat: false when the Chat tab is closed for them.
@@ -25,6 +26,7 @@ export function createNotifyFeed(store,people){
     nextC=Math.max(nextC,m.id);if(m.author===me)continue;
     const dm=m.kind==='dm'&&String(m.dm_key||'').split('|').includes(me);
     if(!dm&&!(m.kind!=='dm'&&mention.test(m.body)))continue;
+    if(!dm&&!await canOpen(me,m.channel_id))continue;
     const from=await nameOf(m.author);
     items.push({key:'c'+m.id,kind:dm?'dm':'mention',from,title:dm?'Direct message':`#${m.name}${m.code?' · '+m.code:''}`,text:preview(m.body),at:m.created_at,open:{chat:dm?{type:'dm',with:m.author}:{type:'channel',id:m.channel_id}}});
    }

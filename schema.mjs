@@ -108,7 +108,10 @@ CREATE INDEX IF NOT EXISTS drawing_events_code ON drawing_events(code,at);`},
  // came later (Project overview became closable, Activity is new).
  {id:14,name:'access-existing-people-keep-their-tabs',sql:()=>`
 INSERT INTO access(account,role,hidden_tabs,version,updated_at) SELECT id,'Planner','[]',1,'${new Date().toISOString()}' FROM auth_users WHERE id NOT IN (SELECT account FROM access);
-UPDATE access SET hidden_tabs='["activity","news","overview","schedule","team"]',version=version+1 WHERE hidden_tabs='["activity","schedule","team"]';`}
+UPDATE access SET hidden_tabs='["activity","news","overview","schedule","team"]',version=version+1 WHERE hidden_tabs='["activity","schedule","team"]';`},
+ // Members of a chat (a project or the workspace, with all its channels). No members = open to everyone with Chat.
+ {id:15,name:'chat-members',sql:()=>`
+CREATE TABLE IF NOT EXISTS chat_members(channel_id INTEGER NOT NULL,"user" TEXT NOT NULL,added_by TEXT NOT NULL,added_at TEXT NOT NULL,PRIMARY KEY(channel_id,"user"));`}
 ];
 
 // Brings the database to the latest migration. Returns the ids that ran now.
@@ -130,5 +133,5 @@ export async function migrate(db){
  return ran;
 }
 // Tables in the order a full copy must follow; the copy tool and the checks use it.
-export const tables=['manual','auto','records','events','meta','catalog','comments','calendar_forecasts','team_assignments','team_people','team_timeoff','team_holidays','dialog_threads','dialog_messages','dialog_reads','dialog_notifications','chat_channels','chat_messages','chat_reads','chat_tasks','chat_reactions','chat_files','chat_pinned','element_notes','element_files','element_flags','project_status_comments','project_category_status','drawing_seen','drawing_events','drawing_moves','people','auth_users','auth_sessions','access'];
+export const tables=['manual','auto','records','events','meta','catalog','comments','calendar_forecasts','team_assignments','team_people','team_timeoff','team_holidays','dialog_threads','dialog_messages','dialog_reads','dialog_notifications','chat_channels','chat_messages','chat_reads','chat_tasks','chat_reactions','chat_files','chat_pinned','chat_members','element_notes','element_files','element_flags','project_status_comments','project_category_status','drawing_seen','drawing_events','drawing_moves','people','auth_users','auth_sessions','access'];
 export const identityTables=['events','comments','team_assignments','team_timeoff','dialog_threads','dialog_messages','dialog_notifications','chat_channels','chat_messages','chat_tasks','chat_files','element_files','drawing_moves','project_status_comments','drawing_events'];

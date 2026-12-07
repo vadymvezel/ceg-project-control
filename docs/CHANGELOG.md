@@ -2,6 +2,11 @@
 
 Newest first. Each entry says what changed for users, then technical notes.
 
+## 2026-12-07 — members of project chats
+- **Chat:** the administrator chooses who is in a project chat (👥 next to the project in the Chat list, or **Members** in the ⋯ menu of a channel). A chat with members — the project with all its channels, Tickets and element channels included — is seen only by its members and the administrator; it shows a 🔒 in the list. Nobody ticked = open to everyone with the Chat tab, as before, so existing chats do not change until members are set. The workspace chat (CEG-UKRAINE) can be limited the same way.
+- A non-member does not see the chat's messages, tasks, search results or element comments, cannot write there, and gets no @all / @mention pop-ups from it. Every change of members is in the Activity log.
+- Technical: migration 15 (`chat_members`), `chat.members` / `chat.setMembers` / `chat.canOpen`, routes `GET|POST /api/chat/members`; `notify.mjs` asks `canOpen` before a mention pop-up. Tests in `tests/chat-members.test.mjs`.
+
 ## 2026-12-07 — new people start with only Chat
 - **Users & access:** a person who opens CEG One for the first time now sees only **Chat**. The administrator ticks the other tabs they need on Users & access. **Project overview** is now a column there too and can be closed; a person without it lands on Chat.
 - People who had already signed in keep the tabs they had. People the administrator had set to Chat only also have the two later tabs closed (Project overview and the new Activity), so they stay Chat only.

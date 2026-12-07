@@ -817,3 +817,4 @@ body[data-env="test"]::before{background:#7c3aed}
 @media(max-width:1000px){.nw-cat{grid-template-columns:1fr}.nw-cat-name{border-right:0}.nw-col+.nw-col{border-left:0;border-top:1px solid #eef2f7}.nw-stats{grid-template-columns:1fr 1fr}}
 /* The B+ window scrolls as one page at every width (the rules above fit the old two-column view into the window). */
 #detail.pv-info .dialogbody{display:block;overflow-y:auto;overflow-x:hidden}
+.chat-lock{font-size:11px;margin-left:4px;opacity:.75}

@@ -248,7 +248,7 @@ export function createChat({api,projects,core,onOpenProject,onOpenElements}){
   const row=(c,g,sym)=>{const kids=c.children||[],has=kids.length>0,open=!collapsed.has(c.id);
    return `<div class="chat-sub"><div class="chat-subrow">${has?`<button class="chat-caret small" data-toggle="${c.id}" aria-label="${open?'Collapse':'Expand'} ${esc(c.name)}" aria-expanded="${open}">${open?'▾':'▸'}</button>`:'<span class="chat-caret small"></span>'}<button class="chat-child ${isOpen({type:'channel',id:c.id})?'active':''}" data-open="${c.id}"><span class="chat-hash">${sym}</span><span>${esc(c.name)}</span>${slotBadge({type:'channel',id:c.id})}${has&&!open?badge(c.unread+kids.reduce((s,z)=>s+z.unread,0)):badge(c.unread)}</button>${c.production&&tree.canManage?`<button class="chat-add" data-prod="${c.id}" data-code="${esc(g.code)}" title="Add element channels (DT's, Walls…)" aria-label="Add element channels under ${esc(c.name)}">+</button>`:''}${acts(c.id,c.name)}</div>${has&&open?`<div class="chat-grand">${kids.map(x=>row(x,g,'›')).join('')}</div>`:''}</div>`;};
   $('#chTree').innerHTML=tree.groups.map(g=>{const open=!collapsed.has(g.id),sum=g.unread+g.children.reduce((s,c)=>s+c.unread+c.children.reduce((y,z)=>y+z.unread,0),0);
-   return `<div class="chat-group"><div class="chat-grow ${isOpen({type:'channel',id:g.id})?'active':''}"><button class="chat-caret" data-toggle="${g.id}" aria-label="${open?'Collapse':'Expand'} ${esc(g.name)}" aria-expanded="${open}">${open?'▾':'▸'}</button><button class="chat-gname" data-open="${g.id}" title="${esc(g.name)}"><span class="chat-gico">${g.code?'P':'C'}</span><span>${esc(g.name)}</span>${slotBadge({type:'channel',id:g.id})}${open?badge(g.unread):badge(sum)}</button>${tree.canManage?`<button class="chat-add" data-add="${esc(g.code)}" title="Add channel here" aria-label="Add channel to ${esc(g.name)}">+</button>`:''}${acts(g.id,g.name)}</div>
+   return `<div class="chat-group"><div class="chat-grow ${isOpen({type:'channel',id:g.id})?'active':''}"><button class="chat-caret" data-toggle="${g.id}" aria-label="${open?'Collapse':'Expand'} ${esc(g.name)}" aria-expanded="${open}">${open?'▾':'▸'}</button><button class="chat-gname" data-open="${g.id}" title="${esc(g.name)}"><span class="chat-gico">${g.code?'P':'C'}</span><span>${esc(g.name)}</span>${g.members?.length?`<span class="chat-lock" title="${g.members.length} member${g.members.length===1?'':'s'}: only they see this chat">🔒</span>`:''}${slotBadge({type:'channel',id:g.id})}${open?badge(g.unread):badge(sum)}</button>${tree.canManage?`<button class="chat-add" data-members="${g.id}" title="Members" aria-label="Members of ${esc(g.name)}">👥</button>`:''}${tree.canManage?`<button class="chat-add" data-add="${esc(g.code)}" title="Add channel here" aria-label="Add channel to ${esc(g.name)}">+</button>`:''}${acts(g.id,g.name)}</div>
    ${open?`<div class="chat-children">${g.code?`<button type="button" class="chat-child chat-ptasks ${mode==='tasks'&&taskProject===g.code?'active':''}" data-ptasks="${esc(g.code)}"><span class="chat-ico">☑</span><span><b>Tasks</b></span>${badge(g.tasks)}</button><button type="button" class="chat-child chat-ptasks ${mode==='issues'&&issueProject===g.code?'active':''}" data-pissues="${esc(g.code)}"><span class="chat-ico">⚑</span><span><b>Issues</b></span>${badge(g.issues)}</button>`:''}${g.children.map(c=>row(c,g,'#')).join('')||'<p class="chat-none">No sub-channels yet</p>'}</div>`:''}</div>`;}).join('')||'<p class="chat-none">No channels yet. Create the first one.</p>';
   $('#chDms').innerHTML=dms.map(dmRow).join('')||'<p class="chat-none">No one else yet.</p>';
   $$('#chTree [data-toggle]').forEach(b=>b.onclick=()=>{const id=Number(b.dataset.toggle);collapsed.has(id)?collapsed.delete(id):collapsed.add(id);saveCollapsed();renderNav();});
@@ -257,6 +257,7 @@ export function createChat({api,projects,core,onOpenProject,onOpenElements}){
    $$('#chTree [data-ptasks]').forEach(b=>b.onclick=()=>select({type:'tasks',code:b.dataset.ptasks}));
    $$('#chTree [data-add]').forEach(b=>b.onclick=()=>openCreate(b.dataset.add));
   $$('#chTree [data-edit]').forEach(b=>b.onclick=()=>openRename(Number(b.dataset.edit)));
+  $$('#chTree [data-members]').forEach(b=>b.onclick=()=>openMembers(Number(b.dataset.members)));
   $$('#chTree [data-del]').forEach(b=>b.onclick=()=>openDelete(Number(b.dataset.del)));
   $$('#chTree [data-prod]').forEach(b=>b.onclick=()=>openProduction(Number(b.dataset.prod),b.dataset.code));
   $$('.chat-side-scroll [data-dm]').forEach(b=>b.onclick=()=>select({type:'dm',with:b.dataset.dm}));$$('#chPins [data-open],#chFound [data-open]').forEach(b=>b.onclick=()=>select({type:'channel',id:Number(b.dataset.open)}));
@@ -301,7 +302,7 @@ export function createChat({api,projects,core,onOpenProject,onOpenElements}){
   el.querySelector('[data-pinchat]').onclick=()=>pinChat(k,!(tree.pins||[]).includes(k));
   el.querySelector('[data-more]').onclick=e=>{const r=e.currentTarget.getBoundingClientRect(),on=(tree.pins||[]).includes(k);messageMenu(r.right-200,r.bottom+4,{items:[
    project&&!isDm?{icon:'↗',label:'Open project '+c.code,run:()=>onOpenProject?.(c.code)}:null,spec?{icon:'▦',label:spec.name?'Element list: '+spec.name:'Element counts',run:()=>onOpenElements?.(c.code,spec.name)}:null,{icon:'📌',label:on?'Unpin chat':'Pin chat',run:()=>pinChat(k,!on)},
-   isDm?null:{icon:'✎',label:'Rename channel',run:()=>openRename(c.id)},{icon:'⌕',label:'Search messages',run:()=>{const s=$('#chSearch');s?.focus();}},
+   isDm?null:{icon:'✎',label:'Rename channel',run:()=>openRename(c.id)},isDm?null:{icon:'👥',label:'Members',run:()=>openMembers(c.id)},{icon:'⌕',label:'Search messages',run:()=>{const s=$('#chSearch');s?.focus();}},
    {icon:'×',label:'Close column',run:()=>closePane(i)},isDm||!tree.canManage?null:{icon:'🗑',label:'Delete channel',danger:true,run:()=>openDelete(c.id)}]});};
   el.querySelectorAll('[data-insert]').forEach(b=>b.onclick=()=>{const t=b.dataset.insert,at=ta.selectionStart??ta.value.length,pre=ta.value.slice(0,at),gap=pre&&!/\s$/.test(pre)?' ':'';ta.setRangeText(gap+t,at,ta.selectionEnd??at,'end');ta.focus();ta.dispatchEvent(new Event('input',{bubbles:true}));});el.querySelectorAll('[data-from]').forEach(b=>b.onclick=()=>select({type:'channel',id:Number(b.dataset.from)}));el.querySelector('[data-project]')?.addEventListener('click',()=>onOpenProject?.(c.code));
   attachMentions(ta,{people:()=>users.filter(u=>u.id!==me).map(u=>({handle:u.handle||u.id,name:u.name})),channel:()=>!isDm,onChange:v=>{drafts[k]=v;}});
@@ -411,6 +412,24 @@ export function createChat({api,projects,core,onOpenProject,onOpenElements}){
   $('#chClose').onclick=$('#chCancel').onclick=()=>{modal.hidden=true;};modal.onclick=e=>{if(e.target===modal)modal.hidden=true;};
   const save=async()=>{try{await api('/api/chat/rename',{user:me,id,name:input.value});modal.hidden=true;await loadTree();renderMain();}catch(err){$('#chError').textContent=err.message;}};
   $('#chGo').onclick=save;input.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();save();}};
+ }
+ // Members of a project chat (or the workspace chat) with all its channels. Only the administrator changes them;
+ // with nobody ticked the chat is open to everyone who has the Chat tab.
+ async function openMembers(id){
+  const modal=$('#chModal');let info;try{info=await api('/api/chat/members?id='+id);}catch(e){alert(e.message);return;}
+  const people=[{user:me,name:'You'},...(tree.dms||[])].sort((a,b)=>a.user===me?-1:b.user===me?1:a.name.localeCompare(b.name)),on=new Set(info.members.map(m=>m.id));
+  const edit=info.canManage;
+  const draw=()=>{
+   const chip=p=>`<label class="chat-chip"><input type="checkbox" value="${esc(p.user)}" ${on.has(p.user)?'checked':''} ${edit?'':'disabled'}><span>${esc(p.name)}</span></label>`;
+   modal.innerHTML=`<div class="chat-dialog" role="dialog" aria-modal="true" aria-label="Chat members"><div class="chat-dialog-head"><h2>Members · ${esc(info.name)}</h2><button class="chat-x" id="chClose" aria-label="Close">×</button></div>
+    <p class="chat-hint">${on.size?`Only the ticked people (${on.size}) and the administrator see this chat and all its channels.`:'Nobody ticked: everyone who has the Chat tab sees this chat.'}</p>
+    <div class="chat-chips">${(edit?people:people.filter(p=>on.has(p.user))).map(chip).join('')||'<p class="chat-none">Open to everyone.</p>'}</div>
+    <p class="dlg-error" id="chError" role="alert"></p><div class="dlg-compose-actions"><span>${edit&&on.size?'<button class="button" id="chAll" type="button">Open to everyone</button>':''}</span><span><button class="button" id="chCancel" type="button">${edit?'Cancel':'Close'}</button>${edit?' <button class="primary" id="chGo">Save</button>':''}</span></div></div>`;
+   modal.hidden=false;$('#chClose').onclick=$('#chCancel').onclick=()=>{modal.hidden=true;};modal.onclick=e=>{if(e.target===modal)modal.hidden=true;};
+   $$('#chModal .chat-chip input').forEach(i=>i.onchange=()=>{i.checked?on.add(i.value):on.delete(i.value);draw();});
+   const all=$('#chAll');if(all)all.onclick=()=>{on.clear();draw();};
+   const go=$('#chGo');if(go)go.onclick=async()=>{try{await api('/api/chat/members',{user:me,id:info.id,members:[...on]});modal.hidden=true;await loadTree();}catch(err){$('#chError').textContent=err.message;}};
+  };draw();
  }
  async function openDelete(id){
   const c=findCh(id),modal=$('#chModal');if(!c)return;let info={channels:1,messages:0};try{info=await api('/api/chat/info?id='+id);}catch{}
