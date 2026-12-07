@@ -23,7 +23,7 @@ test('element sub-channels only under Tickets; Columns/Beams/Production are not 
  await assert.rejects(chat.createProduction({by:'you',parentId:tickets.id,names:["dt's"]}),/already exists/);
  const erection=g.children.find(c=>c.name==='Erection');await assert.rejects(chat.createProduction({by:'you',parentId:erection.id,names:['x']}),/Tickets/);
  await assert.rejects(chat.createProduction({by:'you',parentId:t.children[0].id,names:['x']}),/Tickets/);});
-test('messages from sub-channels roll up into the parent Tickets channel with their source',async()=>{const {chat}=await make();const g=(await chat.tree('you')).groups.find(x=>x.code);if(!g)return;const tickets=g.children.find(c=>c.name==='Tickets');
+test('messages from sub-channels roll up into the parent Tickets channel with their source',async()=>{const {chat}=await make();const g=(await chat.tree('you')).groups.find(x=>x.code);if(!g)return;const tickets=g.children.find(c=>c.name==='Tickets');await chat.setMembers({user:'you',id:g.id,members:['master']});
  const r=await chat.createProduction({by:'you',parentId:tickets.id,names:["DT's",'Walls']});const [dt,wall]=r.created;
  await chat.send({user:'you',id:tickets.id,body:'own'});await chat.send({user:'you',id:dt,body:'from dt'});await chat.send({user:'master',id:wall,body:'from wall'});
  const p=await chat.messages('you',tickets.id);assert.equal(p.rollup,true);assert.deepEqual(p.messages.map(m=>m.body),['own','from dt','from wall']);assert.deepEqual(p.messages.map(m=>m.source_name),[null,"DT's",'Walls']);

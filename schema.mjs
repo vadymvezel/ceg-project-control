@@ -111,7 +111,10 @@ INSERT INTO access(account,role,hidden_tabs,version,updated_at) SELECT id,'Plann
 UPDATE access SET hidden_tabs='["activity","news","overview","schedule","team"]',version=version+1 WHERE hidden_tabs='["activity","schedule","team"]';`},
  // Members of a chat (a project or the workspace, with all its channels). No members = open to everyone with Chat.
  {id:15,name:'chat-members',sql:()=>`
-CREATE TABLE IF NOT EXISTS chat_members(channel_id INTEGER NOT NULL,"user" TEXT NOT NULL,added_by TEXT NOT NULL,added_at TEXT NOT NULL,PRIMARY KEY(channel_id,"user"));`}
+CREATE TABLE IF NOT EXISTS chat_members(channel_id INTEGER NOT NULL,"user" TEXT NOT NULL,added_by TEXT NOT NULL,added_at TEXT NOT NULL,PRIMARY KEY(channel_id,"user"));`},
+ // The role of a member in a project chat (Project leader, Modeller, … or the administrator's own words).
+ {id:16,name:'chat-member-roles',sql:()=>`
+ALTER TABLE chat_members ADD COLUMN role TEXT;`}
 ];
 
 // Brings the database to the latest migration. Returns the ids that ran now.

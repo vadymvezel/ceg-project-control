@@ -71,7 +71,7 @@ Comments are kept per section (`erection:<stage>`, `phase:<id>`, `masters`, `pro
 | dialogs / chat tables | Messages, chat tasks, reactions, pinned messages | Users |
 | `chat_files` | Files attached in Chat (base64, up to 10 MB each) | Users |
 | `chat_pinned` | Chats each person pinned to their own Pins list (`channel:<id>` or `dm:<user>`) | Users |
-| `chat_members` | Members of a project chat or the workspace chat (root channel id, person). A chat with members is seen only by them and the administrator; none = open to everyone with the Chat tab | Users |
+| `chat_members` | Members of a project chat or the workspace chat (root channel id, person). A chat with members is seen only by them and the administrator; none = a project chat is seen only by the administrator, the workspace chat by everyone with the Chat tab | Users |
 | `element_files` | Excel files of a project's element register (`production` from Revit, `plates`): the original file (base64), its rows read out (JSON), Active / Outdated / Inactive, `version`. Read by `xlsx.mjs` with the shared rules in `public/element-files.js` | Users |
 | `drawing_moves` | Drawing PDFs moved between folders of a project's `~Production` by an Admin: from / to path, who and when, the batch, and who moved it back. A replaced PDF (moved to `Void` first) is a second row of the same batch. Lets a batch be moved back. Moves are done by `drawings.mjs` (`planMoves`, `moveDrawing`, `replaceDrawing`) | Users |
 | `element_flags` | Manual ticks on an element mark of a project (`ovv` = OVV checked): value, who and when, `version` guards edits. Drawing PDFs are not stored: `drawings.mjs` reads them from the project's `~Production` folder (read only) | Users |

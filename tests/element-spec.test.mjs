@@ -30,6 +30,7 @@ test('element stage is the furthest step reached',()=>{
 const project=async()=>{const s=await seedPeople(await newStore()),chat=await createChat(s),p=(await s.catalog('live'))[0];if(!p)return null;
  let g=(await chat.tree('you')).groups.find(x=>x.code===p[0]);if(!g){await chat.create({by:'you',code:p[0],names:['Tickets']});g=(await chat.tree('you')).groups.find(x=>x.code===p[0]);}
  const tickets=g.children.find(c=>c.production);await chat.createProduction({by:'you',parentId:tickets.id,names:["DT's",'Walls']});
+ await chat.setMembers({user:'you',id:g.id,members:['master','vadym']});
  g=(await chat.tree('you')).groups.find(x=>x.code===p[0]);return {s,chat,code:p[0],group:g,tickets:g.children.find(c=>c.production)};};
 
 test('a comment on a mark goes to its category channel (else Tickets); all comments of a mark are listed',async t=>{

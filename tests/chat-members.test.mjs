@@ -45,3 +45,39 @@ test('an @all mention in a closed chat does not notify a non-member',async()=>{
  assert.equal((await feed('master',start)).items.length,0);
  assert.equal((await feed('you',start)).items.length,1,'the administrator sees every chat');
 });
+
+test('a project chat without members is seen only by the administrator; the workspace chat stays open',async()=>{
+ const {s,chat}=await make(),at=new Date().toISOString();
+ const pid=await s.db.insert("INSERT INTO chat_channels(parent_id,kind,code,name,created_by,created_at) VALUES(NULL,'channel','99999','99999 Test Garage','you',?)",at);
+ const sub=await s.db.insert("INSERT INTO chat_channels(parent_id,kind,code,name,created_by,created_at) VALUES(?,'channel','99999','Erection','you',?)",pid,at);
+ assert.ok(!(await groupNames(chat,'master')).includes('99999 Test Garage'),'no members: closed to everyone else');
+ assert.ok((await groupNames(chat,'you')).includes('99999 Test Garage'),'the administrator sees it');
+ assert.ok((await groupNames(chat,'master')).includes('CEG-UKRAINE'),'the workspace chat stays open');
+ await assert.rejects(chat.messages('master',sub),e=>e.status===403);
+ await assert.rejects(chat.elementComment({user:'master',code:'99999',element:'T-1',category:'TEE',body:'x'}),e=>e.status===403,'no comments into a chat one cannot see');
+ await chat.setMembers({user:'you',id:pid,members:['master']});
+ assert.ok((await groupNames(chat,'master')).includes('99999 Test Garage'));assert.ok(!(await groupNames(chat,'vadym')).includes('99999 Test Garage'));
+ assert.equal((await chat.members('master',pid)).code,'99999');
+ await chat.setMembers({user:'you',id:pid,members:[]});
+ assert.ok(!(await groupNames(chat,'master')).includes('99999 Test Garage'),'unticking everyone closes it again');
+ assert.match((await s.db.get("SELECT message FROM events WHERE kind='chat' ORDER BY id DESC")).message,/administrator only/);
+});
+
+test('members carry up to two roles: from the list or the administrator\'s own words; everyone in the chat sees them',async()=>{
+ const {s,chat}=await make(),g=(await chat.tree('you')).groups.find(x=>!x.code);
+ await chat.setMembers({user:'you',id:g.id,members:[{id:'vadym',roles:['Project leader','Checker']},{id:'master',role:'  Rebar   detailer '},'you']});
+ const info=await chat.members('you',g.id);
+ assert.deepEqual(info.members.map(m=>[m.id,m.roles,m.role]),[['master',['Rebar detailer'],'Rebar detailer'],['vadym',['Project leader','Checker'],'Project leader · Checker'],['you',[],'']]);
+ assert.deepEqual(info.roles,['Project leader','Modeller','Detailer','BIM Support','Project coordinator','Checker']);assert.equal(info.maxRoles,2);
+ await assert.rejects(chat.setMembers({user:'you',id:g.id,members:[{id:'vadym',roles:['Modeller','Checker','Detailer']}]}),/Up to 2 roles/);
+ const r=await chat.setMembers({user:'you',id:g.id,members:[{id:'vadym',roles:['Checker']},{id:'master',roles:['Rebar detailer']},{id:'you',roles:[]}]});
+ assert.deepEqual(r.changed,['vadym']);assert.deepEqual(r.added,[]);
+ assert.match((await s.db.get("SELECT message FROM events WHERE kind='chat' ORDER BY id DESC")).message,/role changed: vadym \(Checker\)/);
+ assert.equal((await chat.members('vadym',g.id)).members.find(m=>m.id==='vadym').role,'Checker','members see the roles');
+ const team=(await chat.tree('vadym')).groups.find(x=>x.id===g.id).team;
+ assert.deepEqual(team.map(m=>[m.id,m.roles]),[['master',['Rebar detailer']],['vadym',['Checker']],['you',[]]],'the chat list carries names and roles for the line under the chat name');
+ await chat.setMembers({user:'you',id:g.id,members:[{id:'vadym',roles:['x'.repeat(80)]}]});
+ assert.equal((await chat.members('you',g.id)).members[0].roles[0].length,40,'own words up to 40 characters');
+ await s.db.run('UPDATE chat_members SET role=? WHERE channel_id=?','Modeller',g.id);
+ assert.deepEqual((await chat.members('you',g.id)).members[0].roles,['Modeller'],'a single plain role from before still reads');
+});

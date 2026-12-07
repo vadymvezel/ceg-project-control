@@ -3,6 +3,11 @@
 import {createPeople} from './people.mjs';
 import {matchElementCategories} from './public/project-data.js';
 export const workspaceChannel={name:'CEG-UKRAINE',presets:['General','Tekla','Revit','Design','Info']};
+// Roles a member can have in a project chat; the administrator may also write another one.
+export const memberRoles=['Project leader','Modeller','Detailer','BIM Support','Project coordinator','Checker'];
+const MAX_ROLES=2;
+// chat_members.role holds a JSON list of up to two roles (a plain text from before is one role).
+const rolesOf=text=>{const t=String(text||'').trim();if(!t)return [];if(t.startsWith('[')){try{const a=JSON.parse(t);if(Array.isArray(a))return a.map(String).filter(Boolean);}catch{}}return [t];};
 export const projectPresets=['Tickets','Erection','Incoming','Plates'];
 // “Tickets” is the production channel: its sub-channels are the precast elements being produced.
 export const standardElements=["DT's",'Walls','Ramp walls','Columns','Beams','Spandrels','Slabs','Stairs'];
@@ -36,13 +41,17 @@ export async function createChat(store,people=createPeople(store)){
  const priorities=['Low','Normal','High','Urgent'],statuses=['Open','Done','Rejected'];
  const userName=id=>people.name(id);
  // Members: a chat (a project or the workspace, with all its channels) with members is seen only by them and the
- // administrator; a chat without members is open to everyone who has the Chat tab.
+ // administrator. A project chat without members is seen only by the administrator; the workspace chat (CEG-UKRAINE)
+ // without members is open to everyone who has the Chat tab.
  const rootOf=async c=>{let x=c;while(x.parent_id)x=await channel(x.parent_id);return x;};
+ // Members with names and roles, for the line under a chat's name that everyone in it sees.
+ const teamOf=async rootId=>Promise.all((await db.all('SELECT "user",role FROM chat_members WHERE channel_id=? ORDER BY "user"',rootId)).map(async r=>({id:r.user,name:await userName(r.user),roles:rolesOf(r.role)})));
  const membersOf=async rootId=>(await db.all('SELECT "user" FROM chat_members WHERE channel_id=? ORDER BY "user"',rootId)).map(r=>r.user);
  // Root channel ids a person may not open (none for the administrator).
  const closedFor=async by=>{const out=new Set();if(await isManager(by))return out;const per=new Map();
   for(const r of await db.all('SELECT channel_id,"user" FROM chat_members ORDER BY channel_id'))(per.get(r.channel_id)||per.set(r.channel_id,new Set()).get(r.channel_id)).add(r.user);
-  for(const [id,users] of per)if(!users.has(by))out.add(id);return out;};
+  for(const r of await db.all("SELECT id,code FROM chat_channels WHERE kind='channel' AND parent_id IS NULL ORDER BY id")){const users=per.get(r.id);if(users?!users.has(by):!!r.code)out.add(r.id);}
+  return out;};
  const access=async(by,c)=>{if(c.kind==='dm'){if(!c.dm_key.split('|').includes(by))throw bad('Not your conversation',403);return;}
   if((await closedFor(by)).has((await rootOf(c)).id))throw bad('You are not a member of this chat. The administrator adds members.',403);};
  const imageOf=v=>{if(!v)return null;const t=String(v);if(t.length>1400000||!/^data:image\/(png|jpeg|webp|gif);base64,[A-Za-z0-9+/=]+$/.test(t))throw bad('The image must be a PNG, JPEG, WebP or GIF under 1 MB');return t;};
@@ -118,7 +127,7 @@ export async function createChat(store,people=createPeople(store)){
    await user(by);touch(by);const rows=await db.all(`SELECT c.id,c.parent_id,c.code,c.name,c.production,${unreadSql} unread FROM chat_channels c WHERE c.kind='channel' ORDER BY c.id`,by,by);
    const openTasks=async g=>{const ids=await family(g.id);return (await db.get(`SELECT COUNT(*) n FROM chat_tasks WHERE status='Open' AND channel_id IN (${marks(ids.length)})`,...ids)).n;};
    const groups=[],closed=await closedFor(by);
-   for(const g of rows.filter(r=>!r.parent_id&&!closed.has(r.id)))groups.push({...g,members:await membersOf(g.id),tasks:await openTasks(g),issues:g.code?(await db.get("SELECT COUNT(*) n FROM dialog_threads WHERE code=? AND status<>'Closed'",g.code)).n:0,children:rows.filter(r=>r.parent_id===g.id).map(c=>({...c,production:isProduction(c),children:rows.filter(x=>x.parent_id===c.id)}))});
+   for(const g of rows.filter(r=>!r.parent_id&&!closed.has(r.id)))groups.push({...g,members:await membersOf(g.id),team:await teamOf(g.id),tasks:await openTasks(g),issues:g.code?(await db.get("SELECT COUNT(*) n FROM dialog_threads WHERE code=? AND status<>'Closed'",g.code)).n:0,children:rows.filter(r=>r.parent_id===g.id).map(c=>({...c,production:isProduction(c),children:rows.filter(x=>x.parent_id===c.id)}))});
    groups.sort((a,b)=>(a.code?1:0)-(b.code?1:0)||b.code.localeCompare(a.code));
    const dms=[];
    for(const u of (await people.list()).filter(u=>u.id!==by)){const key=[by,u.id].sort().join('|'),c=await db.get(`SELECT c.id,${unreadSql} unread,(SELECT body FROM chat_messages m WHERE m.channel_id=c.id ORDER BY id DESC LIMIT 1) preview,(SELECT MAX(created_at) FROM chat_messages m WHERE m.channel_id=c.id) last FROM chat_channels c WHERE c.kind='dm' AND c.dm_key=?`,by,by,key);dms.push({user:u.id,name:u.name,role:u.role,online:Date.now()-(seen.get(u.id)||0)<ONLINE_MS,id:c?.id||null,unread:c?.unread||0,preview:c?.preview||'',last:c?.last||null});}
@@ -238,17 +247,28 @@ export async function createChat(store,people=createPeople(store)){
    return {online:[...seen.entries()].filter(([u,at])=>u!==by&&t-at<ONLINE_MS).map(([u])=>u).sort(),typing};},
   create:addChannels,createProduction:addProduction,
   async canOpen(by,id){try{await access(by,await channel(id));return true;}catch{return false;}},
-  // Members of a project chat (or the workspace chat): only the administrator sets them. An empty list opens it to everyone.
+  // Members of a project chat (or the workspace chat): only the administrator sets them. An empty list leaves a project
+  // chat to the administrator alone and opens the workspace chat to everyone.
   async members(by,id){await user(by);const c=await channel(id);if(c.kind!=='channel')throw bad('Choose a chat');const root=await rootOf(c);await access(by,root);
-   const ids=await membersOf(root.id);return {id:root.id,name:root.name,members:await Promise.all(ids.map(async u=>({id:u,name:await userName(u)}))),canManage:await isManager(by)};},
+   const rows=await db.all('SELECT "user",role FROM chat_members WHERE channel_id=? ORDER BY "user"',root.id);
+   return {id:root.id,name:root.name,code:root.code||'',roles:memberRoles,maxRoles:MAX_ROLES,members:await Promise.all(rows.map(async r=>{const list=rolesOf(r.role);return {id:r.user,name:await userName(r.user),roles:list,role:list.join(' · ')};})),canManage:await isManager(by)};},
+  // members: person ids, or [{id, roles:[…]}] (or {id, role}) — up to two roles each, from memberRoles or the
+  // administrator's own words (up to 40 characters each).
   async setMembers({user:by,id,members}){await manager(by);const c=await channel(id);if(c.kind!=='channel'||c.parent_id)throw bad('Members are set on a project chat or the workspace chat');
-   if(!Array.isArray(members))throw bad('Members must be a list');const known=new Set((await people.list()).map(u=>u.id)),next=[...new Set(members.map(String))].sort();
-   const unknown=next.filter(u=>!known.has(u));if(unknown.length)throw bad('Unknown person: '+unknown.join(', '));
-   return db.tx(async()=>{const before=await membersOf(c.id),added=next.filter(u=>!before.includes(u)),removed=before.filter(u=>!next.includes(u)),at=now();
+   if(!Array.isArray(members))throw bad('Members must be a list');const known=new Set((await people.list()).map(u=>u.id)),roles=new Map();
+   for(const m of members){const o=typeof m==='object'&&m?m:{id:m},u=String(o.id),raw=Array.isArray(o.roles)?o.roles:[o.role];
+    const list=[...new Set(raw.map(r=>clean(r,40)).filter(Boolean))];if(list.length>MAX_ROLES)throw bad(`Up to ${MAX_ROLES} roles for one person`);
+    if(!roles.has(u)||list.length)roles.set(u,list);}
+   const next=[...roles.keys()].sort(),unknown=next.filter(u=>!known.has(u));if(unknown.length)throw bad('Unknown person: '+unknown.join(', '));
+   const stored=u=>roles.get(u).length?JSON.stringify(roles.get(u)):null;
+   return db.tx(async()=>{const old=new Map((await db.all('SELECT "user",role FROM chat_members WHERE channel_id=? ORDER BY "user"',c.id)).map(r=>[r.user,rolesOf(r.role).join('\n')])),before=[...old.keys()];
+    const added=next.filter(u=>!old.has(u)),removed=before.filter(u=>!roles.has(u)),changed=next.filter(u=>old.has(u)&&old.get(u)!==roles.get(u).join('\n')),at=now();
     for(const u of removed)await db.run('DELETE FROM chat_members WHERE channel_id=? AND "user"=?',c.id,u);
-    for(const u of added)await db.run('INSERT INTO chat_members(channel_id,"user",added_by,added_at) VALUES(?,?,?,?) ON CONFLICT(channel_id,"user") DO NOTHING',c.id,u,by,at);
-    if(added.length||removed.length)await audit(`${by} set the members of chat “${c.name}”: ${next.length?next.join(', '):'everyone'}${added.length?' (added '+added.join(', ')+')':''}${removed.length?' (removed '+removed.join(', ')+')':''}`);
-    return {id:c.id,members:next,added,removed};});},
+    for(const u of added)await db.run('INSERT INTO chat_members(channel_id,"user",added_by,added_at,role) VALUES(?,?,?,?,?) ON CONFLICT(channel_id,"user") DO NOTHING',c.id,u,by,at,stored(u));
+    for(const u of changed)await db.run('UPDATE chat_members SET role=? WHERE channel_id=? AND "user"=?',stored(u),c.id,u);
+    const who=u=>u+(roles.get(u).length?' ('+roles.get(u).join(', ')+')':'');
+    if(added.length||removed.length||changed.length)await audit(`${by} set the members of chat “${c.name}”: ${next.length?next.map(who).join(', '):c.code?'administrator only':'everyone'}${added.length?' (added '+added.join(', ')+')':''}${removed.length?' (removed '+removed.join(', ')+')':''}${changed.length?' (role changed: '+changed.map(who).join(', ')+')':''}`);
+    return {id:c.id,members:next,roles:Object.fromEntries(roles),added,removed,changed};});},
   async info(id){const ids=await family(id);return {channels:ids.length,messages:(await db.get(`SELECT COUNT(*) n FROM chat_messages WHERE channel_id IN (${marks(ids.length)})`,...ids)).n};},
   async rename({user:by,id,name}){await user(by);const c=await channel(id);await access(by,c);if(c.kind!=='channel')throw bad('Only channels can be renamed');const n=clean(name,c.parent_id?40:80);if(!n)throw bad('Write a name first');
    const clash=await db.get("SELECT id FROM chat_channels WHERE kind='channel' AND id<>? AND COALESCE(parent_id,0)=? AND LOWER(name)=LOWER(?)",c.id,c.parent_id||0,n);if(clash)throw bad(`“${n}” already exists here`);
