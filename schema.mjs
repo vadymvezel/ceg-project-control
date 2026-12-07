@@ -90,7 +90,13 @@ CREATE TABLE IF NOT EXISTS element_flags(code TEXT NOT NULL,element TEXT NOT NUL
  // so a batch can be moved back.
  {id:11,name:'drawing-moves',sql:({ID})=>`
 CREATE TABLE IF NOT EXISTS drawing_moves(id ${ID},code TEXT NOT NULL,batch TEXT NOT NULL,from_path TEXT NOT NULL,to_path TEXT NOT NULL,moved_by TEXT NOT NULL,moved_at TEXT NOT NULL,undone_by TEXT,undone_at TEXT);
-CREATE INDEX IF NOT EXISTS drawing_moves_code ON drawing_moves(code,batch);`}
+CREATE INDEX IF NOT EXISTS drawing_moves_code ON drawing_moves(code,batch);`},
+ // Project window (B+): a short comment under the status of an Erection package or a Production master (every one kept,
+ // the latest shown), and a status and note per Production category of a project. Our data only: nothing goes to Zoho.
+ {id:12,name:'project-status-comments-and-category-status',sql:({ID})=>`
+CREATE TABLE IF NOT EXISTS project_status_comments(id ${ID},code TEXT NOT NULL,section TEXT NOT NULL,body TEXT NOT NULL,author TEXT NOT NULL,created_at TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS project_status_comments_code ON project_status_comments(code,section,id);
+CREATE TABLE IF NOT EXISTS project_category_status(code TEXT NOT NULL,category TEXT NOT NULL,status TEXT NOT NULL,note TEXT NOT NULL DEFAULT '',updated_by TEXT NOT NULL,updated_at TEXT NOT NULL,version INTEGER NOT NULL,PRIMARY KEY(code,category));`}
 ];
 
 // Brings the database to the latest migration. Returns the ids that ran now.
@@ -112,5 +118,5 @@ export async function migrate(db){
  return ran;
 }
 // Tables in the order a full copy must follow; the copy tool and the checks use it.
-export const tables=['manual','auto','records','events','meta','catalog','comments','calendar_forecasts','team_assignments','team_people','team_timeoff','team_holidays','dialog_threads','dialog_messages','dialog_reads','dialog_notifications','chat_channels','chat_messages','chat_reads','chat_tasks','chat_reactions','chat_files','chat_pinned','element_notes','element_files','element_flags','drawing_moves','people','auth_users','auth_sessions','access'];
-export const identityTables=['events','comments','team_assignments','team_timeoff','dialog_threads','dialog_messages','dialog_notifications','chat_channels','chat_messages','chat_tasks','chat_files','element_files','drawing_moves'];
+export const tables=['manual','auto','records','events','meta','catalog','comments','calendar_forecasts','team_assignments','team_people','team_timeoff','team_holidays','dialog_threads','dialog_messages','dialog_reads','dialog_notifications','chat_channels','chat_messages','chat_reads','chat_tasks','chat_reactions','chat_files','chat_pinned','element_notes','element_files','element_flags','project_status_comments','project_category_status','drawing_moves','people','auth_users','auth_sessions','access'];
+export const identityTables=['events','comments','team_assignments','team_timeoff','dialog_threads','dialog_messages','dialog_notifications','chat_channels','chat_messages','chat_tasks','chat_files','element_files','drawing_moves','project_status_comments'];

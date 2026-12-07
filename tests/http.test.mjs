@@ -54,6 +54,13 @@ test('HTTP local app: real-only workspace, manual persistence, CSRF, registers a
   assert.equal((await fetch(origin+'/pdf-overlay.js')).status,200);assert.equal((await fetch(origin+'/vendor/pdf.min.mjs')).status,200);assert.equal((await fetch(origin+'/vendor/pdf.worker.min.mjs')).status,200);
   assert.equal((await fetch(origin+'/vendor/standard_fonts/FoxitFixed.pfb')).status,200);assert.equal((await fetch(origin+'/vendor/standard_fonts/..%2Fpackage.json')).status,404);assert.equal((await fetch(origin+'/vendor/LICENSE')).status,404);
   assert.equal((await fetch(origin+'/members.js')).status,200);
+  // Project window B+: its modules are served; comments and category statuses are saved locally; the plan comes from Team.
+  for(const f of ['/project-view.js','/project-info-data.js'])assert.equal((await fetch(origin+f)).status,200,f);
+  {const c=await post('/api/project-status/comment',{code:'26520',section:'masters',body:'Masters sent for review'});assert.equal(c.status,200);
+   const k=await (await post('/api/project-status/category',{code:'26520',category:'WALL',status:'hold_ceg',note:'',version:0})).json();assert.equal(k.version,1);
+   assert.equal((await post('/api/project-status/category',{code:'26520',category:'WALL',status:'in_progress',version:0})).status,409);
+   const s=await (await fetch(origin+'/api/project-status?code=26520')).json();assert.equal(s.comments.masters.body,'Masters sent for review');assert.equal(s.categories[0].status,'hold_ceg');
+   const plan=await (await fetch(origin+'/api/project-plan?code=26520')).json();assert.ok(Array.isArray(plan.assignments)&&Array.isArray(plan.holidays));}
   // Desktop and taskbar shortcuts take the PNG icons named in the manifest, not the SVG mark (else Chrome draws a letter).
   {const m=await fetch(origin+'/manifest.webmanifest');assert.equal(m.headers.get('content-type'),'application/manifest+json');const man=await m.json();assert.equal(man.name,'CEG One');
    for(const size of ['192','512']){const icon=man.icons.find(i=>i.sizes===size+'x'+size);assert.equal(icon.type,'image/png');const r=await fetch(origin+icon.src);assert.equal(r.status,200);assert.equal(r.headers.get('content-type'),'image/png');}
