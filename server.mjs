@@ -280,6 +280,9 @@ async function route(req,res,u,mode,user){
     if(route==='/message/delete')return send(res,200,chat.deleteMessage(b));
     if(route==='/rename')return send(res,200,chat.rename(b));
     if(route==='/members')return send(res,200,chat.setMembers(b));
+    if(route==='/group')return send(res,200,chat.createGroup(b));
+    if(route==='/group/members')return send(res,200,chat.setGroupMembers(b));
+    if(route==='/group/leave')return send(res,200,chat.leaveGroup(b));
     if(route==='/delete')return send(res,200,chat.remove(b));
     if(route==='/production')return send(res,200,chat.createProduction({by:b.user,parentId:b.parentId,names:Array.isArray(b.names)?b.names:[]}));
     if(route==='/channels')return send(res,200,chat.create({by:b.user,code:b.code,names:Array.isArray(b.names)?b.names:[]}));

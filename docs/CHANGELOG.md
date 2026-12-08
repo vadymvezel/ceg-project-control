@@ -2,6 +2,10 @@
 
 Newest first. Each entry says what changed for users, then technical notes.
 
+## 2026-12-08 — start a conversation with one person or a group
+- **Chat → Chat → +:** everyone can now start a conversation. Tick one person to open the private chat with them, or several people (and optionally give it a name) to start a group conversation. Only the people in it see it; it appears in the Chat list with the direct messages, newest first, with unread counts, pins and pop-up notifications for every message (like a direct message). In its ⋯ menu any of its people can rename it, add or remove people (People) or leave it. Creating channels on the Channels side stays with the administrator.
+- Technical: a group conversation is a `chat_channels` row with `kind='group'` and its people in `chat_members` (no schema change). `POST /api/chat/group`, `/api/chat/group/members`, `/api/chat/group/leave`; `tree` returns `chats`; access, search, task lists and the notification feed check membership. Tests in `tests/chat.test.mjs` and `tests/notify.test.mjs`.
+
 ## 2026-12-08 — mark up a picture in Chat and send it back
 - **Chat → click a picture in a message:** it opens full screen (small screenshots enlarged) with a toolbar: Pen, Line, Arrow, Box and Text, six colours, three thicknesses, Undo (Ctrl+Z) and Clear. Write a comment below and press **Send to chat**: the marked picture goes to the same chat as a reply to that message. The original picture is not changed. Esc or × closes (it asks first if you drew something). Pictures in tasks and issues open the same way, for viewing and drawing only.
 - Technical: `public/markup.js` (`openMarkup`, `drawShape`, `exportMarked`: JPEG, longest side ≤ 1600 px, under the 1.3 MB chat limit), sent through the existing `POST /api/chat/message` with `replyTo`; geometry set in code (CSP). Tests in `tests/markup.test.mjs`.

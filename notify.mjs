@@ -26,6 +26,9 @@ export function createNotifyFeed(store,people,canOpen=async()=>true){
    const rows=await db.all('SELECT m.id,m.channel_id,m.author,m.body,m.created_at,c.kind,c.dm_key,c.name,c.code FROM chat_messages m JOIN chat_channels c ON c.id=m.channel_id WHERE m.id>? ORDER BY m.id LIMIT 200',c);
    for(const m of rows){
     nextC=Math.max(nextC,m.id);if(m.author===me)continue;
+    // A group conversation tells its members of every message, like a direct message.
+    if(m.kind==='group'){if(String(m.body).startsWith('⚙')||!await canOpen(me,m.channel_id))continue;
+     items.push({key:'c'+m.id,kind:'dm',from:await nameOf(m.author),photo:await photoOf(m.author),title:m.name,text:preview(m.body),at:m.created_at,open:{chat:{type:'channel',id:m.channel_id}}});continue;}
     const dm=m.kind==='dm'&&String(m.dm_key||'').split('|').includes(me);
     if(!dm&&!(m.kind!=='dm'&&mention.test(m.body)))continue;
     if(!dm&&!await canOpen(me,m.channel_id))continue;

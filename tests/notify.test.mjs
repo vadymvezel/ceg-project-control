@@ -62,3 +62,12 @@ test('Windows notifications: who (and where) in the title, the message itself be
  const got=await feed('you',start.cursor),dm=got.items.find(i=>i.kind==='dm');
  assert.match(dm.photo,/^\/api\/avatar\?id=master&v=/,'the sender photo for the notification');
 });
+
+test('a group conversation tells each of its people about every message, and nobody else',async()=>{
+ const s=await seedPeople(await newStore()),chat=await createChat(s),feed=createNotifyFeed(s,createPeople(s),chat.canOpen);
+ const g=await chat.createGroup({user:'you',name:'Stairs team',members:['master']});
+ const m0=(await feed('master',null)).cursor,v0=(await feed('vadym',null)).cursor;
+ await chat.send({user:'you',id:g.id,body:'Morning, no mention here'});
+ const r=await feed('master',m0);assert.deepEqual(r.items.map(i=>[i.kind,i.title,i.text]),[['dm','Stairs team','Morning, no mention here']]);assert.deepEqual(r.items[0].open.chat,{type:'channel',id:g.id});
+ assert.deepEqual((await feed('vadym',v0)).items,[],'not in the conversation');
+});

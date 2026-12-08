@@ -85,3 +85,17 @@ test('a project chat lists Incoming, Erection, Plates, then Production, then oth
  assert.deepEqual(projectPresets,['Incoming','Erection','Plates','Tickets'],'new project chats are offered in the same order');
  assert.equal(projectChannelRank('DT walls',true),3,'the production channel, whatever its name');
 });
+test('anyone starts a group conversation: only its people see it, any of them adds people, renames it or leaves',async()=>{const {chat}=await make();
+ const g=await chat.createGroup({user:'master',name:'',members:['you','master']});assert.deepEqual(g.members,['master','you']);assert.ok(g.name.length);
+ await chat.send({user:'master',id:g.id,body:'Task@you check the group stairs'});
+ assert.equal((await chat.tree('you')).chats.find(x=>x.id===g.id).unread,1);assert.ok(!(await chat.tree('vadym')).chats.some(x=>x.id===g.id));
+ assert.ok(!(await chat.tree('you')).groups.some(x=>x.id===g.id),'not in the channel tree');
+ await assert.rejects(chat.messages('vadym',g.id),/Not your conversation/);await assert.rejects(chat.send({user:'vadym',id:g.id,body:'hi'}),/Not your conversation/);
+ assert.equal((await chat.search('vadym','group stairs')).results.length,0);assert.equal((await chat.search('you','group stairs')).results.length,1);
+ assert.ok(!(await chat.tasks('vadym','all')).tasks.some(t=>t.channel_id===g.id));assert.ok((await chat.tasks('you','all')).tasks.some(t=>t.channel_id===g.id));
+ assert.equal(await chat.canOpen('vadym',g.id),false);
+ await assert.rejects(chat.createGroup({user:'you',members:['you']}),/at least one/);await assert.rejects(chat.createGroup({user:'you',members:['ghost']}),/Unknown/);
+ const r=await chat.setGroupMembers({user:'you',id:g.id,members:['you','master','vadym']});assert.deepEqual(r.added,['vadym']);assert.equal((await chat.messages('vadym',g.id)).messages.length,1);
+ assert.equal((await chat.rename({user:'vadym',id:g.id,name:'Stairs team'})).name,'Stairs team');await chat.pinChat({user:'vadym',key:'channel:'+g.id});
+ await chat.leaveGroup({user:'vadym',id:g.id});await assert.rejects(chat.messages('vadym',g.id),/Not your conversation/);assert.ok(!(await chat.tree('vadym')).pins.includes('channel:'+g.id));
+ await assert.rejects(chat.remove({user:'you',id:g.id}),/Only channels/);await assert.rejects(chat.setGroupMembers({user:'vadym',id:g.id,members:['vadym']}),/Not your conversation/);});

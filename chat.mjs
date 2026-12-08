@@ -57,6 +57,7 @@ export async function createChat(store,people=createPeople(store)){
   for(const r of await db.all("SELECT id,code FROM chat_channels WHERE kind='channel' AND parent_id IS NULL ORDER BY id")){const users=per.get(r.id);if(users?!users.has(by):!!r.code)out.add(r.id);}
   return out;};
  const access=async(by,c)=>{if(c.kind==='dm'){if(!c.dm_key.split('|').includes(by))throw bad('Not your conversation',403);return;}
+  if(c.kind==='group'){if(!await db.get('SELECT 1 x FROM chat_members WHERE channel_id=? AND "user"=?',c.id,by))throw bad('Not your conversation',403);return;}
   if((await closedFor(by)).has((await rootOf(c)).id))throw bad('You are not a member of this chat. The administrator adds members.',403);};
  const imageOf=v=>{if(!v)return null;const t=String(v);if(t.length>1400000||!/^data:image\/(png|jpeg|webp|gif);base64,[A-Za-z0-9+/=]+$/.test(t))throw bad('The image must be a PNG, JPEG, WebP or GIF under 1 MB');return t;};
  // Task@name inside a message creates a task for that person; the name is the user id or the first name.
@@ -96,6 +97,9 @@ export async function createChat(store,people=createPeople(store)){
  // Only the administrator (the accounts set in the server settings, CEG_ADMIN_ACCOUNTS; on a single computer its owner)
  // creates and deletes channels. Everyone else writes in them, renames them and pins them.
  const isManager=async by=>(seeding&&by==='system')||(await people.list()).find(u=>u.id===by)?.role==='Admin';
+ // Known people for a group conversation, without duplicates and (when given) without the one who starts it.
+ const groupPeople=async(by,list)=>{if(!Array.isArray(list))throw bad('Choose the people');const known=new Set((await people.list()).map(u=>u.id)),out=[];
+  for(const raw of list){const u=String(raw);if(!known.has(u))throw bad('Unknown person: '+u);if(u!==by&&!out.includes(u))out.push(u);}if(out.length>50)throw bad('Up to 50 people in one conversation');return out;};
  const manager=async by=>{await user(by);if(!await isManager(by))throw bad('Only the administrator can create or delete channels',403);return by;};
  async function addChannels({by,code='',names=[]}){
   await manager(by);code=clean(code,40);
@@ -136,7 +140,10 @@ export async function createChat(store,people=createPeople(store)){
    const dms=[];
    for(const u of (await people.list()).filter(u=>u.id!==by)){const key=[by,u.id].sort().join('|'),c=await db.get(`SELECT c.id,${unreadSql} unread,(SELECT body FROM chat_messages m WHERE m.channel_id=c.id ORDER BY id DESC LIMIT 1) preview,(SELECT MAX(created_at) FROM chat_messages m WHERE m.channel_id=c.id) last FROM chat_channels c WHERE c.kind='dm' AND c.dm_key=?`,by,by,key);dms.push({user:u.id,name:u.name,role:u.role,online:Date.now()-(seen.get(u.id)||0)<ONLINE_MS,id:c?.id||null,unread:c?.unread||0,preview:c?.preview||'',last:c?.last||null});}
    const pins=(await db.all('SELECT chat_key FROM chat_pinned WHERE "user"=? ORDER BY created_at,chat_key',by)).map(r=>r.chat_key);
-   return {groups,dms,pins,canManage:await isManager(by)};
+   // Group conversations the person is in, with who else is in them.
+   const chats=[];for(const g of await db.all(`SELECT c.id,c.name,c.created_by,${unreadSql} unread,(SELECT body FROM chat_messages m WHERE m.channel_id=c.id ORDER BY id DESC LIMIT 1) preview,(SELECT MAX(created_at) FROM chat_messages m WHERE m.channel_id=c.id) last FROM chat_channels c WHERE c.kind='group' AND EXISTS(SELECT 1 FROM chat_members cm WHERE cm.channel_id=c.id AND cm."user"=?) ORDER BY c.id`,by,by,by))
+    chats.push({...g,preview:g.preview||'',members:await membersOf(g.id)});
+   return {groups,dms,chats,pins,canManage:await isManager(by)};
   },
   async messages(by,id){const c=await channel(id);await user(by);await access(by,c);await markRead(by,c.id);
    const parent=c.parent_id?await channel(c.parent_id):null,path=[];for(let x=parent;x;x=x.parent_id?await channel(x.parent_id):null)path.unshift(x.name);const rollup=isProduction(c);
@@ -174,7 +181,7 @@ export async function createChat(store,people=createPeople(store)){
    const title=String(m.body).replace(taskRe,' ').replace(/\s+/g,' ').trim().slice(0,300)||'(see message)',at=now(),tid=await db.insert('INSERT INTO chat_tasks(message_id,channel_id,author,assignee,title,created_at,updated_at) VALUES(?,?,?,?,?,?,?)',m.id,c.id,by,u.id,title,at,at);
    await audit(`${by} created a task for ${u.id} from a chat message in “${c.name}”`);store.touch?.();return {id:tid};},
   async tasks(by,scope='mine'){await user(by);const col=scope==='created'?'t.author':'t.assignee',where=scope==='all'?'1=1':col+'=?',args=scope==='all'?[]:[by];
-   const closed=await closedFor(by),all=await db.all(`SELECT t.* FROM chat_tasks t JOIN chat_channels c ON c.id=t.channel_id WHERE ${where} AND (c.kind<>'dm' OR c.dm_key LIKE ? OR c.dm_key LIKE ? OR c.dm_key LIKE ?) ORDER BY CASE t.status WHEN 'Open' THEN 0 ELSE 1 END,CASE t.priority WHEN 'Urgent' THEN 0 WHEN 'High' THEN 1 WHEN 'Normal' THEN 2 ELSE 3 END,t.id DESC LIMIT 500`,...args,by+'|%','%|'+by,by);
+   const closed=await closedFor(by),all=await db.all(`SELECT t.* FROM chat_tasks t JOIN chat_channels c ON c.id=t.channel_id WHERE ${where} AND (c.kind<>'dm' OR c.dm_key LIKE ? OR c.dm_key LIKE ? OR c.dm_key LIKE ?) AND (c.kind<>'group' OR EXISTS(SELECT 1 FROM chat_members cm WHERE cm.channel_id=c.id AND cm."user"=?)) ORDER BY CASE t.status WHEN 'Open' THEN 0 ELSE 1 END,CASE t.priority WHEN 'Urgent' THEN 0 WHEN 'High' THEN 1 WHEN 'Normal' THEN 2 ELSE 3 END,t.id DESC LIMIT 500`,...args,by+'|%','%|'+by,by,by);
    const open=[];for(const t of all)if(!closed.size||!closed.has((await rootOf(await channel(t.channel_id))).id))open.push(t);
    const rows=await decorateAll(open);
    return {tasks:rows,counts:{mine:(await db.get("SELECT COUNT(*) n FROM chat_tasks WHERE assignee=? AND status='Open'",by)).n}};},
@@ -230,18 +237,18 @@ export async function createChat(store,people=createPeople(store)){
   async search(by,query){await user(by);const q=String(query??'').trim().slice(0,100);if(q.length<2)return {query:q,results:[]};
    const like='%'+q.replace(/[!%_]/g,c=>'!'+c)+'%';
    const rows=await db.all(`SELECT m.id,m.channel_id,m.author,m.body,m.created_at,m.image,c.kind,c.name,c.dm_key FROM chat_messages m JOIN chat_channels c ON c.id=m.channel_id
-    WHERE m.task_id IS NULL AND m.body NOT LIKE '⚙%' AND (c.kind<>'dm' OR c.dm_key LIKE ? OR c.dm_key LIKE ?)
+    WHERE m.task_id IS NULL AND m.body NOT LIKE '⚙%' AND (c.kind<>'dm' OR c.dm_key LIKE ? OR c.dm_key LIKE ?) AND (c.kind<>'group' OR EXISTS(SELECT 1 FROM chat_members cm WHERE cm.channel_id=c.id AND cm."user"=?))
     AND (LOWER(m.body) LIKE LOWER(?) ESCAPE '!' OR EXISTS(SELECT 1 FROM chat_files f WHERE f.message_id=m.id AND LOWER(f.name) LIKE LOWER(?) ESCAPE '!'))
-    ORDER BY m.id DESC LIMIT 60`,by+'|%','%|'+by,like,like);
+    ORDER BY m.id DESC LIMIT 60`,by+'|%','%|'+by,by,like,like);
    const out=[],closed=await closedFor(by);for(const r of rows){const c=await channel(r.channel_id),dm=r.kind==='dm',other=dm?r.dm_key.split('|').find(x=>x!==by):null;
-    if(!dm&&closed.has((await rootOf(c)).id))continue;
+    if(!dm&&r.kind!=='group'&&closed.has((await rootOf(c)).id))continue;
     out.push({id:r.id,channel:r.channel_id,dm,with:other,author:r.author,authorName:await userName(r.author),created_at:r.created_at,text:String(r.body).slice(0,400),image:!!r.image,
      files:(await db.all('SELECT name FROM chat_files WHERE message_id=? ORDER BY id',r.id)).map(f=>f.name),where:dm?await userName(other):(await pathOf(c)).map(x=>x.name).join(' › ')});}
    return {query:q,results:out};},
   // "…is typing" and "online": the browser reports typing while a person writes, and asks for both every few seconds.
   // Pin or unpin a whole conversation in your own Pins list (channel:<id> or dm:<user>); nobody else sees it.
   async pinChat({user:by,key,pinned=true}){await user(by);const k=String(key||''),m=/^(channel):(\d+)$|^(dm):(.+)$/.exec(k);if(!m)throw bad('Choose a channel or a person');
-   let label;if(m[1]){const c=await visibleTo(by,Number(m[2]));if(c.kind!=='channel')throw bad('Choose a channel or a person');label='channel “'+c.name+'”';}else{if(m[4]===by||!(await people.list()).some(u=>u.id===m[4]))throw bad('Choose a channel or a person');label='direct messages with '+m[4];}
+   let label;if(m[1]){const c=await visibleTo(by,Number(m[2]));if(c.kind!=='channel'&&c.kind!=='group')throw bad('Choose a channel or a person');label=(c.kind==='group'?'conversation “':'channel “')+c.name+'”';}else{if(m[4]===by||!(await people.list()).some(u=>u.id===m[4]))throw bad('Choose a channel or a person');label='direct messages with '+m[4];}
    if(pinned)await db.run('INSERT INTO chat_pinned("user",chat_key,created_at) VALUES(?,?,?) ON CONFLICT("user",chat_key) DO NOTHING',by,k,now());else await db.run('DELETE FROM chat_pinned WHERE "user"=? AND chat_key=?',by,k);
    await audit(`${by} ${pinned?'pinned':'unpinned'} ${label} in their Chat list`);return {key:k,pinned:!!pinned};},
   async typing({user:by,id}){await user(by);const c=await visibleTo(by,id);touch(by);if(!typingNow.has(c.id))typingNow.set(c.id,new Map());typingNow.get(c.id).set(by,Date.now());return {ok:true};},
@@ -253,6 +260,26 @@ export async function createChat(store,people=createPeople(store)){
    const online=[...new Set([...seen.entries()].filter(([u,at])=>t-at<ONLINE_MS).map(([u])=>u).filter(u=>!presence[u]||presence[u].state!=='offline'||!people.presence).concat(Object.keys(presence).filter(u=>presence[u].state!=='offline')))].filter(u=>u!==by).sort();
    return {online,typing,presence};},
   create:addChannels,createProduction:addProduction,
+  // A conversation of a few people that anybody starts: only its members see it, and any member adds or removes people,
+  // renames it or leaves it. One other person is a direct message instead (dm). No name: the first names of the people.
+  async createGroup({user:by,name,members}){await user(by);const others=await groupPeople(by,members);
+   if(!others.length)throw bad('Choose at least one person');
+   const all=[by,...others],n=clean(name,80)||(await Promise.all(all.map(async u=>String(await userName(u)).split(/\s+/)[0]))).join(', ').slice(0,80);
+   const id=await db.tx(async()=>{const id=await insert(null,'group',null,n,by);const at=now();
+    for(const u of all)await db.run('INSERT INTO chat_members(channel_id,"user",added_by,added_at,role) VALUES(?,?,?,?,?) ON CONFLICT(channel_id,"user") DO NOTHING',id,u,by,at,null);
+    await audit(`${by} started group conversation “${n}” with ${others.join(', ')}`);return id;});
+   return {id,name:n,members:[...all].sort()};},
+  // members: the whole new list. Leaving out yourself is leaving the conversation.
+  async setGroupMembers({user:by,id,members}){await user(by);const c=await channel(id);if(c.kind!=='group')throw bad('Choose a group conversation');await access(by,c);
+   const want=new Set(await groupPeople(null,members));const before=await membersOf(c.id);
+   if(!want.size)throw bad('A conversation needs at least one person');const added=[...want].filter(u=>!before.includes(u)),removed=before.filter(u=>!want.has(u));
+   await db.tx(async()=>{const at=now();for(const u of removed)await db.run('DELETE FROM chat_members WHERE channel_id=? AND "user"=?',c.id,u);
+    for(const u of added)await db.run('INSERT INTO chat_members(channel_id,"user",added_by,added_at,role) VALUES(?,?,?,?,?) ON CONFLICT(channel_id,"user") DO NOTHING',c.id,u,by,at,null);
+    if(added.length||removed.length)await audit(`${by} changed the people of group conversation “${c.name}”${added.length?' (added '+added.join(', ')+')':''}${removed.length?' (removed '+removed.join(', ')+')':''}`);});
+   return {id:c.id,members:[...want].sort(),added,removed};},
+  async leaveGroup({user:by,id}){await user(by);const c=await channel(id);if(c.kind!=='group')throw bad('Choose a group conversation');await access(by,c);
+   await db.run('DELETE FROM chat_members WHERE channel_id=? AND "user"=?',c.id,by);await db.run('DELETE FROM chat_pinned WHERE "user"=? AND chat_key=?',by,'channel:'+c.id);
+   await audit(`${by} left group conversation “${c.name}”`);return {id:c.id,left:true};},
   async canOpen(by,id){try{await access(by,await channel(id));return true;}catch{return false;}},
   // Members of a project chat (or the workspace chat): only the administrator sets them. An empty list leaves a project
   // chat to the administrator alone and opens the workspace chat to everyone.
@@ -277,7 +304,8 @@ export async function createChat(store,people=createPeople(store)){
     if(added.length||removed.length||changed.length)await audit(`${by} set the members of chat “${c.name}”: ${next.length?next.map(who).join(', '):c.code?'administrator only':'everyone'}${added.length?' (added '+added.join(', ')+')':''}${removed.length?' (removed '+removed.join(', ')+')':''}${changed.length?' (role changed: '+changed.map(who).join(', ')+')':''}`);
     return {id:c.id,members:next,roles:Object.fromEntries(roles),added,removed,changed};});},
   async info(id){const ids=await family(id);return {channels:ids.length,messages:(await db.get(`SELECT COUNT(*) n FROM chat_messages WHERE channel_id IN (${marks(ids.length)})`,...ids)).n};},
-  async rename({user:by,id,name}){await user(by);const c=await channel(id);await access(by,c);if(c.kind!=='channel')throw bad('Only channels can be renamed');const n=clean(name,c.parent_id?40:80);if(!n)throw bad('Write a name first');
+  async rename({user:by,id,name}){await user(by);const c=await channel(id);await access(by,c);if(c.kind==='group'){const n=clean(name,80);if(!n)throw bad('Write a name first');await db.run('UPDATE chat_channels SET name=? WHERE id=?',n,c.id);await audit(`${by} renamed group conversation “${c.name}” to “${n}”`);return {id:c.id,name:n};}
+   if(c.kind!=='channel')throw bad('Only channels can be renamed');const n=clean(name,c.parent_id?40:80);if(!n)throw bad('Write a name first');
    const clash=await db.get("SELECT id FROM chat_channels WHERE kind='channel' AND id<>? AND COALESCE(parent_id,0)=? AND LOWER(name)=LOWER(?)",c.id,c.parent_id||0,n);if(clash)throw bad(`“${n}” already exists here`);
    await db.run('UPDATE chat_channels SET name=? WHERE id=?',n,c.id);await audit(`${by} renamed chat channel “${c.name}” to “${n}”`);return {id:c.id,name:n};},
   async remove({user:by,id}){await manager(by);const c=await channel(id);if(c.kind!=='channel')throw bad('Only channels can be deleted');const ids=await family(c.id),q=marks(ids.length),count=await api.info(c.id);
