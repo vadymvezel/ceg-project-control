@@ -2,6 +2,9 @@
 
 Newest first. Each entry says what changed for users, then technical notes.
 
+## 2026-12-08 — a cleaner chat header
+- **Chat → a project channel:** click the project line under the channel name (for example "26575 Jefferson City P/G ↗") to open the project; the separate "Open project" bar under the header is gone. The members line is now a people icon with their number next to the pin button: hover it for the names and roles, click it for the list.
+
 ## 2026-12-08 — start a conversation with one person or a group
 - **Chat → Chat → +:** everyone can now start a conversation. Tick one person to open the private chat with them, or several people (and optionally give it a name) to start a group conversation. Only the people in it see it; it appears in the Chat list with the direct messages, newest first, with unread counts, pins and pop-up notifications for every message (like a direct message). In its ⋯ menu any of its people can rename it, add or remove people (People) or leave it. Creating channels on the Channels side stays with the administrator.
 - Technical: a group conversation is a `chat_channels` row with `kind='group'` and its people in `chat_members` (no schema change). `POST /api/chat/group`, `/api/chat/group/members`, `/api/chat/group/leave`; `tree` returns `chats`; access, search, task lists and the notification feed check membership. Tests in `tests/chat.test.mjs` and `tests/notify.test.mjs`.
