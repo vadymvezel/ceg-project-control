@@ -1,6 +1,7 @@
 // Chat tab: channel dispatcher (project channel → sub-channels branch), "Create channel" with a project picker, direct messages,
 // and the Issues module (issues / input data / comments) mounted as one more section.
 import {attachMentions,mentionMarkup,handlesToNames} from './mention.js';
+import {openMarkup} from './markup.js';
 import {quoteHtml,forwardHtml,filesHtml,reactionsHtml,pinsHtml,typingText,readFile,reactionPicker,fileIcon,fmtSize,messageMenu} from './chat-extras.js';
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const store={get(k,d){try{return localStorage.getItem(k)||d;}catch{return d;}},set(k,v){try{localStorage.setItem(k,v);}catch{}}};
@@ -40,9 +41,10 @@ export function createChat({api,projects,core,onOpenProject,onOpenElements}){
   function readImage(file){return new Promise((res,rej)=>{if(!file||!/^image\//.test(file.type))return rej(new Error('Choose an image file'));const fr=new FileReader();fr.onerror=()=>rej(new Error('Could not read the file'));
    fr.onload=()=>{const im=new Image();im.onerror=()=>rej(new Error('That is not a valid image'));im.onload=()=>{const k=Math.min(1,1280/Math.max(im.width,im.height)),w=Math.round(im.width*k),h=Math.round(im.height*k),c=document.createElement('canvas');c.width=w;c.height=h;const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,w,h);x.drawImage(im,0,0,w,h);
     let q=.85,u=c.toDataURL('image/jpeg',q);while(u.length>1300000&&q>.4){q-=.15;u=c.toDataURL('image/jpeg',q);}u.length>1300000?rej(new Error('The image is too large')):res(u);};im.src=fr.result;};fr.readAsDataURL(file);});}
-  // Full-screen image viewer: click or Esc closes it.
-  function zoom(src){document.querySelector('.chat-lightbox')?.remove();const box=document.createElement('div'),im=new Image(),x=document.createElement('button');box.className='chat-lightbox';box.setAttribute('role','dialog');box.setAttribute('aria-label','Image');im.src=src;im.alt='Attached image';x.type='button';x.className='chat-lightbox-x';x.textContent='×';x.setAttribute('aria-label','Close');
-   const close=()=>{box.remove();document.removeEventListener('keydown',key);},key=e=>{if(e.key==='Escape')close();};box.onclick=close;box.append(im,x);document.body.append(box);document.addEventListener('keydown',key);x.focus();}
+  // A picture in a chat message opens with markup tools (pen, line, arrow, box, text); the marked picture and a comment
+  // go back to the same chat as a reply to that message. Pictures elsewhere (tasks, issues) open the same way, view only.
+  function viewImage(i){const cid=Number(i.closest('[data-cid]')?.dataset.cid),mid=Number(i.closest('[data-mid]')?.dataset.mid);
+   openMarkup(i.src,{title:'Picture',send:cid&&mid?async(comment,image)=>{await api('/api/chat/message',{user:me,id:cid,body:comment,image,replyTo:mid});await reloadAll();}:null});}
   // Issues window (same idea as Tasks): cards grouped by project, status / classification / assignee on each card, thread with comments and images right under it.
   const ISTAT=['Open','OVV to check','Sent to CEG-TX','Sent to A/E/GC','Closed'],ITONE={Open:'tone-sky','OVV to check':'tone-purple','Sent to CEG-TX':'tone-amber','Sent to A/E/GC':'tone-slate',Closed:'tone-green'};
   const ICLS=['Architectural','STRUCTURAL','MEP','ELEVATOR','Embeds & inserts','Precast','Eng: connections','Eng: design','STEEL','MODEL'],IKIND={problem:'Issue',input:'Input data',comment:'Comment'};
@@ -234,7 +236,7 @@ export function createChat({api,projects,core,onOpenProject,onOpenElements}){
   $('#chNew').onclick=()=>openCreate();$('#chSearchForm').onsubmit=e=>{e.preventDefault();runSearch($('#chSearch').value);};$('#chSearch').oninput=e=>{listQ=e.target.value.trim().toLowerCase();renderNav();};$('#chSearch').onkeydown=e=>{if(e.key==='Escape'){if(mode==='search'){searchQ='';searchRes=null;select(panes[active]||panes.at(-1)||fallback()[0]||{type:'tasks'});}if(listQ||e.target.value){e.preventDefault();e.target.value='';listQ='';renderNav();}}};$('#chDialogs').onclick=()=>select({type:'issues'});$('#chTasksNav').onclick=()=>select({type:'tasks'});
    $$('[data-side]').forEach(b=>b.onclick=()=>{side=b.dataset.side;store.set('ceg.chatSide',side);$$('[data-side]').forEach(x=>{x.classList.toggle('selected',x===b);x.setAttribute('aria-pressed',String(x===b));});renderNav();});
 
-   root().onclick=e=>{const i=e.target.closest('.chat-img');if(i)zoom(i.src);};
+   root().onclick=e=>{const i=e.target.closest('.chat-img');if(i)viewImage(i);};
    $('.chat-side-scroll').oncontextmenu=e=>{const b=e.target.closest('[data-key]');if(!b)return;e.preventDefault();const k=b.dataset.key,on=(tree.pins||[]).includes(k),v=b.dataset.dm?{type:'dm',with:b.dataset.dm}:{type:'channel',id:Number(b.dataset.open)};
     let x=e.clientX,y=e.clientY;if(!x&&!y){const r=b.getBoundingClientRect();x=r.left+30;y=r.bottom;}
     messageMenu(x,y,{items:[{icon:'📌',label:on?'Unpin from Pins':'Pin to Pins',run:()=>pinChat(k,!on)},{icon:'↗',label:'Open',run:()=>select(v)}]});};

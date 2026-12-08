@@ -2,6 +2,10 @@
 
 Newest first. Each entry says what changed for users, then technical notes.
 
+## 2026-12-08 — mark up a picture in Chat and send it back
+- **Chat → click a picture in a message:** it opens full screen (small screenshots enlarged) with a toolbar: Pen, Line, Arrow, Box and Text, six colours, three thicknesses, Undo (Ctrl+Z) and Clear. Write a comment below and press **Send to chat**: the marked picture goes to the same chat as a reply to that message. The original picture is not changed. Esc or × closes (it asks first if you drew something). Pictures in tasks and issues open the same way, for viewing and drawing only.
+- Technical: `public/markup.js` (`openMarkup`, `drawShape`, `exportMarked`: JPEG, longest side ≤ 1600 px, under the 1.3 MB chat limit), sent through the existing `POST /api/chat/message` with `replyTo`; geometry set in code (CSP). Tests in `tests/markup.test.mjs`.
+
 ## 2026-12-08 — profile photos and chat statuses; project chat order; app icon; Production sorted by status; paused projects on hold; Project overview remembers your sort and filters
 - **Profile photo:** open your profile (top right) → Add photo. The picture is cropped to a square and shrunk in the browser (160 × 160), then shown in the header and next to your messages in Chat and Issues; Remove photo takes it away. Technical: `setAvatar` / `avatar` in `people.mjs`, migration 18, `GET /api/avatar`, `POST /api/profile/avatar`; tests in `tests/profile.test.mjs`.
 - **Chat status:** in the profile menu choose Available, Away, Busy, Do not disturb or Invisible and add your own short text ("On site until 15:00"). Chat shows a dot on each person (green Active, amber Idle / Away, red Busy / Do not disturb, empty = offline) and, on hover and in a direct message's header, "Active now", "Idle" or "Last seen 12 min ago". Idle = the app is open but not used for 5 minutes. Invisible looks offline to everyone else. Do not disturb stops the pop-up notifications; the messages still wait in Chat. Technical: `beat`, `setStatus`, `presenceOf` in `people.mjs`, migration 19, `POST /api/profile/status` and `/api/profile/presence`, `presence` in `/api/chat/live`.
