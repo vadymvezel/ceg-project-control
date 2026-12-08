@@ -11,7 +11,8 @@ export const hasRole=(role,needed)=>roles.indexOf(role)>=roles.indexOf(needed)&&
 // Viewer reads everything and may talk (chat, dialogs, project notes); Planner edits plans and statuses;
 // Admin also manages the Zoho connection and moves drawing PDFs on the projects share (/api/element-files/move…).
 const adminPaths=/^\/(api\/(connection(\/|$)|oauth\/|disconnect$|access(\/person)?$|element-files\/(moves?(-|$)|project-folders$))|oauth\/callback$)/;
-const talkPaths=/^\/api\/(chat|dialogs|comments)(\/|$)/;
+// /api/prefs and /api/profile: a person's own settings and profile photo, which every role may keep.
+const talkPaths=/^\/api\/(chat|dialogs|comments|prefs|profile)(\/|$)/;
 export function requiredRole(method,path){
  if(adminPaths.test(path))return 'Admin';
  if(method==='GET'||method==='HEAD'||talkPaths.test(path))return 'Viewer';

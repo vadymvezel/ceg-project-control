@@ -48,3 +48,17 @@ test('Windows notifications: when they can be shown, and that a window behind an
  assert.equal(away({hidden:false,hasFocus:()=>false}),true,'another program in front: the reported case');
  assert.equal(away({hidden:false,hasFocus:()=>true}),false,'looking at CEG One: cards only');
 });
+
+test('Windows notifications: who (and where) in the title, the message itself below, the sender photo as the picture',async()=>{
+ const {windowsText}=await import('../public/notify.js');
+ assert.deepEqual(windowsText({kind:'dm',from:'Vadim',title:'Direct message',text:'Можна пробувати в загальному чаті'}),{title:'Vadim',body:'Можна пробувати в загальному чаті'},'no extra "Direct message" line');
+ assert.deepEqual(windowsText({kind:'mention',from:'Olena',title:'#Erection · 26535',text:'@ovv check grid A'}),{title:'Olena · #Erection · 26535',body:'@ovv check grid A'});
+ assert.deepEqual(windowsText({kind:'issue',reason:'reply',from:'Ivan',title:'26535 · Beam B-12',text:'Done'}),{title:'Ivan replied · 26535 · Beam B-12',body:'Done'});
+ const s=await seedPeople(await newStore()),{createPeople}=await import('../people.mjs'),{createNotifyFeed}=await import('../notify.mjs'),people=createPeople(s);
+ const chat=await createChat(s,people),feed=createNotifyFeed(s,people);
+ const start=await feed('you',null);
+ await people.setAvatar('master','data:image/png;base64,'+Buffer.concat([Buffer.from([137,80,78,71,13,10,26,10]),Buffer.alloc(8)]).toString('base64'));
+ const dmc=await chat.dm('master','you');await chat.send({user:'master',id:dmc.channel.id,body:'Hello'});
+ const got=await feed('you',start.cursor),dm=got.items.find(i=>i.kind==='dm');
+ assert.match(dm.photo,/^\/api\/avatar\?id=master&v=/,'the sender photo for the notification');
+});

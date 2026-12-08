@@ -836,3 +836,24 @@ body[data-env="test"]::before{background:#7c3aed}
 .chat-dialog .chat-members input[data-own]{width:170px;max-width:45%;background:#fff;color:#1d324d}.chat-dialog .chat-members select{max-width:180px}.chat-dialog label.chat-mem-name{display:flex;color:#1d324d;font-size:13px}.chat-members td:last-child{white-space:nowrap}
 .chat-role-pick{display:inline-flex;gap:4px;align-items:center;margin-right:6px}.chat-role{display:inline-block;font-size:11.5px;font-weight:600;padding:2px 8px;border-radius:10px;background:#eaf2fb;color:#1f4f86;margin:1px 2px}
 .pane-team{display:block;width:100%;border:0;border-bottom:1px solid var(--card-sep,#e1e7ef);background:var(--card-sub,#f6f9fc);padding:5px 14px;font-size:11.5px;color:var(--card-title,#1d324d);cursor:pointer;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.pane-team:hover{text-decoration:underline}.pane-team-role{color:var(--card-muted,#6b7f95)}
+/* Production table: sortable column headers */
+.pv-cat-table th .pv-sort{all:unset;cursor:pointer;font:inherit;font-weight:600;color:inherit;display:inline-flex;align-items:center;gap:2px}
+.pv-cat-table th .pv-sort:hover{color:#1d6fd8}.pv-cat-table th .pv-sort:focus-visible{outline:2px solid #1d6fd8;outline-offset:2px;border-radius:3px}
+.pv-cat-table th[aria-sort="ascending"] .pv-sort,.pv-cat-table th[aria-sort="descending"] .pv-sort{color:#1d6fd8}.pv-sort-mark{font-size:9px}
+/* Profile photos: in the header, Chat and Issues the photo fills the round avatar; else the initials show. */
+.av-img{width:100%;height:100%;border-radius:50%;object-fit:cover;display:block}
+.dlg-avatar:has(.av-img),.avatar.has-photo{padding:0;background:#e8edf3}
+.avatar.has-photo{font-size:0}.avatar.has-photo .av-img{font-size:initial}
+.profile-photo{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0}.profile-photo .button{font-size:12px;padding:5px 10px}
+/* Chat status: a dot on the avatar (green Active, amber Idle / Away, red Busy, red bar Do not disturb, grey offline). */
+.dlg-avatar{position:relative}.chat-dm.online .dlg-avatar::after{display:none}
+.pres-dot{position:absolute;right:-2px;bottom:-2px;width:10px;height:10px;border-radius:50%;border:2px solid #fff;background:#b9c2cc;box-sizing:content-box}
+.pres-dot.p-available{background:#2fb36b}.pres-dot.p-idle{background:#f2b33d}.pres-dot.p-away{background:#f2b33d}.pres-dot.p-busy{background:#e0483e}
+.pres-dot.p-dnd{background:#e0483e}.pres-dot.p-dnd::after{content:'';position:absolute;left:2px;right:2px;top:4px;height:2px;background:#fff;border-radius:1px}
+.pres-dot.p-offline{background:#fff;border-color:#b9c2cc;width:7px;height:7px;border-width:2px}
+.chat-list .pres-dot,.chat-side .pres-dot{border-color:#13294a}
+.presence{font-size:11px;font-weight:500;color:#7b8794;margin-left:8px}.presence.p-available{color:#1f9d5a}.presence.p-busy,.presence.p-dnd{color:#c0392b}.presence.p-idle,.presence.p-away{color:#b7791f}
+.profile-status{display:grid;gap:5px;margin:8px 0}.profile-status label{font-size:11px;color:#64748b;text-transform:uppercase;letter-spacing:.05em}
+.profile-status select,.profile-status input{font-size:12px;padding:5px 8px;border:1px solid #d5dfeb;border-radius:6px;background:#fff;color:#192b39}
+.avatar{position:relative}.avatar[data-status]:not([data-status=""])::after{content:'';position:absolute;right:-1px;bottom:-1px;width:8px;height:8px;border-radius:50%;border:2px solid #fff}
+.avatar[data-status="available"]::after{background:#2fb36b}.avatar[data-status="away"]::after{background:#f2b33d}.avatar[data-status="busy"]::after,.avatar[data-status="dnd"]::after{background:#e0483e}.avatar[data-status="invisible"]::after{background:#fff;border-color:#b9c2cc}

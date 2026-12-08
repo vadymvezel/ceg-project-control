@@ -62,3 +62,17 @@ test('the "@" list: what is being typed, who matches, and how mentions are shown
  assert.equal(mentionMarkup('@ovv and @vadim, @all <b>',users,esc),'<span class="dlg-mention">@Vadim</span> and <span class="dlg-mention">@Vadim</span>, <span class="dlg-mention">@all</span> &lt;b&gt;');
  assert.equal(mentionMarkup('a@vadim.com',users,esc),'a@vadim.com');
 });
+
+test('the message box shows full names; the message keeps @handles, so mentions, notifications and Task@ still work',async()=>{
+ const {namesToHandles,handlesToNames}=await import('../public/mention.js');
+ const P=[{id:'mariia',name:'Mariia Kyryliak'},{id:'ooy',handle:'oleh',name:'Oleh Yarosh'},{id:'olena',name:'Oleh'}];
+ assert.equal(namesToHandles('@Mariia Kyryliak  @Oleh Yarosh, Task@Oleh check',P),'@mariia  @oleh, Task@olena check','the longer name wins');
+ assert.equal(namesToHandles('mail a@Oleh.com and @mariia',P),'mail a@Oleh.com and @mariia','e-mail addresses and typed handles stay');
+ assert.equal(handlesToNames('@mariia @oleh Task@ooy @all',P),'@Mariia Kyryliak @Oleh Yarosh Task@Oleh Yarosh @all','editing an old message shows names');
+ const s=await seedPeople(await newStore()),people=createPeople(s),chat=await createChat(s,people);
+ await people.rename('test:Master',{name:'Mariia Kyryliak',handle:'mariia'});
+ const general=(await chat.tree('you')).groups.find(g=>!g.code).children[0].id,feed=createNotifyFeed(s,people),start=await feed('master',null);
+ await chat.send({user:'you',id:general,body:'@Mariia Kyryliak please check'});
+ assert.equal((await s.db.get('SELECT body FROM chat_messages ORDER BY id DESC LIMIT 1')).body,'@mariia please check');
+ assert.equal((await feed('master',start.cursor)).items.filter(i=>i.kind==='mention').length,1,'Mariia gets the notification');
+});

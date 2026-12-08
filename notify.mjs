@@ -13,8 +13,10 @@ export function createNotifyFeed(store,people,canOpen=async()=>true){
   const d=Number(cursor?.d),c=Number(cursor?.c);
   if(!Number.isInteger(d)||!Number.isInteger(c)||d<0||c<0)return {cursor:{d:await maxId('dialog_notifications'),c:await maxId('chat_messages')},items:[]};
   const items=[],names=new Map(),nameOf=async id=>{if(!names.has(id))names.set(id,await people.name(id));return names.get(id);};
+  // The sender's profile photo, for the picture of the Windows notification (null = the CEG One logo).
+  const photos=new Map(),photoOf=async id=>{if(!id)return null;if(!photos.has(id)){const p=await people.get?.(id);photos.set(id,p?.avatar?`/api/avatar?id=${encodeURIComponent(p.id)}&v=${encodeURIComponent(p.avatar)}`:null);}return photos.get(id);};
   const issues=await db.all('SELECT n.id,n.reason,n.thread_id,n.created_at,t.title,t.code,m.author,m.body FROM dialog_notifications n JOIN dialog_threads t ON t.id=n.thread_id LEFT JOIN dialog_messages m ON m.id=n.message_id WHERE n."user"=? AND n.id>? AND n.read_at IS NULL ORDER BY n.id LIMIT 20',me,d);
-  for(const n of issues)items.push({key:'d'+n.id,kind:'issue',reason:n.reason,from:n.author?await nameOf(n.author):null,title:`${n.code?n.code+' · ':''}${n.title||'Issue'}`,text:preview(n.body),at:n.created_at,open:{issue:n.thread_id}});
+  for(const n of issues)items.push({key:'d'+n.id,kind:'issue',reason:n.reason,from:n.author?await nameOf(n.author):null,photo:await photoOf(n.author),title:`${n.code?n.code+' · ':''}${n.title||'Issue'}`,text:preview(n.body),at:n.created_at,open:{issue:n.thread_id}});
   const nextD=Math.max(d,(await db.get('SELECT MAX(id) m FROM dialog_notifications WHERE "user"=?',me))?.m||0);
   let nextC=c;
   if(chat){
@@ -28,7 +30,7 @@ export function createNotifyFeed(store,people,canOpen=async()=>true){
     if(!dm&&!(m.kind!=='dm'&&mention.test(m.body)))continue;
     if(!dm&&!await canOpen(me,m.channel_id))continue;
     const from=await nameOf(m.author);
-    items.push({key:'c'+m.id,kind:dm?'dm':'mention',from,title:dm?'Direct message':`#${m.name}${m.code?' · '+m.code:''}`,text:preview(m.body),at:m.created_at,open:{chat:dm?{type:'dm',with:m.author}:{type:'channel',id:m.channel_id}}});
+    items.push({key:'c'+m.id,kind:dm?'dm':'mention',from,photo:await photoOf(m.author),title:dm?'Direct message':`#${m.name}${m.code?' · '+m.code:''}`,text:preview(m.body),at:m.created_at,open:{chat:dm?{type:'dm',with:m.author}:{type:'channel',id:m.channel_id}}});
    }
   }else nextC=Math.max(c,await maxId('chat_messages'));
   return {cursor:{d:nextD,c:nextC},items};

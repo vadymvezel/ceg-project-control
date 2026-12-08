@@ -70,6 +70,14 @@ export function ticketRemaining(tickets,metric) {
 }
 
 export const healthLabel=status=>status==='On hold'?'HOLD (CEG)':status;
+// While the whole project is on hold (HOLD (CEG) / (Sub) / (A/E)), its open erection packages are shown with that hold
+// too. Display only: the saved package status is kept and shows again when the project goes back to work. Delivered
+// packages, Not in scope and a package already on hold keep their own status.
+export const projectHold=manual=>isHoldStatus(manual?.risk)?healthLabel(manual.risk):null;
+export function shownPackageStatus(manual,status){
+ const own=packageStatusOf(status||'Unknown'),hold=projectHold(manual);
+ return hold&&!isClosedPackage(own)&&!isHoldStatus(own)?hold:own;
+}
 const packageField={Masters:'masters',Production:'productionStatus'};
 export const packageStatus=(manual,key)=>isPhaseKey(key)?phaseStatus(manual,key):packageField[key]?manual?.[packageField[key]]:manual?.erection?.[key];
 // The nearest planned submission among packages that are still open.

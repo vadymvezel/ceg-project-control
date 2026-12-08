@@ -2,13 +2,17 @@
 // People are the same as in Dialogs (people.mjs). Tables: schema.mjs.
 import {createPeople} from './people.mjs';
 import {matchElementCategories} from './public/project-data.js';
+// "@Full Name" picked in a message box is kept as "@handle" (mentions, notifications and Task@ read handles).
+import {namesToHandles} from './public/mention.js';
 export const workspaceChannel={name:'CEG-UKRAINE',presets:['General','Tekla','Revit','Design','Info']};
 // Roles a member can have in a project chat; the administrator may also write another one.
 export const memberRoles=['Project leader','Modeller','Detailer','BIM Support','Project coordinator','Checker'];
 const MAX_ROLES=2;
 // chat_members.role holds a JSON list of up to two roles (a plain text from before is one role).
 const rolesOf=text=>{const t=String(text||'').trim();if(!t)return [];if(t.startsWith('[')){try{const a=JSON.parse(t);if(Array.isArray(a))return a.map(String).filter(Boolean);}catch{}}return [t];};
-export const projectPresets=['Tickets','Erection','Incoming','Plates'];
+export const projectPresets=['Incoming','Erection','Plates','Tickets'];
+// Order of a project chat's channels: Incoming, Erection, Plates, then Production (Tickets), then any others as created.
+export const projectChannelRank=(name,production=false)=>{const n=String(name||'').trim().toLowerCase(),i=['incoming','erection','plates'].indexOf(n);return i>=0?i:production||n==='production'||n==='tickets'?3:4;};
 // “Tickets” is the production channel: its sub-channels are the precast elements being produced.
 export const standardElements=["DT's",'Walls','Ramp walls','Columns','Beams','Spandrels','Slabs','Stairs'];
 const isProduction=c=>!!(c&&c.parent_id&&c.production);
@@ -67,7 +71,7 @@ export async function createChat(store,people=createPeople(store)){
  const taskRow=async id=>{const t=await db.get('SELECT * FROM chat_tasks WHERE id=?',Number(id));if(!t)throw bad('Task not found',404);return t;};
  // Who is online and who is typing: kept in memory only (it is gone after a restart, which is fine for this).
  const seen=new Map(),typingNow=new Map();
- const touch=by=>{seen.set(by,Date.now());};
+ const touch=by=>{seen.set(by,Date.now());people.beat?.(by,true)?.catch?.(()=>{});};
  const visibleTo=async(by,id)=>{const c=await channel(id);await access(by,c);return c;};
  // Reply quotes, reactions, files and the forwarded-from name for the messages being shown.
  async function enrich(rows){
@@ -127,7 +131,7 @@ export async function createChat(store,people=createPeople(store)){
    await user(by);touch(by);const rows=await db.all(`SELECT c.id,c.parent_id,c.code,c.name,c.production,${unreadSql} unread FROM chat_channels c WHERE c.kind='channel' ORDER BY c.id`,by,by);
    const openTasks=async g=>{const ids=await family(g.id);return (await db.get(`SELECT COUNT(*) n FROM chat_tasks WHERE status='Open' AND channel_id IN (${marks(ids.length)})`,...ids)).n;};
    const groups=[],closed=await closedFor(by);
-   for(const g of rows.filter(r=>!r.parent_id&&!closed.has(r.id)))groups.push({...g,members:await membersOf(g.id),team:await teamOf(g.id),tasks:await openTasks(g),issues:g.code?(await db.get("SELECT COUNT(*) n FROM dialog_threads WHERE code=? AND status<>'Closed'",g.code)).n:0,children:rows.filter(r=>r.parent_id===g.id).map(c=>({...c,production:isProduction(c),children:rows.filter(x=>x.parent_id===c.id)}))});
+   for(const g of rows.filter(r=>!r.parent_id&&!closed.has(r.id)))groups.push({...g,members:await membersOf(g.id),team:await teamOf(g.id),tasks:await openTasks(g),issues:g.code?(await db.get("SELECT COUNT(*) n FROM dialog_threads WHERE code=? AND status<>'Closed'",g.code)).n:0,children:rows.filter(r=>r.parent_id===g.id).map(c=>({...c,production:isProduction(c),children:rows.filter(x=>x.parent_id===c.id)})).sort((a,b)=>g.code?projectChannelRank(a.name,a.production)-projectChannelRank(b.name,b.production)||a.id-b.id:a.id-b.id)});
    groups.sort((a,b)=>(a.code?1:0)-(b.code?1:0)||b.code.localeCompare(a.code));
    const dms=[];
    for(const u of (await people.list()).filter(u=>u.id!==by)){const key=[by,u.id].sort().join('|'),c=await db.get(`SELECT c.id,${unreadSql} unread,(SELECT body FROM chat_messages m WHERE m.channel_id=c.id ORDER BY id DESC LIMIT 1) preview,(SELECT MAX(created_at) FROM chat_messages m WHERE m.channel_id=c.id) last FROM chat_channels c WHERE c.kind='dm' AND c.dm_key=?`,by,by,key);dms.push({user:u.id,name:u.name,role:u.role,online:Date.now()-(seen.get(u.id)||0)<ONLINE_MS,id:c?.id||null,unread:c?.unread||0,preview:c?.preview||'',last:c?.last||null});}
@@ -152,7 +156,7 @@ export async function createChat(store,people=createPeople(store)){
   async dm(by,withUser){await user(by);await user(withUser);if(by===withUser)throw bad('Choose another person');const key=[by,withUser].sort().join('|');
    await db.tx(async()=>{if(!await db.get("SELECT 1 x FROM chat_channels WHERE kind='dm' AND dm_key=?",key))await insert(null,'dm',null,key,by,key);});
    return api.messages(by,(await db.get("SELECT id FROM chat_channels WHERE kind='dm' AND dm_key=?",key)).id);},
-  async send({user:by,id,body,image,replyTo,files}){await user(by);const c=await channel(id),text=String(body??'').trim().slice(0,4000),img=imageOf(image),att=filesOf(files);if(!text&&!img&&!att.length)throw bad('Write a message first');await access(by,c);
+  async send({user:by,id,body,image,replyTo,files}){await user(by);const c=await channel(id),text=namesToHandles(String(body??'').trim(),await people.list()).slice(0,4000),img=imageOf(image),att=filesOf(files);if(!text&&!img&&!att.length)throw bad('Write a message first');await access(by,c);
    // A reply quotes a message of the same conversation (or, in Tickets, of one of its element channels).
    let reply=null;if(replyTo){const o=await msgRow(replyTo),fam=isProduction(c)?await family(c.id):[c.id],up=c.parent_id?await channel(c.parent_id):null;
     if(!(fam.includes(o.channel_id)||(isProduction(up)&&o.channel_id===up.id))||o.task_id)throw bad('You can reply only to a message of this conversation');reply=o.id;}
@@ -189,14 +193,14 @@ export async function createChat(store,people=createPeople(store)){
   async deleteTask({user:by,id}){await user(by);const t=await taskRow(id),c=await channel(t.channel_id);await access(by,c);if(by!==t.author)throw bad('Only the author can delete the task',403);
    await db.tx(async()=>{await dropMessages((await db.all('SELECT id FROM chat_messages WHERE task_id=? ORDER BY id',t.id)).map(r=>r.id));await db.run('DELETE FROM chat_messages WHERE task_id=?',t.id);await db.run('DELETE FROM chat_tasks WHERE id=?',t.id);await audit(`${by} deleted chat task #${t.id}: ${t.title.slice(0,80)}`);});
    return {removed:t.id};},
-  async editMessage({user:by,id,body}){const m=await ownMessage(by,id),text=String(body??'').trim().slice(0,4000);if(!text&&!m.image&&!await db.get('SELECT 1 x FROM chat_files WHERE message_id=?',m.id))throw bad('Write a message first');
+  async editMessage({user:by,id,body}){const m=await ownMessage(by,id),text=namesToHandles(String(body??'').trim(),await people.list()).slice(0,4000);if(!text&&!m.image&&!await db.get('SELECT 1 x FROM chat_files WHERE message_id=?',m.id))throw bad('Write a message first');
    await db.tx(async()=>{await db.run('UPDATE chat_messages SET body=?,edited_at=? WHERE id=?',text,now(),m.id);
     if(!m.task_id){const title=text.replace(taskRe,' ').replace(/\s+/g,' ').trim().slice(0,300)||'(see message)';await db.run('UPDATE chat_tasks SET title=?,updated_at=? WHERE message_id=?',title,now(),m.id);}});
    store.touch?.();return {id:m.id};},
   async deleteMessage({user:by,id}){const m=await ownMessage(by,id);
    await db.tx(async()=>{for(const t of await db.all('SELECT id FROM chat_tasks WHERE message_id=?',m.id)){await dropMessages((await db.all('SELECT id FROM chat_messages WHERE task_id=? ORDER BY id',t.id)).map(r=>r.id));await db.run('DELETE FROM chat_messages WHERE task_id=?',t.id);await db.run('DELETE FROM chat_tasks WHERE id=?',t.id);}await dropMessages([m.id]);await db.run('DELETE FROM chat_messages WHERE id=?',m.id);await audit(`${by} deleted a chat message`);});
    return {removed:m.id};},
-  async replyTask({user:by,id,body,image}){await user(by);const t=await taskRow(id),c=await channel(t.channel_id);await access(by,c);const text=String(body??'').trim().slice(0,4000),img=imageOf(image);if(!text&&!img)throw bad('Write a comment first');
+  async replyTask({user:by,id,body,image}){await user(by);const t=await taskRow(id),c=await channel(t.channel_id);await access(by,c);const text=namesToHandles(String(body??'').trim(),await people.list()).slice(0,4000),img=imageOf(image);if(!text&&!img)throw bad('Write a comment first');
    const mid=await db.insert('INSERT INTO chat_messages(channel_id,author,body,created_at,task_id,image) VALUES(?,?,?,?,?,?)',c.id,by,text,now(),t.id,img);store.touch?.();return {id:mid};},
   // A reaction is on or off per person and emoji: a second click takes it back.
   async react({user:by,id,emoji}){await user(by);const m=await msgRow(id);await visibleTo(by,m.channel_id);if(!reactions.includes(emoji))throw bad('Choose one of the offered reactions');if(String(m.body).startsWith('⚙'))throw bad('System notes take no reactions');
@@ -244,7 +248,10 @@ export async function createChat(store,people=createPeople(store)){
   async live(by,ids){await user(by);touch(by);const t=Date.now(),typing={};
    for(const raw of String(ids||'').split(',').slice(0,6)){const id=Number(raw);if(!id)continue;try{await visibleTo(by,id);}catch{continue;}
     const who=[...(typingNow.get(id)||new Map()).entries()].filter(([u,at])=>u!==by&&t-at<TYPING_MS).map(([u])=>u);if(who.length)typing[id]=await Promise.all(who.map(async u=>({id:u,name:await userName(u)})));}
-   return {online:[...seen.entries()].filter(([u,at])=>u!==by&&t-at<ONLINE_MS).map(([u])=>u).sort(),typing};},
+   // presence: each person's status, own text and when they were last seen (Invisible = offline); online = the green ones.
+   const presence=people.presence?await people.presence():{};
+   const online=[...new Set([...seen.entries()].filter(([u,at])=>t-at<ONLINE_MS).map(([u])=>u).filter(u=>!presence[u]||presence[u].state!=='offline'||!people.presence).concat(Object.keys(presence).filter(u=>presence[u].state!=='offline')))].filter(u=>u!==by).sort();
+   return {online,typing,presence};},
   create:addChannels,createProduction:addProduction,
   async canOpen(by,id){try{await access(by,await channel(id));return true;}catch{return false;}},
   // Members of a project chat (or the workspace chat): only the administrator sets them. An empty list leaves a project
@@ -288,7 +295,7 @@ export async function createChat(store,people=createPeople(store)){
   // A comment on a mark goes to the chat: the element channel of its category under Production, else Production, else the project.
   // A markup from the PDF viewer comes with a picture of the marked area (image) and the drawing it was made on (pdf).
   async elementComment({user:by,code,element,category,body,image,pdf}){await user(by);const c=clean(code,20),mark=clean(element,60),img=imageOf(image),file=clean(pdf,300);
-   const text=(String(body??'').trim().slice(0,3500)+(file?`\nPDF: ${file}`:'')).trim();
+   const text=(namesToHandles(String(body??'').trim(),await people.list()).slice(0,3500)+(file?`\nPDF: ${file}`:'')).trim();
    if(!mark)throw bad('Choose an element');if(!text&&!img)throw bad('Write a comment first');const group=await groupOf(c);if(!group||!c)throw bad('This project has no chat yet',404);await access(by,group);
    const prod=(await db.all("SELECT * FROM chat_channels WHERE kind='channel' AND parent_id=? AND production=1 ORDER BY id",group.id))[0];
    const subs=prod?await db.all("SELECT * FROM chat_channels WHERE kind='channel' AND parent_id=? ORDER BY id",prod.id):[];

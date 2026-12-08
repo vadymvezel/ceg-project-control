@@ -1,5 +1,5 @@
 // "@" suggestions in a message box, like in messengers: typing @ (or Task@) opens a list of people under the caret
-// (and "@all" in channels); arrows or the mouse choose, Enter or Tab inserts "@handle ", Esc closes.
+// (and "@all" in channels); arrows or the mouse choose, Enter or Tab inserts "@Full Name ", Esc closes.
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
 // The "@word" being typed just before the caret, or null. prefix is "Task" for Task@name.
@@ -14,6 +14,21 @@ export function suggestions(people,query,{all=false,task=false}={}){
  return all&&!task&&'all'.startsWith(q)?[{handle:'all',name:'Everyone in this channel',all:true},...list]:list;
 }
 
+// A message box shows the full name the person picked ("@Mariia Kyryliak"); before the message is kept it becomes
+// "@mariia", so mentions, notifications and Task@ keep working. Longer names first ("Olena K" before "Olena").
+const escRe=s=>String(s).replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
+export function namesToHandles(text,people){
+ // One pass with every name (longest first), so a handle just written is never read again as another name.
+ const list=[...people].filter(p=>p?.name&&(p.handle||p.id)).sort((a,b)=>b.name.length-a.name.length);if(!list.length)return String(text??'');
+ const by=new Map(list.map(p=>[p.name.toLowerCase(),p.handle||p.id]).reverse());
+ return String(text??'').replace(new RegExp('(^|[\\s(])((?:task)?)@('+list.map(p=>escRe(p.name)).join('|')+')(?![\\p{L}\\p{N}_])','giu'),(m,pre,task,name)=>pre+task+'@'+by.get(name.toLowerCase()));
+}
+// The other way, for a message opened to be edited: "@mariia" → "@Mariia Kyryliak" (also for Task@).
+export function handlesToNames(text,people){
+ const by=new Map();for(const p of people){if(!p?.name)continue;by.set(String(p.id).toLowerCase(),p.name);if(p.handle)by.set(String(p.handle).toLowerCase(),p.name);}
+ return String(text??'').replace(/(^|[\s(])((?:task)?)@([a-z0-9]+)(?![a-z0-9_])/gi,(m,pre,task,k)=>by.has(k.toLowerCase())?pre+task+'@'+by.get(k.toLowerCase()):m);
+}
+
 // Attaches the list to a textarea. people(): [{id,handle,name}] without the person typing; channel(): true in a channel.
 export function attachMentions(ta,{people,channel=()=>false,onChange=()=>{}}){
  const box=document.createElement('div');box.className='mention-list';box.setAttribute('role','listbox');box.hidden=true;
@@ -21,7 +36,7 @@ export function attachMentions(ta,{people,channel=()=>false,onChange=()=>{}}){
  let items=[],at=null,pick=0;
  const close=()=>{box.hidden=true;items=[];at=null;};
  function draw(){
-  box.innerHTML=items.map((p,i)=>`<button type="button" role="option" data-i="${i}" class="${i===pick?'on':''}" aria-selected="${i===pick}"><b>@${esc(p.handle)}</b><span>${esc(p.name)}</span></button>`).join('');
+  box.innerHTML=items.map((p,i)=>`<button type="button" role="option" data-i="${i}" class="${i===pick?'on':''}" aria-selected="${i===pick}"><b>${p.all?'@all':esc(p.name)}</b><span>${p.all?esc(p.name):'@'+esc(p.handle)}</span></button>`).join('');
   box.hidden=!items.length;
  }
  function update(){
@@ -30,7 +45,8 @@ export function attachMentions(ta,{people,channel=()=>false,onChange=()=>{}}){
   items=suggestions(people(),at.query,{all:channel(),task:!!at.prefix});pick=0;draw();
  }
  function insert(p){
-  const end=ta.selectionStart,text=(at.prefix?at.prefix:'')+'@'+p.handle+' ';
+  // The full name goes into the box; the server keeps it as @handle (namesToHandles). @all stays @all.
+  const end=ta.selectionStart,text=(at.prefix?at.prefix:'')+'@'+(p.all?p.handle:p.name||p.handle)+' ';
   ta.value=ta.value.slice(0,at.start)+text+ta.value.slice(end);
   const caret=at.start+text.length;ta.setSelectionRange(caret,caret);close();ta.focus();onChange(ta.value);
  }

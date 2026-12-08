@@ -114,7 +114,19 @@ UPDATE access SET hidden_tabs='["activity","news","overview","schedule","team"]'
 CREATE TABLE IF NOT EXISTS chat_members(channel_id INTEGER NOT NULL,"user" TEXT NOT NULL,added_by TEXT NOT NULL,added_at TEXT NOT NULL,PRIMARY KEY(channel_id,"user"));`},
  // The role of a member in a project chat (Project leader, Modeller, … or the administrator's own words).
  {id:16,name:'chat-member-roles',sql:()=>`
-ALTER TABLE chat_members ADD COLUMN role TEXT;`}
+ALTER TABLE chat_members ADD COLUMN role TEXT;`},
+ // Settings each person keeps for themself (Project overview: view, team, status and column filters, sorting).
+ {id:17,name:'user-prefs',sql:()=>`
+CREATE TABLE IF NOT EXISTS user_prefs("user" TEXT NOT NULL,pref_key TEXT NOT NULL,json TEXT NOT NULL,updated_at TEXT NOT NULL,PRIMARY KEY("user",pref_key));`},
+ // Profile photos: the picture ("type;base64") and when it was set (also its version in the picture's address).
+ {id:18,name:'people-avatars',sql:()=>`
+ALTER TABLE people ADD COLUMN avatar TEXT;
+ALTER TABLE people ADD COLUMN avatar_at TEXT;`},
+ // Chat status: what the person chose (null = Available), their own short text, and when the app was last open.
+ {id:19,name:'people-status',sql:()=>`
+ALTER TABLE people ADD COLUMN status TEXT;
+ALTER TABLE people ADD COLUMN status_text TEXT;
+ALTER TABLE people ADD COLUMN last_seen TEXT;`}
 ];
 
 // Brings the database to the latest migration. Returns the ids that ran now.

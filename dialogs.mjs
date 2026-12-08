@@ -1,6 +1,7 @@
 // Dialogs: per-project problems, input data and comments with @mentions and notifications.
 // People come from people.mjs: whoever signed in (server) or the local user (single PC). Tables: schema.mjs.
 import {createPeople} from './people.mjs';
+import {namesToHandles} from './public/mention.js';
 export const dialogKinds=['problem','input','comment'];
 export const dialogStatuses=['Open','OVV to check','Sent to CEG-TX','Sent to A/E/GC','Closed'];
 // Same picklist as the Classification field of Zoho Projects issues (the project-specific values, without Zoho's defaults).
@@ -34,7 +35,7 @@ export function createDialogs(store,people=createPeople(store)){
    return db.all(`SELECT t.*,(SELECT COUNT(*) FROM dialog_messages m WHERE m.thread_id=t.id) messages,(SELECT body FROM dialog_messages m WHERE m.thread_id=t.id ORDER BY id DESC LIMIT 1) preview,(SELECT COUNT(*) FROM dialog_messages m WHERE m.thread_id=t.id AND m.author<>? AND m.id>COALESCE((SELECT last_message_id FROM dialog_reads r WHERE r."user"=? AND r.thread_id=t.id),0)) unread FROM dialog_threads t ${where.length?'WHERE '+where.join(' AND '):''} ORDER BY t.updated_at DESC LIMIT 300`,by,by,...args);
   },
   async create(b){
-   const by=await user(b.user),kind=clean(b.kind,20),title=clean(b.title,160),text=clean(b.body,4000),cls=clean(b.classification,40),img=imageOf(b.image);
+   const by=await user(b.user),kind=clean(b.kind,20),title=clean(b.title,160),text=clean(namesToHandles(b.body??'',await people.list()),4000),cls=clean(b.classification,40),img=imageOf(b.image);
    if(!dialogKinds.includes(kind))throw bad('Unknown dialog type');if(!title)throw bad('Give the dialog a title');if(!clean(b.code,40))throw bad('Choose a project');if(!dialogClassifications.includes(cls))throw bad('Choose a classification');
    const assignee=b.assignee?await user(b.assignee):null;
    return db.tx(async()=>{
@@ -45,7 +46,7 @@ export function createDialogs(store,people=createPeople(store)){
   },
   async thread(id,by){const t=await row(id);await user(by);await markRead(by,t.id);return {thread:t,messages:await db.all('SELECT * FROM dialog_messages WHERE thread_id=? ORDER BY id',t.id)};},
   async reply({user:by,id,body,image,kind}){
-   await user(by);const t=await row(id),text=clean(body,4000),img=imageOf(image);if(!text&&!img)throw bad('Write a message first');
+   await user(by);const t=await row(id),text=clean(namesToHandles(body??'',await people.list()),4000),img=imageOf(image);if(!text&&!img)throw bad('Write a message first');
    return db.tx(async()=>{const at=now(),mid=await db.insert('INSERT INTO dialog_messages(thread_id,author,body,created_at,image,kind) VALUES(?,?,?,?,?,?)',t.id,by,text,at,img,kind==='solution'?'solution':null);
     await db.run('UPDATE dialog_threads SET updated_at=? WHERE id=?',at,t.id);await notifyAbout(t,mid,by,text,{solution:kind==='solution'});await markRead(by,t.id);await audit(t.code,`${by} replied in “${t.title}”`);return {id:mid};});
   },
@@ -63,7 +64,7 @@ export function createDialogs(store,people=createPeople(store)){
     await notifyAbout({...t,assignee:to},mid,by,'',{assigned:to!==t.assignee?to:null,status:next!==t.status});await markRead(by,t.id);await audit(t.code,`${by}: ${note.join(', ')} in “${t.title}”`);return row(t.id);});
   },
   async editMessage({user:by,id,body}){const m=await ownMessage(by,id);
-   const text=clean(body,4000);if(!text&&!m.image)throw bad('Write a message first');await db.run('UPDATE dialog_messages SET body=?,edited_at=? WHERE id=?',text,now(),m.id);store.touch?.();return {id:m.id};},
+   const text=clean(namesToHandles(body??'',await people.list()),4000);if(!text&&!m.image)throw bad('Write a message first');await db.run('UPDATE dialog_messages SET body=?,edited_at=? WHERE id=?',text,now(),m.id);store.touch?.();return {id:m.id};},
   async deleteMessage({user:by,id}){const m=await ownMessage(by,id);
    await db.tx(async()=>{await db.run('DELETE FROM dialog_notifications WHERE message_id=?',m.id);await db.run('DELETE FROM dialog_messages WHERE id=?',m.id);});store.touch?.();return {removed:m.id};},
   async remove({user:by,id}){await user(by);const t=await row(id);if(by!==t.author)throw bad('Only the author can delete the issue',403);

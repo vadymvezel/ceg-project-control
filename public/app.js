@@ -3,7 +3,7 @@ import {createTeamPanel} from './team.js';
 import {createDialogs} from './dialogs.js';
 import {createChat} from './chat.js';
 import './date-field.js';
-import {packageStatuses,healthStatuses,submissionKeys,statusTone,healthLabel,packageStatus,nextSubmission,productionMinutes,clientName,filterProjects,ticketRemaining,editManualField,customPhases,phaseInfo,isPhaseKey,phaseStatus,phaseDate,deliveredStatuses,isHoldStatus,isClosedPackage} from './project-data.js';
+import {packageStatuses,healthStatuses,submissionKeys,statusTone,healthLabel,packageStatus,nextSubmission,productionMinutes,clientName,filterProjects,ticketRemaining,editManualField,customPhases,phaseInfo,isPhaseKey,phaseStatus,phaseDate,deliveredStatuses,isHoldStatus,isClosedPackage,shownPackageStatus,projectHold,packageStatusOf} from './project-data.js';
 import {createElementDialog} from './elements.js';
 import {createPdfOverlay} from './pdf-overlay.js';
 import {createMembersDialog} from './members.js';
@@ -36,7 +36,8 @@ const risk=r=>chip(r,'Unknown');
 const clientButton=p=>`<button type="button" class="client-edit ${p.manual.clientOverride?'overridden':''}" data-client-code="${p.code}" aria-label="Edit client: ${esc(p.name)}"><span>${clientName(p)?esc(clientName(p)):'Add client'}</span><span class="edit-icon" aria-hidden="true">✎</span></button>`;
 const submissionDate=(p,key)=>`<button type="button" class="submission-date ${p.manual.submissionDates[key]?'has-date':''}" data-date-code="${p.code}" data-date-key="${key}" aria-label="Planned submission ${key}: ${esc(p.name)}" title="Planned submission · ${key}">${p.manual.submissionDates[key]?date(p.manual.submissionDates[key]):'＋ date'}</button>`;
 const inlineStatus=(p,key,status,options=statuses)=>`<select class="status-inline tone-${statusTone(status)}" data-inline-code="${p.code}" data-inline-field="${key}" aria-label="${esc(key==='masters'?'Masters':key==='risk'?'Project health':key==='productionStatus'?'Production':key==='erectionStatus'?'Erection':key.replace('erection.',''))} status: ${esc(p.name)}">${options.map(value=>`<option value="${value}" ${value===status?'selected':''}>${value==='Unknown'&&key!=='risk'?'—':key==='risk'?healthLabel(value):value}</option>`).join('')}</select>`;
-const packageCell=(p,key,status)=>`<div class="package-cell">${inlineStatus(p,key==='Masters'?'masters':'erection.'+key,status)}${submissionDate(p,key)}</div>`;
+const packageCell=(p,key,status)=>{const shown=key==='Masters'?status:shownPackageStatus(p.manual,status),cell=inlineStatus(p,key==='Masters'?'masters':'erection.'+key,status);
+ return `<div class="package-cell">${shown!==packageStatusOf(status||'Unknown')?cell.replace(`tone-${statusTone(status)}`,`tone-${statusTone(shown)}" title="Project on hold: shown as ${esc(shown)}; the saved status is ${esc(status||'not set')}`):cell}${submissionDate(p,key)}</div>`;};
 const ticketButton=(p,metric)=>{
  const tickets=p.auto.tickets;if(tickets?.[metric]==null)return '—';const remaining=ticketRemaining(tickets,metric),label=metric==='jobUse'?'submitted':metric;
  return `<button type="button" class="ticket-count" data-elements-code="${p.code}" data-elements-metric="${metric}" aria-label="View ${label} elements: ${esc(p.name)}" title="${remaining==null?'Open element register':esc(remaining+' remaining = '+tickets.total+' total − '+tickets[metric]+' '+label)}">${val(tickets[metric])}${remaining==null?'':` <span class="ticket-remaining">(${remaining})</span>`}<span class="ticket-arrow" aria-hidden="true">↗</span></button>`;
@@ -59,8 +60,43 @@ function tabOpen(p){const u=data?.user;if(p==='access')return !!data?.manageAcce
 // The first page a person may open: Project overview, else Chat, else any open tab (a new person has only Chat).
 function firstOpen(){return ['overview','dialogs','schedule','team','news','activity'].find(tabOpen)||'dialogs';}
 function renderTabs(){$$('.nav[data-page]').forEach(el=>el.hidden=!tabOpen(el.dataset.page));if(page&&!tabOpen(page))showPage(firstOpen());}
-function renderUser(){renderDatabase();const chip=$('#userChip');if(!chip)return;if(data.user){const n=data.user.name||data.user.login||'';chip.querySelector('.who b').textContent=n;chip.querySelector('.who small').textContent=data.user.role==='Admin'?'Administrator':data.user.role;const w=n.split(/\s+/).filter(Boolean);$('#userInitials').textContent=((w.length>1?w[0][0]+w[1][0]:w[0]?.slice(0,2))||'?').toUpperCase();$('#userId').textContent=[data.user.login,data.user.email].filter(Boolean).join(' · ');}const out=chip.querySelector('.profile-out');if(out)out.hidden=data.auth!=='entra';renderTabs();document.body.classList.toggle('role-viewer',data.user?.role==='Viewer');}
-async function load(){data=await api('/api/state');renderUser();render();if(page==='activity')events();if(page==='schedule')schedulePanel.show(data.projects);if(page==='team')teamPanel.show();}
+function renderUser(){renderDatabase();const chip=$('#userChip');if(!chip)return;if(data.user){const n=data.user.name||data.user.login||'';chip.querySelector('.who b').textContent=n;chip.querySelector('.who small').textContent=data.user.role==='Admin'?'Administrator':data.user.role;const w=n.split(/\s+/).filter(Boolean);$('#userInitials').textContent=((w.length>1?w[0][0]+w[1][0]:w[0]?.slice(0,2))||'?').toUpperCase();$('#userId').textContent=[data.user.login,data.user.email].filter(Boolean).join(' · ');}const out=chip.querySelector('.profile-out');if(out)out.hidden=data.auth!=='entra';renderTabs();document.body.classList.toggle('role-viewer',data.user?.role==='Viewer');renderPhoto();}
+// Profile photo: shown in the header (else the initials) and next to the person's messages in Chat and Issues.
+// The browser crops the chosen picture to a square and shrinks it to 160 × 160 before it is sent.
+function renderPhoto(){
+ const box=$('#userInitials'),me=data.me,has=!!me?.avatar;if(!box)return;
+ box.querySelector('img')?.remove();if(!box.classList.contains('has-photo'))box.dataset.ini=box.textContent;box.classList.toggle('has-photo',has);
+ box.textContent=has?'':box.dataset.ini||'';
+ if(has){const img=document.createElement('img');img.className='av-img';img.alt='';img.src=`/api/avatar?id=${encodeURIComponent(me.id)}&v=${encodeURIComponent(me.avatar)}`;box.append(img);}
+ const st=$('#profileStatus');if(st){st.hidden=!me;if(me&&document.activeElement!==$('#statusText')){$('#statusPick').value=me.status||'available';$('#statusText').value=me.statusText||'';}}
+ box.dataset.status=me?.status||'';box.title=me?({available:'Available',away:'Away',busy:'Busy',dnd:'Do not disturb',invisible:'Invisible'}[me.status]||'')+(me.statusText?' · '+me.statusText:''):'';
+ const pick=$('#photoPick'),drop=$('#photoRemove');if(pick){pick.hidden=!me;pick.textContent=has?'Change photo':'Add photo';}if(drop)drop.hidden=!has;
+}
+function squarePhoto(file,size=160){
+ return new Promise((resolve,reject)=>{
+  if(!/^image\/(png|jpeg|webp|gif|bmp)$/.test(file.type))return reject(Error('Choose a picture (PNG, JPEG or WebP).'));
+  if(file.size>15*1024*1024)return reject(Error('The picture is too large (at most 15 MB).'));
+  const reader=new FileReader();reader.onerror=()=>reject(Error('Could not read the picture.'));
+  reader.onload=()=>{const img=new Image();img.onerror=()=>reject(Error('Could not open the picture.'));img.onload=()=>{
+   const side=Math.min(img.naturalWidth,img.naturalHeight),c=document.createElement('canvas');c.width=c.height=size;
+   const g=c.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,size,size);g.drawImage(img,(img.naturalWidth-side)/2,(img.naturalHeight-side)/2,side,side,0,0,size,size);
+   resolve(c.toDataURL('image/jpeg',0.88));};img.src=reader.result;};
+  reader.readAsDataURL(file);
+ });
+}
+async function savePhoto(image){await api('/api/profile/avatar',{image});await load();dialogsPanel.refreshUsers?.();toast(image?'Photo saved':'Photo removed');}
+$('#photoPick')?.addEventListener('click',()=>$('#photoFile').click());
+// Status: each person chooses Available, Away, Busy, Do not disturb or Invisible and may add a short text. Others see it
+// in Chat with a dot and "Active now / Idle / Last seen …". The app tells the server every 30 s that it is open and
+// whether the mouse or keyboard was used in the last 5 minutes (else Idle).
+let lastInput=Date.now();for(const ev of ['pointerdown','keydown','pointermove','wheel','focus'])window.addEventListener(ev,()=>{lastInput=Date.now();},{passive:true});
+const beat=()=>{if(data?.me)api('/api/profile/presence',{active:Date.now()-lastInput<300000&&!document.hidden}).catch(()=>{});};
+setInterval(beat,30000);document.addEventListener('visibilitychange',()=>{if(!document.hidden){lastInput=Date.now();beat();}});
+async function saveStatus(){try{await api('/api/profile/status',{status:$('#statusPick').value,text:$('#statusText').value});await load();toast('Status saved');}catch(e){toast(e.message);}}
+$('#statusPick')?.addEventListener('change',saveStatus);$('#statusText')?.addEventListener('change',saveStatus);$('#statusText')?.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();e.target.blur();}});
+$('#photoFile')?.addEventListener('change',async e=>{const f=e.target.files?.[0];e.target.value='';if(!f)return;try{await savePhoto(await squarePhoto(f));}catch(err){toast(err.message);}});
+$('#photoRemove')?.addEventListener('click',()=>savePhoto(null).catch(err=>toast(err.message)));
+async function load(){data=await api('/api/state');if(!overviewRestored){overviewRestored=true;restoreOverview(data.prefs?.overview);}renderUser();render();if(page==='activity')events();if(page==='schedule')schedulePanel.show(data.projects);if(page==='team')teamPanel.show();}
 function render(){
  const imported=data.projects.filter(p=>p.auto.sourceKind==='chatgpt-zoho-import');
  $('#modeBadge').textContent=syncing||data.busy?'⇄ SYNCING…':data.connected?'⇄ ZOHO / CONNECTED':'CONNECT ZOHO';$('#modeBadge').className='badge sync-badge '+(data.connected?'live':'amber');$('#modeBadge').disabled=syncing||!!data.busy;$('#modeBadge').title=data.connected?'Click to update from Zoho now':'Open the Zoho connection';
@@ -97,13 +133,13 @@ function phaseLines(p,groups){
  return `<div class="pkg-lines phase-lines">${groups.map(g=>{
   const open=g.items.filter(i=>phaseDate(m,i.id)&&!closed(phaseStatus(m,i.id))).sort((a,b)=>phaseDate(m,a.id).localeCompare(phaseDate(m,b.id)))[0],d=open?phaseDate(m,open.id):'',late=!!d&&d<today,isNext=!!open&&next?.[0]===open.id;
   const done=g.items.filter(i=>closed(phaseStatus(m,i.id))).length;
-  return `<div class="phase-row${isNext?' next':''}${late?' late':''}" title="${esc(g.title)} · ${done} of ${g.items.length} closed"><span class="phase-group">${g.group}</span><span class="phase-chips">${g.items.map((i,n)=>{const st=phaseStatus(m,i.id),dt=phaseDate(m,i.id);return `<button type="button" class="pkg-chip phase-chip tone-${statusTone(st)}" data-pkg-code="${p.code}" data-pkg-key="${i.id}" title="${esc(i.name+' · '+i.sectors+' · '+statusWord(st)+(dt?' · submission '+dt:''))}" aria-label="${esc(i.name)}: ${esc(statusWord(st))}. Change status or date">${n+1}</button>`;}).join('')}</span><span class="pkg-date" title="${open?esc(open.name+' · '+open.sectors):''}">${d?shortDate(d):'—'}</span></div>`;}).join('')}</div>`;
+  return `<div class="phase-row${isNext?' next':''}${late?' late':''}" title="${esc(g.title)} · ${done} of ${g.items.length} closed"><span class="phase-group">${g.group}</span><span class="phase-chips">${g.items.map((i,n)=>{const st=shownPackageStatus(m,phaseStatus(m,i.id)),dt=phaseDate(m,i.id);return `<button type="button" class="pkg-chip phase-chip tone-${statusTone(st)}" data-pkg-code="${p.code}" data-pkg-key="${i.id}" title="${esc(i.name+' · '+i.sectors+' · '+statusWord(st)+(dt?' · submission '+dt:''))}" aria-label="${esc(i.name)}: ${esc(statusWord(st))}. Change status or date">${n+1}</button>`;}).join('')}</span><span class="pkg-date" title="${open?esc(open.name+' · '+open.sectors):''}">${d?shortDate(d):'—'}</span></div>`;}).join('')}</div>`;
 }
 function packageLines(p){
  if(customPhases[p.code])return phaseLines(p,customPhases[p.code]);
  const m=p.manual,next=nextSubmission(m),today=kyivToday();
- const lines=stages.filter(s=>m.erection[s]!=='Not in scope').map(s=>{const st=m.erection[s]||'Unknown',d=m.submissionDates[s],closed=deliveredStatuses.includes(st),late=!!d&&!closed&&d<today,isNext=next?.[0]===s;
-  return `<button type="button" class="pkg-line${isNext?' next':''}${late?' late':''}${closed?' closed':''}" data-pkg-code="${p.code}" data-pkg-key="${s}" title="${s} · ${statusWord(st)}${d?' · submission '+d:''}${late?' · overdue':''} · click to change" aria-label="${s}: ${statusWord(st)}${d?', submission '+d:''}. Change status or date"><span class="pkg-chip tone-${statusTone(st)}">${pkgLetters[s]}</span><span class="pkg-status tone-${statusTone(st)}">${esc(statusWord(st))}</span><span class="pkg-date">${d?shortDate(d):'—'}</span></button>`;}).join('');
+ const held=projectHold(m),lines=stages.filter(s=>m.erection[s]!=='Not in scope').map(s=>{const own=m.erection[s]||'Unknown',st=shownPackageStatus(m,own),d=m.submissionDates[s],closed=deliveredStatuses.includes(st),late=!!d&&!closed&&d<today,isNext=next?.[0]===s;
+  return `<button type="button" class="pkg-line${isNext?' next':''}${late?' late':''}${closed?' closed':''}" data-pkg-code="${p.code}" data-pkg-key="${s}" title="${s} · ${statusWord(st)}${held&&st!==own?' · project on hold (own status: '+statusWord(own)+')':''}${d?' · submission '+d:''}${late?' · overdue':''} · click to change" aria-label="${s}: ${statusWord(st)}${d?', submission '+d:''}. Change status or date"><span class="pkg-chip tone-${statusTone(st)}">${pkgLetters[s]}</span><span class="pkg-status tone-${statusTone(st)}">${esc(statusWord(st))}</span><span class="pkg-date">${d?shortDate(d):'—'}</span></button>`;}).join('');
  const other=next&&!stages.includes(next[0])?`<span class="pkg-next-other">Next: <b>${esc(pkgName(next[0]))}</b> · ${shortDate(next[1])}</span>`:'';
  return `<div class="pkg-lines">${lines||'<span class="muted">Not in scope</span>'}${other}</div>`;
 }
@@ -152,6 +188,7 @@ function compactRows(ps){
  $('#rowcount').textContent=`${ps.length} of ${data.projects.length} projects · locally saved data`;$('#count').textContent=String(ps.length).padStart(2,'0');$('#navCount').textContent=String(data.projects.length);bindProjectLinks();tableControls.decorate();
 }
 function rows(){
+ saveOverview();
  $('.tablewrap').classList.toggle('project-ledger',view==='all');$('.tablewrap').classList.toggle('compact-table',view==='compact');
  let ps=filterProjects(data.projects,{query:$('#search').value,team,statuses:[...selectedStatuses]});
  ps=tableControls.apply(ps);
@@ -159,7 +196,7 @@ function rows(){
  if(view==='all'){allRows(ps);return;} const basic=view==='overview';
  $('#thead').innerHTML=`<tr><th>PROJECT / CLIENT</th><th><i class="auto-dot"></i> TEAM</th>${basic?'<th><i class="manual-dot"></i> ERECTION STAGES</th><th><i class="auto-dot"></i> DRAWN / TOTAL</th><th><i class="manual-dot"></i> MASTERS</th>':'<th><i class="manual-dot"></i> MASTERS</th><th><i class="auto-dot"></i> DRAWN</th><th><i class="auto-dot"></i> CHECKED</th><th><i class="auto-dot"></i> TOTAL</th>'}<th title="Zoho JOB USE status; parentheses show Total minus Submitted"><i class="auto-dot"></i> SUBMITTED</th>${basic?'':'<th><i class="auto-dot"></i> ERECTION h</th><th><i class="auto-dot"></i> PRODUCTION TOTAL h</th><th><i class="auto-dot"></i> MODELERS</th>'}<th><i class="manual-dot"></i> EXPECTED FINISH</th><th>PROJECT START</th><th><i class="auto-dot"></i> LAST UPDATED</th>${basic?'<th>ERECTION h</th><th>PRODUCTION TOTAL h</th><th>MODELERS</th><th>CHECKED</th>':''}</tr>`;
  const hoursCells=p=>[p.auto.hours?.erection,productionMinutes(p.auto.hours)].map(x=>`<td class="date">${fmt(x)}</td>`).join('')+`<td>${memberButton(p)}</td>`;
- $('#rows').innerHTML=ps.length?ps.map(p=>{const a=p.auto,m=p.manual,t=a.tickets||{},done=stages.filter(s=>deliveredStatuses.includes(m.erection[s])).length;return `<tr data-code="${p.code}"><td><button class="projectbutton" data-code="${p.code}"><span class="projectglyph">▥</span><span><span class="projectnumber">${p.code} ${mode==='demo'?' / DEMO':''}</span><span class="projectname">${esc(p.name)}</span></span></button><div class="client">${clientButton(p)}</div></td><td>${a.team?`<span class="team ${a.team==='Tekla'?'tekla':''}">${esc(a.team)}</span>`:'—'}</td>${basic?`<td><div class="stagebar" title="${esc(stages.map(s=>s+': '+m.erection[s]).join(' / '))}">${stages.map(s=>`<span class="stageblock ${deliveredStatuses.includes(m.erection[s])?'done':isHoldStatus(m.erection[s])?'hold':m.erection[s]==='In progress'?'progress':m.erection[s]==='Checking'?'check':''}"></span>`).join('')}</div><span class="stagecaption">${done}/4 done · F / H / V / S</span></td><td><span class="ratio">${ticketButton(p,'drawn')} <span class="muted">/ ${ticketButton(p,'total')}</span></span><progress class="progressbar" max="100" value="${t.total?Math.min(100,(t.drawn||0)/t.total*100):0}" aria-label="Drawn tickets"></progress></td><td>${packageCell(p,'Masters',m.masters)}</td>`:`<td>${packageCell(p,'Masters',m.masters)}</td><td>${ticketButton(p,'drawn')}</td><td>${ticketButton(p,'checked')}</td><td>${ticketButton(p,'total')}</td>`}<td><div class="package-cell">${inlineStatus(p,'productionStatus',m.productionStatus||'Unknown')}${ticketButton(p,'jobUse')}${submissionDate(p,'Production')}</div></td>${basic?'':hoursCells(p)}<td class="date">${date(m.expectedFinish)}</td><td class="date">${date(m.startOverride||a.start)}</td><td class="date muted">${mode==='demo'?'DEMO / not updated':updated(a)}</td>${basic?hoursCells(p)+`<td>${ticketButton(p,'checked')}</td>`:''}</tr>`;}).join(''):'<tr><td colspan="13" class="empty">No projects match these filters</td></tr>';
+ $('#rows').innerHTML=ps.length?ps.map(p=>{const a=p.auto,m=p.manual,t=a.tickets||{},done=stages.filter(s=>deliveredStatuses.includes(m.erection[s])).length;return `<tr data-code="${p.code}"><td><button class="projectbutton" data-code="${p.code}"><span class="projectglyph">▥</span><span><span class="projectnumber">${p.code} ${mode==='demo'?' / DEMO':''}</span><span class="projectname">${esc(p.name)}</span></span></button><div class="client">${clientButton(p)}</div></td><td>${a.team?`<span class="team ${a.team==='Tekla'?'tekla':''}">${esc(a.team)}</span>`:'—'}</td>${basic?`<td><div class="stagebar" title="${esc(stages.map(s=>s+': '+m.erection[s]).join(' / '))}">${stages.map(s=>`<span class="stageblock ${deliveredStatuses.includes(m.erection[s])?'done':isHoldStatus(shownPackageStatus(m,m.erection[s]))&&m.erection[s]!=='Not in scope'?'hold':m.erection[s]==='In progress'?'progress':m.erection[s]==='Checking'?'check':''}"></span>`).join('')}</div><span class="stagecaption">${done}/4 done · F / H / V / S</span></td><td><span class="ratio">${ticketButton(p,'drawn')} <span class="muted">/ ${ticketButton(p,'total')}</span></span><progress class="progressbar" max="100" value="${t.total?Math.min(100,(t.drawn||0)/t.total*100):0}" aria-label="Drawn tickets"></progress></td><td>${packageCell(p,'Masters',m.masters)}</td>`:`<td>${packageCell(p,'Masters',m.masters)}</td><td>${ticketButton(p,'drawn')}</td><td>${ticketButton(p,'checked')}</td><td>${ticketButton(p,'total')}</td>`}<td><div class="package-cell">${inlineStatus(p,'productionStatus',m.productionStatus||'Unknown')}${ticketButton(p,'jobUse')}${submissionDate(p,'Production')}</div></td>${basic?'':hoursCells(p)}<td class="date">${date(m.expectedFinish)}</td><td class="date">${date(m.startOverride||a.start)}</td><td class="date muted">${mode==='demo'?'DEMO / not updated':updated(a)}</td>${basic?hoursCells(p)+`<td>${ticketButton(p,'checked')}</td>`:''}</tr>`;}).join(''):'<tr><td colspan="13" class="empty">No projects match these filters</td></tr>';
  $('#rowcount').textContent=`${ps.length} of ${data.projects.length} projects · ${mode==='demo'?'demonstration figures':'locally saved data'}`;$('#count').textContent=String(ps.length).padStart(2,'0');$('#navCount').textContent=String(data.projects.length);bindProjectLinks();tableControls.decorate();
 }
 function allRows(ps){
@@ -389,6 +426,22 @@ const openElements=createElementDialog({api,getMode:()=>mode,formatDate:when,onO
 const openMembers=createMembersDialog({api,formatDate:when,formatDay:date,formatMinutes:fmt,openReal:()=>{showPage('connection');}});
 const tableControls=createTableControls({getProjects:()=>data?.projects||[],getView:()=>view,onChange:()=>{$('.tablewrap').scrollTop=0;rows();}});
 tableControls.reset();
+// Project overview keeps each person's view, team, status filter, column filters and sort on the server, so they stay
+// after a reload, a new version of the app or on another computer. Restored once, at the first load; the search box is
+// not kept. Saved a moment after the last change, only when something really changed.
+let overviewRestored=false,overviewSaved='',overviewTimer=null;
+function overviewState(){return {view,team,statuses:[...selectedStatuses].sort(),table:tableControls.state()};}
+function restoreOverview(p){
+ if(!p||typeof p!=='object')return;
+ if($$('[data-view]').some(e=>e.dataset.view===p.view)){view=p.view;$$('[data-view]').forEach(e=>e.classList.toggle('selected',e.dataset.view===view));}
+ if(typeof p.team==='string'&&$$('[data-team]').some(e=>e.dataset.team===p.team)){team=p.team;$$('[data-team]').forEach(e=>e.classList.toggle('selected',e.dataset.team===team));}
+ if(Array.isArray(p.statuses)){selectedStatuses.clear();p.statuses.filter(s=>statusWordList.includes(s)).forEach(s=>selectedStatuses.add(s));renderStatusFilter();}
+ tableControls.restore(p.table);overviewSaved=JSON.stringify(overviewState());
+}
+function saveOverview(){
+ if(!overviewRestored)return;const json=JSON.stringify(overviewState());if(json===overviewSaved)return;
+ clearTimeout(overviewTimer);overviewTimer=setTimeout(()=>{api('/api/prefs',{key:'overview',value:JSON.parse(json)}).then(()=>{overviewSaved=json;}).catch(()=>{});},800);
+}
 const renderConnection=createConnectionPanel({api,load,toast,formatDate:when});
 const accessPanel=createAccessPanel({root:$('#accessList'),api,toast,formatDate:when});
 const schedulePanel=createSchedulePanel({root:$('#schedule'),api,toast,openNotes:code=>openNotes(code).catch(error=>toast(error.message)),noteText:noteHtml,healthLabel,onStatusSaved:(code,before,after)=>noteHoldChanges(code,holdChanges(before,after)).catch(error=>toast(error.message))});
@@ -396,6 +449,6 @@ const teamPanel=createTeamPanel({root:$('#team'),api,toast});
 var openFromChat=code=>{showPage('overview');openProject(code);},dialogsCore=createDialogs({api,projects:()=>data?.projects||[],onOpenProject:openFromChat,rootSelector:'#chatDialogs',onUser:()=>dialogsPanel.userChanged()}),dialogsPanel=createChat({api,projects:()=>data?.projects||[],core:dialogsCore,onOpenProject:openFromChat,onOpenElements:(code,channelName)=>{const p=(data?.projects||[]).find(x=>x.code===code);if(p)openElements(p,'total','',channelName).catch(e=>toast(e.message));}});
 const requestedPage=new URLSearchParams(location.search).get('tab');if(['connection','activity','news','schedule','team','dialogs','access'].includes(requestedPage))showPage(requestedPage);
 // Pop-up notifications open the issue or the conversation they are about.
-const notifier=createNotifier({api,onOpen:open=>{if(open?.issue)dialogsPanel.openIssue(open.issue);else if(open?.chat)dialogsPanel.openConversation(open.chat);}});
-load().then(()=>dialogsPanel.init(showPage)).then(()=>notifier.start()).catch(e=>toast('Could not load data: '+e.message));
+const notifier=createNotifier({api,quiet:()=>data?.me?.status==='dnd',onOpen:open=>{if(open?.issue)dialogsPanel.openIssue(open.issue);else if(open?.chat)dialogsPanel.openConversation(open.chat);}});
+load().then(()=>{beat();return dialogsPanel.init(showPage);}).then(()=>notifier.start()).catch(e=>toast('Could not load data: '+e.message));
 setInterval(()=>{if(!schedulePanel.isInteracting()&&!teamPanel.isInteracting()&&!$('#detail').open&&!$('#holdDialog').open&&!$('#notesDialog').open&&!inlineQueues.size&&inlineDateMenu.hidden&&!document.activeElement?.matches('.status-inline'))load().catch(()=>{});},15000);

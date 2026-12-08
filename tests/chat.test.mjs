@@ -4,7 +4,7 @@ const make=async()=>{const s=await seedPeople(await newStore());return {s,d:crea
 const channels=async(chat,user)=>(await chat.tree(user)).groups.flatMap(g=>g.children);
 test('chat seeds CEG-UKRAINE channels and one project channel with sub-channels',async()=>{const {s,chat}=await make(),t=await chat.tree('you');
  const ws=t.groups.find(g=>!g.code);assert.ok(ws);assert.deepEqual(ws.children.map(c=>c.name),['General','Tekla','Revit','Design']);
- const pg=t.groups.filter(g=>g.code);assert.equal(pg.length,(await s.catalog('live')).length?1:0);if(pg.length)assert.deepEqual(pg[0].children.map(c=>c.name),['Tickets','Erection','Incoming']);});
+ const pg=t.groups.filter(g=>g.code);assert.equal(pg.length,(await s.catalog('live')).length?1:0);if(pg.length)assert.deepEqual(pg[0].children.map(c=>c.name),['Incoming','Erection','Tickets']);});
 test('seeding runs once: a second start does not add channels again',async()=>{const {s,chat}=await make();const before=(await channels(chat,'you')).length;
  const again=await createChat(s);assert.equal((await channels(again,'you')).length,before);});
 test('create channel: new project group, then add to existing, duplicates and unknown projects rejected',async()=>{const {s,chat}=await make(),p=(await s.catalog('live'))[1];if(!p)return;
@@ -76,3 +76,12 @@ test('read ticks: your own messages say who has opened the conversation since; o
  await chat.send({user:'master',id:dm,body:'Reply'});assert.equal((await chat.messages('you',dm)).messages.find(m=>m.author==='master').readBy,undefined,'no ticks on messages of others');
  const c=(await chat.send({user:'you',id:ch,body:'To the channel'})).id;await chat.messages('master',ch);await chat.messages('vadym',ch);
  assert.deepEqual((await chat.messages('you',ch)).messages.find(m=>m.id===c).readBy,['master','vadym'],'in a channel: everyone who opened it');});
+
+test('a project chat lists Incoming, Erection, Plates, then Production, then other channels',async()=>{
+ const {projectChannelRank,projectPresets}=await import('../chat.mjs');
+ const names=['Tickets','Erection','Questions','Incoming','Plates','Production'];
+ const sorted=[...names].map((n,id)=>({n,id})).sort((a,b)=>projectChannelRank(a.n)-projectChannelRank(b.n)||a.id-b.id).map(x=>x.n);
+ assert.deepEqual(sorted,['Incoming','Erection','Plates','Tickets','Production','Questions']);
+ assert.deepEqual(projectPresets,['Incoming','Erection','Plates','Tickets'],'new project chats are offered in the same order');
+ assert.equal(projectChannelRank('DT walls',true),3,'the production channel, whatever its name');
+});

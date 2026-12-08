@@ -35,6 +35,19 @@ export function shownCategoryStatus(saved,n,total){
  const chosen=saved?.status||'not_started';if(!(chosen in stepRank))return {status:chosen,auto:false};
  const auto=autoCategoryStep(n,total);return stepRank[auto]>stepRank[chosen]?{status:auto,auto:true}:{status:chosen,auto:false};
 }
+// Sorting the Production table. rows: [{name,status,total,drawn,checkedUkr,checkedUsa,ju,note}]; by: a column key
+// ('' = the order of the Production Excel); dir 1 = ascending, -1 = descending. Status sorts by the steps in order
+// (Not started … Job use), then Hold (CEG), Hold (A/E); unknown counts (—) go last; equal rows keep A–Z by name.
+export const categorySortKeys=['category','status','total','drawn','checkedUkr','checkedUsa','ju','note'];
+const statusOrder=k=>Math.max(0,categoryStatuses.findIndex(s=>s[0]===k));
+export function sortCategoryRows(rows,by='',dir=1){
+ const list=[...rows];if(!categorySortKeys.includes(by))return list;
+ const byName=(a,b)=>String(a.name).localeCompare(String(b.name),undefined,{numeric:true});
+ if(by==='category')return list.sort((a,b)=>dir*byName(a,b));
+ if(by==='note')return list.sort((a,b)=>(!a.note)-(!b.note)||dir*String(a.note).localeCompare(String(b.note))||byName(a,b));
+ const val=r=>by==='status'?statusOrder(r.status):r[by];
+ return list.sort((a,b)=>{const x=val(a),y=val(b);if(x==null||y==null)return (x==null)-(y==null)||byName(a,b);return dir*(x-y)||byName(a,b);});
+}
 const clean=(value,max)=>String(value??'').replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g,'').trim().slice(0,max);
 const bad=message=>Object.assign(Error(message),{status:400});
 

@@ -5,6 +5,14 @@
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const reasons={mention:'mentioned you',assigned:'assigned an issue to you',reply:'replied',status:'changed an issue',solution:'proposed a solution'};
 const headline=i=>i.kind==='dm'?`${i.from} wrote to you`:i.kind==='mention'?`${i.from} mentioned you`:`${i.from||'Someone'} ${reasons[i.reason]||i.reason||'updated an issue'}`;
+// Text of a Windows notification, short and easy to read: who and where in the title, the message itself below it.
+// Direct message: "Vadim" / the message. Mention: "Vadim · #Erection · 26535" / the message.
+// Issue: "Vadim replied · 26535 · Title" / the message.
+export function windowsText(i){
+ if(i.kind==='dm')return {title:i.from||'Direct message',body:i.text||'Direct message'};
+ if(i.kind==='mention')return {title:`${i.from||'Someone'} · ${i.title}`,body:i.text||'mentioned you'};
+ return {title:`${headline(i)} · ${i.title}`,body:i.text||''};
+}
 const ASK_KEY='ceg.notify.asked',SECONDS=10,MAX_CARDS=4;
 // Whether Windows notifications can be shown: unsupported (no Notification API), insecure (not https or this PC),
 // or the browser's permission: granted, denied or default (not asked yet).
@@ -22,7 +30,8 @@ const switchText={
  insecure:'Windows notifications need the https address of CEG One (or this PC).'
 };
 
-export function createNotifier({api,onOpen,intervalMs=15000}){
+// quiet(): the person chose Do not disturb, so no pop-ups (the messages still wait in Chat and the bell).
+export function createNotifier({api,onOpen,intervalMs=15000,quiet=()=>false}){
  const stack=document.createElement('div');stack.className='notify-stack';stack.setAttribute('aria-live','polite');document.body.append(stack);
  const system=()=>['granted','denied','default'].includes(windowsState(window));
  // Bell with a slash next to the Issues bell, only while Windows notifications are off.
@@ -50,7 +59,9 @@ export function createNotifier({api,onOpen,intervalMs=15000}){
  }
  function windows(i){
   if(!away(document)||windowsState(window)!=='granted')return;
-  try{const n=new Notification(headline(i),{body:[i.title,i.text].filter(Boolean).join('\n'),tag:'ceg-'+i.key,icon:'/ceg-one-mark.svg'});n.onclick=()=>{window.focus();n.close();onOpen(i.open);};}catch{}
+  // Windows draws the notification itself (colours, font, "via Microsoft Edge"); we choose only the words and the picture.
+  const t=windowsText(i);
+  try{const n=new Notification(t.title,{body:t.body,tag:'ceg-'+i.key,icon:i.photo||'/ceg-one-192.png'});n.onclick=()=>{window.focus();n.close();onOpen(i.open);};}catch{}
  }
  // One-time offer to turn on Windows notifications (the browser only asks after a click).
  function offer(){
@@ -64,7 +75,7 @@ export function createNotifier({api,onOpen,intervalMs=15000}){
  async function poll(){
   try{
    const r=await api('/api/notify'+(cursor?`?d=${cursor.d}&c=${cursor.c}`:''));cursor=r.cursor;
-   for(const i of r.items){card(i);windows(i);}
+   if(!quiet())for(const i of r.items){card(i);windows(i);}
   }catch{}
  }
  const back=()=>{if(!away(document)){[...stack.querySelectorAll('.notify-card:not(.notify-offer)')].forEach(arm);poll();}refresh();};

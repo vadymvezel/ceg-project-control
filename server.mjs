@@ -12,6 +12,8 @@ import { timeLogRegister } from './time-logs.mjs';
 import {createScheduleStore,buildSchedule,buildPortfolio} from './schedule.mjs';
 import {createBackupService} from './backup.mjs';
 import {createAssignmentNotifier} from './assign-notify.mjs';
+import {createPrefs} from './prefs.mjs';
+import {buildManifest} from './manifest.mjs';
 import {createProjectStatus} from './project-status.mjs';
 import {createActivity,drawersByMark} from './activity.mjs';
 import {createTeamStore,buildTeamFact,teamView} from './team.mjs';
@@ -39,7 +41,9 @@ const auth=authFromEnv({store,publicUrl:origin,dataDir,listen,envName:env.name})
 if(!['127.0.0.1','::1','localhost'].includes(listen)&&!auth&&process.env.CEG_ALLOW_NO_AUTH!=='1'){console.error(`Refusing to listen on ${listen} without sign-in. Set CEG_AUTH=windows or CEG_AUTH=entra (see docs/SERVER_SETUP.md), or CEG_ALLOW_NO_AUTH=1 for a closed pilot.`);process.exit(2);}
 // Outside production every page carries a coloured "DEVELOPMENT"/"TEST" ribbon so nobody mistakes a copy for the real data.
 const indexHtml=()=>{const html=readFileSync(join(dir,'public','index.html'),'utf8');return env.name==='production'?html:html.replace('<body ',`<body data-env="${env.name}" `);};
-const calendarStore=createScheduleStore(store),teamStore=createTeamStore(store),people=createPeople(store),dialogs=createDialogs(store,people),chat=await createChat(store,people),assignNotifier=createAssignmentNotifier({people,chat}),projectStatus=createProjectStatus(store,people),elementFiles=createElementFiles(store),notifyFeed=createNotifyFeed(store,people,chat.canOpen);
+const calendarStore=createScheduleStore(store),teamStore=createTeamStore(store),people=createPeople(store),dialogs=createDialogs(store,people),chat=await createChat(store,people),assignNotifier=createAssignmentNotifier({people,chat}),projectStatus=createProjectStatus(store,people),elementFiles=createElementFiles(store),notifyFeed=createNotifyFeed(store,people,chat.canOpen),prefs=createPrefs(store);
+// Whose settings these are: the signed-in account, or the person at the PC in the single-PC version.
+const prefsOwner=user=>user?(user.account||'entra:'+user.id):'local';
 // Who writes in Chat and Dialogs: the signed-in person, or on the single-PC version the one local user (CEG_LOCAL_USER, default the Windows account name).
 const localName=process.env.CEG_LOCAL_USER||userInfo().username||'Local user';
 const personOf=user=>user?people.ensure({account:user.account||'entra:'+user.id,name:user.name,email:user.email,role:user.role}):people.ensure({account:'local',name:localName,role:'Admin'});
@@ -78,6 +82,7 @@ async function body(req,max=60000){const chunks=[];let size=0;for await(const c 
 const page=(res,status,title,text,link)=>send(res,status,`<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><title>${title}</title><link rel="stylesheet" href="/style.css"></head><body class="auth-page"><main class="auth-card"><span class="brand-one"><img src="/ceg-one-logo.webp" alt="CEG One" width="1536" height="1024"></span><h1>${title}</h1><p>${text.replace(/[<>&]/g,c=>({'<':'&lt;','>':'&gt;','&':'&amp;'}[c]))}</p>${link?`<p><a class="button" href="${link[0]}">${link[1]}</a></p>`:''}</main></body></html>`,'text/html; charset=utf-8');
 const redirect=(res,location,headers={})=>{res.writeHead(303,{Location:location,'Cache-Control':'no-store',...headers});res.end();};
 // Sign-in pages and the files they need are open; everything else needs a session when sign-in is on.
+let manifestCache=null;const manifestWithIcons=()=>manifestCache??=buildManifest(join(dir,'public'));
 const openPaths=new Set(['/auth/login','/auth/callback','/auth/logout','/auth/signed-out','/style.css','/ceg-logo.svg','/ceg-mark.svg','/ceg-one-logo.webp','/ceg-one-mark.svg','/ceg-one-32.png','/ceg-one-180.png','/ceg-one-192.png','/ceg-one-512.png','/manifest.webmanifest','/api/health']);
 const server=http.createServer(async(req,res)=>{
  try {
@@ -116,9 +121,19 @@ async function route(req,res,u,mode,user){
   if(u.pathname==='/api/state'&&req.method==='GET'){
    // The person behind the sign-in, created on first visit so the administrator can name them at once; the name
    // they were given on Users & access wins over the sign-in name.
-   const person=user&&auth?.access?await personOf(user):null;
-   return send(res,200,{app:'ceg-project-control',environment:env.name,database:store.db.dialect,auth:auth?auth.kind:'none',user:user?{name:person?.name||user.name,email:user.email,role:user.role,...(user.login?{login:user.login}:{}),hiddenTabs:user.hiddenTabs||[]}:null,manageAccess:!!(auth?.access&&user?.role==='Admin'),projects:await projects(mode),mode,connected:connection.connected,configured:connection.configured,syncProjectCodes:settings().syncProjectCodes||[],busy:connection.busy,connection:connection.status(),csrf:user?user.csrf:csrf,now:new Date().toISOString()});
+   const person=user&&auth?.access?await personOf(user):null,self=person||(!auth?await personOf(null):null);
+   return send(res,200,{app:'ceg-project-control',environment:env.name,database:store.db.dialect,auth:auth?auth.kind:'none',user:user?{name:person?.name||user.name,email:user.email,role:user.role,...(user.login?{login:user.login}:{}),hiddenTabs:user.hiddenTabs||[]}:null,prefs:await prefs.get(prefsOwner(user)),me:self?{id:self.id,avatar:self.avatar,...await people.myStatus(self.id)}:null,manageAccess:!!(auth?.access&&user?.role==='Admin'),projects:await projects(mode),mode,connected:connection.connected,configured:connection.configured,syncProjectCodes:settings().syncProjectCodes||[],busy:connection.busy,connection:connection.status(),csrf:user?user.csrf:csrf,now:new Date().toISOString()});
   }
+  // Profile photos: anyone signed in sees them (the address carries the version, so the browser may keep it), and each
+  // person sets or removes only their own.
+  if(u.pathname==='/api/avatar'&&req.method==='GET'){const a=await people.avatar(u.searchParams.get('id'));if(!a)return send(res,404,{error:'No photo.'});return send(res,200,a.bytes,a.type,{'Cache-Control':'private, max-age=31536000, immutable'});}
+  // Chat status: the app reports every 30 s that it is open (active = used in the last 5 minutes); each person chooses
+  // their own status and short text.
+  if(u.pathname==='/api/profile/presence'&&req.method==='POST'){const b=await body(req),me=await personOf(user);await people.beat(me.id,b.active!==false);return send(res,200,{ok:true});}
+  if(u.pathname==='/api/profile/status'&&req.method==='POST'){const b=await body(req),me=await personOf(user);return send(res,200,await people.setStatus(me.id,b));}
+  if(u.pathname==='/api/profile/avatar'&&req.method==='POST'){const b=await body(req,400000),me=await personOf(user);return send(res,200,await people.setAvatar(me.id,b.image??null));}
+  // The person's own settings (Project overview sorting and filters); anyone signed in may keep theirs.
+  if(u.pathname==='/api/prefs'&&req.method==='POST'){const b=await body(req);return send(res,200,await prefs.set(prefsOwner(user),String(b.key||''),b.value));}
   // Users & access (Windows sign-in, administrator only: requiredRole makes /api/access Admin).
   if(u.pathname==='/api/access'&&auth?.access){
    // Each person with the name and @handle Chat shows (null until they have opened Chat or Issues).
@@ -297,6 +312,9 @@ async function route(req,res,u,mode,user){
   if(req.method==='GET'&&(vendor[u.pathname]||font)){const file=join(dir,'node_modules','pdfjs-dist',vendor[u.pathname]||join('standard_fonts',font[1]));
    let data;try{data=readFileSync(file);}catch{return send(res,404,{error:'Not found'});}
    return send(res,200,data,font?'application/octet-stream':'text/javascript; charset=utf-8',{'Cache-Control':'public, max-age=86400'});}
+  // The app's manifest carries its icons inside it (data: addresses): the office server's Windows sign-in answers 401 to
+  // a request without credentials, so icons fetched on their own may not arrive and Windows then draws the letter C.
+  if(req.method==='GET'&&u.pathname==='/manifest.webmanifest')return send(res,200,manifestWithIcons(),'application/manifest+json');
   if(req.method==='GET'&&files[u.pathname])return send(res,200,readFileSync(join(dir,'public',files[u.pathname])),u.pathname.endsWith('.svg')?'image/svg+xml':u.pathname.endsWith('.webp')?'image/webp':u.pathname.endsWith('.png')?'image/png':u.pathname.endsWith('.webmanifest')?'application/manifest+json':u.pathname.endsWith('.js')?'text/javascript; charset=utf-8':u.pathname.endsWith('.css')?'text/css; charset=utf-8':'text/html; charset=utf-8');
   send(res,404,{error:'Not found'});
  }catch(e){if(!res.headersSent)send(res,e.status||400,{error:e.message});}

@@ -86,3 +86,14 @@ test('overall Erection status is calculated from the packages',async()=>{
  assert.deepEqual(legacy.erection,{Foundation:'For Approval',Horizontal:'IFC',Vertical:'HOLD (CEG)',Stairs:'Checking'});
  assert.equal(legacy.masters,'IFC');assert.equal(legacy.risk,'On hold','project health keeps On hold');assert.equal(legacy.phases['FAB-1'].status,'For Approval');
 });
+
+test('a project on hold shows its open erection packages on hold; the saved statuses are kept',async()=>{
+ const {shownPackageStatus,projectHold}=await import('../public/project-data.js');
+ const m=risk=>({risk});
+ assert.equal(projectHold(m('On hold')),'HOLD (CEG)');assert.equal(projectHold(m('HOLD (A/E)')),'HOLD (A/E)');assert.equal(projectHold(m('On track')),null);
+ for(const own of ['In progress','Not started','Checking','Unknown',undefined,'Checking'])assert.equal(shownPackageStatus(m('On hold'),own),'HOLD (CEG)',String(own));
+ assert.equal(shownPackageStatus(m('HOLD (Sub)'),'In progress'),'HOLD (Sub)');
+ for(const own of ['For Approval','Re-submitted','IFC','Not in scope','HOLD (A/E)'])assert.equal(shownPackageStatus(m('On hold'),own),own,own+' keeps its own status');
+ assert.equal(shownPackageStatus(m('On track'),'In progress'),'In progress','in work: the saved status');
+ assert.equal(shownPackageStatus(m('On track'),'Done'),'For Approval','old names still read');
+});

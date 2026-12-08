@@ -37,6 +37,12 @@ export function createTableControls({getProjects,getView,onChange}){
  sortSelect.onchange=()=>{if(sortPresets[sortSelect.value]){sorting={...sortPresets[sortSelect.value]};hide();onChange();}};
  return {
   apply(projects){return sortTableProjects(filterTableProjects(projects,filters),sorting);},
+  // The column filters and the sort, to keep for the person (Project overview remembers them between visits).
+  state(){return {sorting:{...sorting},filters:JSON.parse(JSON.stringify(filters))};},
+  restore(saved){
+   const s=saved?.sorting;if(s&&columns[s.key]&&['asc','desc'].includes(s.direction))sorting={key:s.key,direction:s.direction};
+   if(saved?.filters&&typeof saved.filters==='object')filters=Object.fromEntries(Object.entries(saved.filters).filter(([key,rule])=>columns[key]&&rule&&typeof rule==='object'&&!Array.isArray(rule)));
+  },
   reset(){filters={};sorting={...sortPresets.newest};hide();const table=document.querySelector('.tablewrap');table.scrollLeft=0;table.scrollTop=0;syncSelect();renderPicks();},
   decorate(){
    const keys=viewColumns[getView()],headers=[...document.querySelectorAll('#thead th')].filter(header=>header.colSpan===1);

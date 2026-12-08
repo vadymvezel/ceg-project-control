@@ -1,10 +1,10 @@
 // Project information window, layout B+: dark header with tabs (Overview, Erection, Production, People, Chat, Tasks,
 // Issues). Only the information view; editing (Edit) keeps the form in app.js. Geometry (bar widths, chart lines) is set
 // from code or as SVG attributes: the Content Security Policy forbids inline styles.
-import {statusTone,healthLabel,clientName,productionMinutes,customPhases,phaseStatus,phaseDate,excelCategories} from './project-data.js';
+import {statusTone,healthLabel,clientName,productionMinutes,customPhases,phaseStatus,phaseDate,excelCategories,shownPackageStatus,projectHold} from './project-data.js';
 import {mountPeopleChart,splitContributors} from './project-charts.js';
 import {contributorTable,loadElementFiles} from './project-detail.js';
-import {categoryStatuses,categoryStatusLabel,shownCategoryStatus,categoryCounts,plannedDays,hoursTimeline,dayNum} from './project-info-data.js';
+import {categoryStatuses,categoryStatusLabel,shownCategoryStatus,categoryCounts,sortCategoryRows,plannedDays,hoursTimeline,dayNum} from './project-info-data.js';
 
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const months=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
@@ -20,6 +20,10 @@ const hours=min=>min==null?'—':Math.round(min/60).toLocaleString('en-GB').repl
 const hm=x=>x==null?'—':`${Math.floor(x/60).toLocaleString('en-GB')}:${String(x%60).padStart(2,'0')}`;
 const chip=(s,unknown='—')=>`<span class="status-chip tone-${statusTone(s)}">${!s||s==='Unknown'?unknown:esc(healthLabel(s))}</span>`;
 const stages=['Foundation','Horizontal','Vertical','Stairs'];
+// The Production table's sort column, kept between projects and visits. By default the categories are sorted by status
+// (Not started → … → Job use, then Hold).
+const CAT_SORT_DEFAULT={by:'status',dir:1};
+let catSort={...CAT_SORT_DEFAULT};try{const v=JSON.parse(globalThis.localStorage?.getItem('pvCatSort')||'null');if(v?.by)catSort={by:String(v.by),dir:v.dir<0?-1:1};}catch{}
 const tabs=[['overview','Overview'],['erection','Erection'],['production','Production'],['people','People'],['chat','Chat'],['tasks','Tasks'],['issues','Issues']];
 
 export function createProjectView({api,toast,canEdit,openElements,openMembers,mountMessages,onEdit,readUpload,formatDate}){
@@ -82,8 +86,8 @@ export function createProjectView({api,toast,canEdit,openElements,openMembers,mo
   }
   function drawErection(){
    const box=$('#pvErection');if(!box)return;const groups=customPhases[code];
-   const item=(name,status,planned,section)=>`<div class="pv-pkg"><div class="pv-pkg-top"><b>${esc(name)}</b><span class="pv-row-right">${dateBadge(planned,status,'Planned submission')}${chip(status)}</span></div>${commentLine(section)}</div>`;
-   box.innerHTML=`<div class="pv-card-head"><h3>Erection · packages &amp; submissions</h3><span class="pv-overall"><span class="pv-muted pv-small">Overall</span> ${chip(m.erectionStatus)}</span></div>`+
+   const held=projectHold(m),item=(name,own,planned,section)=>{const status=shownPackageStatus(m,own);return `<div class="pv-pkg"${held&&status!==shownPackageStatus(null,own)?` title="Project on hold · own status: ${esc(own||'not set')}"`:''}><div class="pv-pkg-top"><b>${esc(name)}</b><span class="pv-row-right">${dateBadge(planned,status,'Planned submission')}${chip(status)}</span></div>${commentLine(section)}</div>`;};
+   box.innerHTML=`<div class="pv-card-head"><h3>Erection · packages &amp; submissions</h3><span class="pv-overall"><span class="pv-muted pv-small">Overall</span> ${chip(m.erectionStatus&&m.erectionStatus!=='Unknown'?shownPackageStatus(m,m.erectionStatus):m.erectionStatus)}</span></div>`+
     (groups?groups.map(g=>`<h4 class="pv-group">${esc(g.title)}</h4>`+g.items.map(i=>item(`${i.name} · ${i.sectors}`,phaseStatus(m,i.id),phaseDate(m,i.id),'phase:'+i.id)).join('')).join('')
      :stages.map(s=>item(s,m.erection?.[s],m.submissionDates?.[s],'erection:'+s)).join(''));
    bindComments(box);
@@ -135,15 +139,25 @@ export function createProjectView({api,toast,canEdit,openElements,openMembers,mo
    const stageOf=m=>stage.get(key(m))||'';
    const saved=new Map((status.categories||[]).map(c=>[c.category,c]));
    const cell=(n,total,rem=true)=>n==null?'<td>—</td>':`<td>${n}${rem?` <span class="ticket-remaining">(${total-n})</span>`:''}</td>`;
+   const facts=new Map();
    const rows=cats.categories.map(c=>{const list=cats.items.filter(i=>i.categoryId===c.id),total=list.length,stored=saved.get(c.name),n=categoryCounts(list,stageOf,pdfKnown),shown=shownCategoryStatus(stored,n,total),s={note:'',version:0,...stored,status:shown.status};
     const autoNote=shown.auto?' title="Set automatically from Zoho and the PDF folders (In progress, Drawn, Checking, Checked, Job use). A Hold you choose always stays."':'';
+    facts.set(c.name,{name:c.name,status:s.status,total,drawn:n.drawn,checkedUkr:n.checkedUkr,checkedUsa:n.checkedUsa,ju:n.ju,note:s.note});
     return `<tr data-category="${esc(c.name)}" data-version="${s.version}"><td><button type="button" class="detail-category-link" data-open-category="${esc(c.id)}">${esc(c.name)} <span aria-hidden="true">↗</span></button></td>
      <td>${edit?`<select class="pv-cat-status cat-${s.status}${shown.auto?' is-auto':''}"${autoNote} aria-label="Status of ${esc(c.name)}${shown.auto?' (automatic)':''}">${categoryStatuses.map(([k,l])=>`<option value="${k}"${k===s.status?' selected':''}>${l}</option>`).join('')}</select>`:`<span class="pv-cat-chip cat-${s.status}${shown.auto?' is-auto':''}"${autoNote}>${categoryStatusLabel(s.status)}${shown.auto?' · auto':''}</span>`}</td>
      <td>${total}</td>${cell(n.drawn,total)}${cell(n.checkedUkr,total)}${cell(n.checkedUsa,total)}${cell(n.ju,total)}
      <td>${edit?`<input class="pv-cat-note" maxlength="300" value="${esc(s.note)}" placeholder="Add a note…" aria-label="Note for ${esc(c.name)}">`:esc(s.note)||'<span class="pv-muted">—</span>'}</td></tr>`;}).join('');
-   box.innerHTML=`<div class="detail-category-scroll"><table class="pv-cat-table"><thead><tr><th>Category</th><th>Status</th><th>Total</th><th>Drawn</th><th>Checked UKR</th><th>Checked USA</th><th title="Drawings whose PDF is in a JU folder">JU</th><th>Note</th></tr></thead><tbody>${rows}</tbody></table></div>
+   box.innerHTML=`<div class="detail-category-scroll"><table class="pv-cat-table"><thead><tr>${[['category','Category'],['status','Status'],['total','Total'],['drawn','Drawn'],['checkedUkr','Checked UKR'],['checkedUsa','Checked USA'],['ju','JU'],['note','Note']].map(([k,l])=>`<th data-sort-col="${k}"><button type="button" class="pv-sort" data-sort="${k}" title="Sort by ${l}${k==='status'?' (Not started → Job use, then Hold)':k==='ju'?' · drawings whose PDF is in a JU folder':''}">${l}<span class="pv-sort-mark" aria-hidden="true"></span></button></th>`).join('')}</tr></thead><tbody>${rows}</tbody></table></div>
     <p class="pv-muted pv-small">Counts: completed (remaining). A dashed status was set automatically from the drawings. ${excel?`Categories from the Production Excel (${esc(reg.file.name)}); Drawn and Checked count a mark when Zoho says so or its PDF is in that folder or a later one (Drawn → UKR Redmarks → Ready → USA Redmarks / In USA → JU); a checked mark is also drawn. JU = PDF in a Job use folder.`:'Categories from Zoho task lists (no Production Excel yet); JU needs the Production Excel and the PDF folders.'}</p>`;
    box.querySelectorAll('[data-open-category]').forEach(b=>b.onclick=()=>openElements(p,'total',b.dataset.openCategory));
+   // Sort by a column: click = ascending, again = descending, a third time = back to the default (by status). The rows
+   // are moved, not redrawn, so a note being typed stays; the status is read from the row as it is now. Remembered.
+   const tbody=box.querySelector('tbody'),excelOrder=[...tbody.children];
+   const sortNow=()=>{const {by,dir}=catSort,now=[...facts.values()].map(f=>{const tr=excelOrder.find(r=>r.dataset.category===f.name);return {...f,status:tr?.querySelector('.pv-cat-status')?.value||f.status,note:tr?.querySelector('.pv-cat-note')?.value??f.note};});
+    const order=by?sortCategoryRows(now,by,dir).map(r=>excelOrder.find(tr=>tr.dataset.category===r.name)):excelOrder;order.forEach(tr=>tr&&tbody.append(tr));
+    box.querySelectorAll('th[data-sort-col]').forEach(th=>{const on=th.dataset.sortCol===by;th.setAttribute('aria-sort',on?(dir>0?'ascending':'descending'):'none');th.querySelector('.pv-sort-mark').textContent=on?(dir>0?' ▲':' ▼'):'';});};
+   box.querySelectorAll('[data-sort]').forEach(b=>b.onclick=()=>{const k=b.dataset.sort;catSort=catSort.by!==k?{by:k,dir:1}:catSort.dir>0?{by:k,dir:-1}:{...CAT_SORT_DEFAULT};try{localStorage.setItem('pvCatSort',JSON.stringify(catSort));}catch{}sortNow();});
+   sortNow();
    const save=async tr=>{const sel=tr.querySelector('.pv-cat-status'),note=tr.querySelector('.pv-cat-note');
     try{const r=await api('/api/project-status/category',{code,category:tr.dataset.category,status:sel.value,note:note.value,version:Number(tr.dataset.version)});tr.dataset.version=r.version;sel.className='pv-cat-status cat-'+r.status;
      const i=status.categories.findIndex(c=>c.category===r.category);if(i>=0)status.categories[i]=r;else status.categories.push(r);toast('Saved · '+r.category);}

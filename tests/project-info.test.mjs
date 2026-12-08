@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import {newStore,seedPeople} from './fixtures.mjs';
 import {createPeople} from '../people.mjs';
 import {createProjectStatus} from '../project-status.mjs';
-import {validateCategoryStatus,validateStatusComment,categoryStatusLabel,shownCategoryStatus,categoryCounts,plannedDays,hoursTimeline} from '../public/project-info-data.js';
+import {validateCategoryStatus,validateStatusComment,categoryStatusLabel,shownCategoryStatus,categoryCounts,sortCategoryRows,plannedDays,hoursTimeline} from '../public/project-info-data.js';
 import {timelineSvg,dateBadge} from '../public/project-view.js';
 
 test('category status and comment rules',()=>{
@@ -123,4 +123,23 @@ test('timeline: packages on one day share a marker, production is its own colour
  assert.match(svg,/tl-today-label" text-anchor="end">Today/,'today steps left of a close deadline');
  assert.match(svg,/tl-dl-label">Deadline/,'the deadline label goes right of its line');
  assert.doesNotMatch(svg,/style=/);
+});
+
+test('the Production table sorts by status in step order, by counts and by name; unknown counts last',()=>{
+ const r=(name,status,drawn,note='')=>({name,status,total:10,drawn,checkedUkr:null,checkedUsa:null,ju:null,note});
+ const rows=[r('WALL','in_progress',4),r('BEAM','checked',2),r('TEE','hold_ae',27,'waiting'),r('SLAB','not_started',null),r('COLUMN','checked',4),r('STAIR','checking',1)];
+ const names=x=>x.map(y=>y.name);
+ assert.deepEqual(names(sortCategoryRows(rows,'status',1)),['SLAB','WALL','STAIR','BEAM','COLUMN','TEE'],'Not started → … → Checked, then Hold; same status A–Z');
+ assert.deepEqual(names(sortCategoryRows(rows,'status',-1)),['TEE','BEAM','COLUMN','STAIR','WALL','SLAB']);
+ assert.deepEqual(names(sortCategoryRows(rows,'drawn',-1)),['TEE','COLUMN','WALL','BEAM','STAIR','SLAB'],'— goes last');
+ assert.deepEqual(names(sortCategoryRows(rows,'category',1)),['BEAM','COLUMN','SLAB','STAIR','TEE','WALL']);
+ assert.equal(sortCategoryRows(rows,'note',1)[0].name,'TEE','rows with a note first');
+ assert.deepEqual(names(sortCategoryRows(rows,'')),names(rows),'no column: the Production Excel order');
+ assert.notEqual(sortCategoryRows(rows,'status'),rows,'a copy, the input is untouched');
+});
+
+test('the Production table is sorted by status unless someone picks another column',async()=>{
+ const {readFile}=await import('node:fs/promises');
+ const src=await readFile(new URL('../public/project-view.js',import.meta.url),'utf8');
+ assert.match(src,/CAT_SORT_DEFAULT=\{by:'status',dir:1\}/);
 });
