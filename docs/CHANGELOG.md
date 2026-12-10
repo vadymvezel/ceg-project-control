@@ -2,6 +2,65 @@
 
 Newest first. Each entry says what changed for users, then technical notes.
 
+## 2026-12-10 — everyone sets their own birthday and time off
+- **🎂🏖 My birthday & time off** (in the profile menu under your name, and in Team → Month): everyone — Viewer, view-only or Planner — sets their own birthday (day and month) and adds, changes or removes their own vacation, sick leave or day off. Nobody can change someone else's this way; planners with Team open still plan for everyone.
+- CEG One finds you in Team by your full name: it must be the same as in Zoho (set it in Users & access). Otherwise the window says so.
+- Technical: `GET /api/profile/team`, `POST /api/profile/team/birthday` and `/api/profile/team/timeoff` (profile routes: open to every role, own record only, 403 on someone else's); `teamNameFor`, `mine`, `saveMyBirthday`, `saveMyTimeOff` in `team.mjs`; `public/my-team.js`.
+
+## 2026-12-10 — Team → 📅 Month: birthdays, vacations and holidays in a month calendar
+- **Team → 📅 Month** (beside By people / By project): a month calendar of the team with birthdays 🎂, time off (vacation, sick leave, day off, other — past ones faded and striped) and company holidays in red. ← Today → change the month; All / Tekla / Revit filter it. "Coming up · 45 days" lists the next birthdays and absences.
+- Click a day to add time off from that day, a time-off chip to change it, a 🎂 to open the person. **🎂 Birthdays of the team…** sets everyone's day and month in one list; the person menu (⋯ in By people) has the field too. Only day and month are kept, no year. View-only people can look but not change.
+- Technical: migration 24 adds `team_people.birthday` ("MM-DD"); `cleanBirthday` and `savePerson({birthday})` in `team.mjs` (left out = unchanged, every change logged); `public/team-month.js` (weeks, events per day, coming up, the page).
+
+## 2026-12-10 — Project overview and Team "view only" for Planners
+- **Users & access:** Project overview, Calendar schedule and Team now have three choices per person: Open, View only, Closed. View only = the person sees the tab but cannot change anything there (the Team calendar does not move or open the editor, "+ Assignment" and Holidays are hidden, project fields and statuses are not saved); a "👁 View only" badge shows beside the page title. Chat, comments and notes stay as they are.
+- **One click for all:** "Planners: Project overview and Team view only (N)" on Users & access opens both tabs to look at for every Planner who has them closed.
+- **New people** now start with Chat open and Project overview and Team view only (before: Chat only).
+- Technical: migration 23 adds `access.readonly_tabs`; `viewTabs`, `DEFAULT_VIEW` and `writeTabOf` in `access.mjs`; the server refuses a change of a view-only tab with 403; `/api/state` sends `user.readOnlyTabs`.
+
+## 2026-12-10 — chat header: the icon opens Team planning, the name opens the project
+- In a project's chat, a click on the folder icon opens Team planning (the Team calendar) filtered to that project; the project channel's name opens the project overview; a sub-channel's name (Columns, Production…) opens the Production element list of that category. The ⋯ menu also has "Team planning of …".
+- Technical: `onOpenPlanning` in `createChat`, `showProject(code)` on the Team panel.
+
+## 2026-12-10 — Sheets: Excel-like tabs in the element window, edited by several people at once
+- **＋ Sheet** beside "Element list" adds a tab with an Excel-like table for the project (BEAM MASTERS, check lists…), as many as the team needs. Double-click a tab to rename it; right-click for Delete.
+- **Like Excel:** click or drag to select, type or Enter / F2 to edit (Alt+Enter = new line), Delete clears. Ctrl+C / Ctrl+V copy and paste blocks to and from Excel; one value pasted into several selected cells goes into all of them; Ctrl+D / Ctrl+R and the fill handle fill down or right. Fill colours, bold and alignment on the toolbar; drag a column edge to widen it.
+- **Screenshots in cells:** Ctrl+V of a picture puts it into the cell as a small thumbnail; a click opens it full size (with Remove picture).
+- **Several people at once:** every change is saved at once (one paste or fill = one change in the history) and others' changes come in every 15 seconds. When two people change the same cell, the second change is refused and the sheet reloads. Viewers can read but not edit.
+- Technical: migration 22 adds `project_sheets` and `sheet_cells` (version per cell, `rev` per sheet for refreshing only what changed); `sheets.mjs`, `public/sheets.js`; routes `GET /api/sheets`, `/api/sheets/cells`, `/api/sheets/image` and `POST /api/sheets/create|rename|delete|widths|set`. Pictures are PNG, JPEG, WebP or GIF up to about 1 MB, stored in the database.
+
+## 2026-12-10 — By category counts drawings from the PDF folders, as the project window does
+- In the element window, By category showed Drawn / Checked from Zoho only (Pearl Landing: 6 drawn), while the project window also counts the PDF folders in ~Production (98 drawn). Both now count a mark as far as Zoho or its PDF folder says; the Drawn / Checked / Submitted filters of the list do the same.
+- Technical: `withFolderStages` in `public/project-info-data.js`, the same rule as `categoryCounts`.
+
+## 2026-12-09 — group by Type → Mark, a Modeller for each control number, and Tickets in the Task list
+- **Element list → Group:** the "Group by mark" box is now a list: No grouping, One row per mark, Mark → control no., and Type → Mark → control no. (Group → Mark when the Excel has no TYPE column). A type shows how many marks and control numbers it has; click ▸ to open it.
+- **Modeller column:** anyone can choose who draws a control number, a whole mark or a whole type at once. The person gets a direct message ("📌 New ticket"), and whoever had some of it before gets "✖ Ticket taken off you". A group with different people shows "Mixed".
+- **Comments on a group:** "＋ all N" on a type or mark row writes one comment for all its marks; it goes to the chat once and shows on every mark. Task@name in a comment now makes a task, as in Chat.
+- **Task list → Tickets:** beside "Mine" there is "Tickets": the marks you are the modeller of, by project, with type and how many control numbers. A click opens the project's element list on that mark. A mark leaves the list by itself once it is drawn (a PDF in a stage folder of ~Production, or Drawn in Zoho).
+- Technical: migration 21 adds `element_assignments`; `assign`, `assignments`, `tickets`, `ticketMessages` and `ticketDone` in `element-files.mjs`; routes `POST /api/element-files/assign` and `GET /api/element-files/tickets` (messages sent from `server.mjs` through Chat); `elementComment` in `chat.mjs` takes `elements` + `label` and reads Task@; `treeGroups`, `modellersOf`, `typeHeader`, `assignKey` in `public/element-columns.js`. Tests in `tests/element-files.test.mjs`, `tests/element-columns.test.mjs`, `tests/element-spec.test.mjs`.
+
+## 2026-12-09 — no false "Duplicate" for redmarks from the client
+- **Element list → PDF:** a drawing is no longer marked ⚠ Duplicate when its other copy lies in a sub-folder of the same stage, for example Redmarks/from Tindall inside Redmarks. Revisions in one folder (_V1, _V2, _V3) never were. A mark is still a duplicate when its PDFs are in two element folders, or at one stage in two folders side by side. On 26545 Samsung this removes all three warnings (C48-1001, C-1501, C52-3507).
+- Technical: `matchDrawings` in `drawings.mjs` counts only the top folders of a stage; test in `tests/drawings.test.mjs`.
+
+## 2026-12-09 — every column of the Production Excel in the element list
+- **Element list:** columns of the Production Excel that had no place in the list are now shown with their own heading and an "Excel" note, for example TYPE and VOLUME in the Samsung list (26545), where Family is the group. Hide them in Columns ▾ like any other column.
+- Technical: the rows already kept them in `extra`; `extraHeaders` in `public/element-columns.js` (test in `tests/element-columns.test.mjs`) adds one column per heading in `public/elements.js`. No new upload needed.
+
+## 2026-12-09 — switch categories beside the element list
+- **Element list of a project:** when a category is open (for example 48x48 COLUMN), all categories stay in a list on the left with drawn / total, and one click opens another; "All categories" shows every element. No need to go back to By category.
+- Technical: `categoryNav` in `public/element-columns.js` (test in `tests/element-columns.test.mjs`), drawn in `public/elements.js` beside `#registerTable`.
+
+## 2026-12-08 — move old conversations from Zoho Cliq into Chat
+- **Chat → a project channel → ⋯ → Import from Zoho Cliq** (administrator only): find the project's Cliq channels, press **Read from Cliq**, check who is who (CEG One matches people by e-mail, name or Windows login and shows why) and where each Cliq channel goes (for example #Tickets → Production), then **Import**. Messages keep their author and date and sit before today's messages, pictures come along, mentions become @name, nobody gets a notification, and importing the same channel again adds nothing twice. A read can be downloaded as a bundle and opened on another CEG One, so it can be tried in the development copy first.
+- **Zoho connection → Allow reading Cliq ↗:** once, the administrator allows CEG One to read Cliq (read scopes only). CEG One never writes to Cliq.
+- Technical: `cliq.mjs` (`CliqReader`: GET only, spaced under Cliq's per-minute limits; `readBundle` writes `data/cliq/<id>.json`; `importRows`), admin-only `/api/cliq/*` (status, channels, read, bundle, bundle/download, bundle/upload, import); `chat.importMessages` in one transaction; migration 20 adds `chat_messages.source` with a unique index (`cliq:<message id>`); the notification feed skips messages with a source; chat messages are ordered by date, then id. Scopes `ZohoCliq.Channels.READ`, `ZohoCliq.Messages.READ`, `ZohoCliq.Attachments.READ` are asked for only with the Cliq button. Tests in `tests/cliq.test.mjs`.
+
+## 2026-12-08 — @name in every box you write in
+- Typing **@** now offers the people in every place you write: comments on a task and on an issue in Chat, a new issue (in Chat, Issues and the project window), editing a message, the comment on a marked-up picture, the project window's Chat and a comment on an element. Pick a person with the mouse or Enter; the message keeps their @handle, so they are notified as before.
+- Technical: `mentionPeople(api)` in `public/mention.js` asks `/api/dialogs/users` once per page for the boxes outside Chat and Issues; the server already turned "@Full Name" into @handle for all of these. Test in `tests/names-and-mentions.test.mjs`.
+
 ## 2026-12-08 — a cleaner chat header
 - **Chat → a project channel:** click the project line under the channel name (for example "26575 Jefferson City P/G ↗") to open the project; the separate "Open project" bar under the header is gone. The members line is now a people icon with their number next to the pin button: hover it for the names and roles, click it for the list.
 

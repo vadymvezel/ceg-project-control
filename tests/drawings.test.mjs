@@ -26,13 +26,16 @@ test('scan, match, duplicates and safe paths in a temporary ~Production folder',
   const prod=join(root,'26535 Test Garage','~Production'),put=async(dir,name)=>{await mkdir(join(prod,dir),{recursive:true});await writeFile(join(prod,dir,name),'%PDF-1.4');};
   await put('DT/Drawn','26535_T-003_OVV.pdf');await put('DT/UKR Redmarks','26535_T-003_OOZ.pdf');await put('DT/Void','26535_T-004.pdf');
   await put('Walls/Drawn','W-12.pdf');await put('Walls/Drawn/Old','W-12.pdf');await put('DT','notes.txt');
+  await put('Columns/Drawn','C-7.pdf');await put('Columns/Drawn copy','C-7.pdf');await put('Columns/Redmarks','C-1001_V3-krm.pdf');await put('Columns/Redmarks/from Tindall','C-1001 PRELIM.pdf');await put('Columns/JU Columns','C-1001_V1.pdf');await put('Columns/JU Columns','C-1001_V2.pdf');
   assert.equal(await productionFolder(root,'26535'),prod);assert.equal(await productionFolder(root,'99999'),null);
   const files=await scanDrawings(prod);
-  assert.deepEqual(files.map(f=>f.path).sort(),['DT/Drawn/26535_T-003_OVV.pdf','DT/UKR Redmarks/26535_T-003_OOZ.pdf','Walls/Drawn/Old/W-12.pdf','Walls/Drawn/W-12.pdf'],'Void and non-PDF files are left out');
-  const m=matchDrawings(['T-003','T-004','W-12','X-1'],files);
+  assert.deepEqual(files.map(f=>f.path).filter(p=>!p.startsWith('Columns/')).sort(),['DT/Drawn/26535_T-003_OVV.pdf','DT/UKR Redmarks/26535_T-003_OOZ.pdf','Walls/Drawn/Old/W-12.pdf','Walls/Drawn/W-12.pdf'],'Void and non-PDF files are left out');
+  const m=matchDrawings(['T-003','T-004','W-12','X-1','C-7','C-1001'],files);
   assert.equal(m['T-003'].status,'ukr');assert.equal(m['T-003'].checker,'OOZ');assert.equal(m['T-003'].locations.length,2);assert.equal(m['T-003'].duplicate,false,'two stages are not a duplicate');
   assert.equal(m['T-004'],undefined,'a voided drawing does not count');assert.equal(m['X-1'],undefined);
-  assert.equal(m['W-12'].duplicate,true,'the same stage in two folders is a duplicate');
+  assert.equal(m['C-7'].duplicate,true,'the same stage in two folders side by side is a duplicate');
+  assert.equal(m['W-12'].duplicate,false,'a sub-folder of the same stage (Drawn/Old) is not a second place');
+  assert.equal(m['C-1001'].duplicate,false,'Redmarks/from Tindall and revisions _V1 _V2 in one folder are not duplicates');assert.equal(m['C-1001'].status,'jobuse');
   assert.equal(safePdfPath(prod,'DT/Drawn/26535_T-003_OVV.pdf'),join(prod,'DT','Drawn','26535_T-003_OVV.pdf'));
   assert.throws(()=>safePdfPath(prod,'../../secret.pdf'),e=>e.status===400);assert.throws(()=>safePdfPath(prod,'DT/notes.txt'),e=>e.status===400);
  }finally{await rm(root,{recursive:true,force:true});}

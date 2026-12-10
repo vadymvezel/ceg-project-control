@@ -143,3 +143,17 @@ test('the Production table is sorted by status unless someone picks another colu
  const src=await readFile(new URL('../public/project-view.js',import.meta.url),'utf8');
  assert.match(src,/CAT_SORT_DEFAULT=\{by:'status',dir:1\}/);
 });
+
+test('the element window counts a mark as far as Zoho or its PDF folder says, like the project window',async()=>{
+ const {withFolderStages,categoryCounts}=await import('../public/project-info-data.js');
+ const items=[{name:'T-001',drawn:false,checkedUkr:false,checkedUsa:false,jobUse:false},{name:'T-002',drawn:true,checkedUkr:false,checkedUsa:false,jobUse:false},
+  {name:'W-1',drawn:false,checkedUkr:false,checkedUsa:false,jobUse:false},{name:'W-2',drawn:false,checkedUkr:false,checkedUsa:false,jobUse:false}];
+ const rows=[{mark:'T-001',pdf:{status:'drawn'}},{mark:'T-001',pdf:{status:'ready'}},{mark:'w-1',pdf:{status:'jobuse'}},{mark:'W-2',pdf:null}];
+ const out=withFolderStages(items,rows),by=Object.fromEntries(out.map(i=>[i.name,i]));
+ assert.deepEqual([by['T-001'].drawn,by['T-001'].checkedUkr,by['T-001'].checkedUsa],[true,true,false],'the furthest folder of the mark (Ready) wins');
+ assert.equal(by['T-002'].drawn,true,'Zoho alone still counts');
+ assert.deepEqual([by['W-1'].checkedUsa,by['W-1'].jobUse],[true,true]);assert.equal(by['W-2'].drawn,false);
+ assert.equal(items[0].drawn,false,'the Zoho items are not changed');
+ const stage={'T-001':'ready','W-1':'jobuse'};const n=categoryCounts(items,m=>stage[m]||'',true);
+ assert.equal(out.filter(i=>i.drawn).length,n.drawn);assert.equal(out.filter(i=>i.checkedUkr).length,n.checkedUkr);assert.equal(out.filter(i=>i.jobUse).length,n.ju);
+});

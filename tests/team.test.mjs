@@ -77,3 +77,52 @@ test('time off and holidays are stored, versioned and listed',async()=>{
   await store.db.close();
  }
 });
+test('birthdays: day and month only, kept when the team or hidden flag is saved, logged',async()=>{
+ const {cleanBirthday}=await import('../team.mjs');
+ assert.equal(cleanBirthday('24.08'),'08-24');assert.equal(cleanBirthday('2-9'),'02-09');assert.equal(cleanBirthday('29.02'),'02-29');assert.equal(cleanBirthday(''),null);
+ assert.throws(()=>cleanBirthday('31.04'),/no such day/);assert.throws(()=>cleanBirthday('1990-08-24'),/day and month/,'no year is stored');
+ const store=await newStore(),team=createTeamStore(store);
+ assert.equal((await team.savePerson({name:'Olena',team:'Tekla',birthday:'24.08'})).birthday,'08-24');
+ await team.savePerson({name:'Olena',team:'Revit',hidden:false});
+ assert.deepEqual((await team.people()).find(p=>p.name==='Olena'),{name:'Olena',team:'Revit',hidden:false,birthday:'08-24'},'saving the team keeps the birthday');
+ await team.savePerson({name:'Olena',team:'Revit',birthday:''});assert.equal((await team.people())[0].birthday,null);
+ const log=(await store.db.all("SELECT message FROM events WHERE kind='team' ORDER BY id")).map(r=>r.message);
+ assert.deepEqual(log,['Birthday of Olena set to 08-24','Birthday of Olena removed']);
+});
+
+test('month calendar: weeks Monday to Sunday, birthdays, time off past and coming, holidays, coming up',async()=>{
+ const {monthWeeks,monthEvents,upcoming,birthdayIn,monthHtml}=await import('../public/team-month.js');
+ const weeks=monthWeeks(2026,11);
+ assert.equal(weeks[0][0].day,'2026-11-30','December 2026 starts on Tuesday: the week from Monday 30 November');
+ assert.equal(weeks.at(-1)[6].day,'2027-01-03');assert.equal(weeks.length,5);assert.ok(weeks[0][5].weekend&&!weeks[0][0].inMonth);
+ assert.equal(birthdayIn(2027,'02-29'),'2027-02-28');assert.equal(birthdayIn(2028,'02-29'),'2028-02-29');
+ const data={people:[{name:'Olena K',birthday:'12-24'},{name:'Ivan P',birthday:'01-02'},{name:'No Date'}],
+  timeOff:[{id:1,person:'Ivan P',kind:'Vacation',start:'2026-12-01',end:'2026-12-04',note:''},{id:2,person:'Olena K',kind:'Sick leave',start:'2026-12-14',end:'2026-12-15',note:''}],
+  holidays:[{day:'2026-12-25',name:'Christmas'}]};
+ const ev=monthEvents(weeks,data,'2026-12-10');
+ assert.deepEqual(ev.get('2026-12-24').birthdays,['Olena K']);assert.deepEqual(ev.get('2027-01-02').birthdays,['Ivan P'],'the next year in the last week too');
+ assert.equal(ev.get('2026-12-02').off[0].past,true);assert.equal(ev.get('2026-12-14').off[0].past,false);assert.equal(ev.get('2026-12-14').off[0].first,true);
+ assert.equal(ev.get('2026-12-25').holiday,'Christmas');
+ const soon=upcoming(data,'2026-12-10');
+ assert.deepEqual(soon.map(s=>[s.kind,s.day,s.name]),[['off','2026-12-14','Olena K'],['birthday','2026-12-24','Olena K'],['birthday','2027-01-02','Ivan P']]);
+ const html=monthHtml({y:2026,m:11,data,people:data.people,today:'2026-12-10'});
+ assert.match(html,/December 2026/);assert.match(html,/🎂 1 birthday · 🏖 2 people away/,"counts only the month itself");assert.match(html,/data-tm-off="1"/);assert.ok(!/style=/.test(html),'no inline styles (CSP)');
+});
+
+test('my birthday and time off: everyone their own, never someone else\'s',async()=>{
+ const {teamNameFor}=await import('../team.mjs');
+ assert.equal(teamNameFor(['Olena Kovalenko','Ivan P'],'  olena   kovalenko '),'Olena Kovalenko','the full name in CEG One, spaces and case aside');
+ assert.equal(teamNameFor(['Olena Kovalenko'],'Olena'),null,'a first name alone is not enough');
+ const store=await newStore(),team=createTeamStore(store);
+ await team.savePerson({name:'Olena',team:'Tekla',hidden:false});
+ assert.equal((await team.saveMyBirthday('Olena','05.03')).birthday,'03-05');
+ assert.deepEqual((await team.people()).find(p=>p.name==='Olena'),{name:'Olena',team:'Tekla',hidden:false,birthday:'03-05'},'the team stays');
+ const mine=await team.saveMyTimeOff('Olena',{person:'Ivan',kind:'Vacation',start:'2027-01-10',end:'2027-01-14',note:''});
+ assert.equal(mine.person,'Olena','always for the person herself');
+ const ivans=await team.saveTimeOff({person:'Ivan',kind:'Vacation',start:'2027-02-01',end:'2027-02-03',note:''});
+ await assert.rejects(team.saveMyTimeOff('Olena',{...ivans,start:'2027-02-02'}),e=>e.status===403,'not someone else\'s');
+ await assert.rejects(team.saveMyTimeOff('Olena',{id:ivans.id,version:ivans.version,delete:true}),e=>e.status===403);
+ const changed=await team.saveMyTimeOff('Olena',{...mine,end:'2027-01-15'});assert.equal(changed.end,'2027-01-15');
+ assert.deepEqual((await team.mine('Olena')).timeOff.map(o=>o.end),['2027-01-15']);
+ await team.saveMyTimeOff('Olena',{id:changed.id,version:changed.version,delete:true});assert.equal((await team.mine('Olena')).timeOff.length,0);
+});

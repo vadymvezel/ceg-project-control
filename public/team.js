@@ -1,6 +1,7 @@
 import {dayNumber,dayString,dateLabel,calendarToday,calendarTicks} from './schedule-data.js';
 import {weeklyLoad,loadLevel,lanes,HOURS_PER_DAY,teamNames,timeOffKinds,offDays,ukrainianHolidays,isWeekend,plannedHours,BACKGROUND_LOAD} from './team-data.js';
 import {newestProjectFirst} from './project-data.js';
+import {monthHtml,monthNames} from './team-month.js';
 const esc=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const hm=minutes=>`${Math.floor(minutes/60)}:${String(Math.round(minutes%60)).padStart(2,'0')}`;
 const palette=['#2f6fb0','#c0612b','#2e8b6a','#8a4fb5','#b8892a','#c23f6b','#3a8fa8','#6b7d2a','#a0522d','#4a5db8','#d0743c','#5b9a3c','#9c4a8c','#2a7f8f','#b35a5a','#5a6f8f'];
@@ -8,11 +9,13 @@ const ZOOM={day:{days:14,px:70,label:'Days'},week:{days:42,px:30,label:'Weeks'},
 const LABEL=240;
 // Row metrics: normal view, or squeezed so every person fits on one screen (Fit all).
 let FACT_H=18,BAR_H=24,LOAD_H=22,PAD=6,GAP=4,SP=4;
-export function createTeamPanel({root,api,toast}){
+export function createTeamPanel({root,api,toast,canEdit=()=>true,onMine=()=>{}}){
+ // View only (Viewer, or Team made view only for this person): the calendar can be looked at, nothing changes.
+ const viewOnly=()=>{if(canEdit())return false;toast('View only: you can look at Team but not change it.');return true;};
  let fit=false,data=null,zoom='month',from=null,px=13,team='',onlyOver=false,showHidden=false,drag=null,saving=false,colors=new Map(),group='people',sort='name',pf='',frozen=null;
- try{pf=localStorage.getItem('ceg-team-project')||'';zoom=localStorage.getItem('ceg-team-zoom')||'month';if(!ZOOM[zoom])zoom='month';team=localStorage.getItem('ceg-team-team')||'';group=localStorage.getItem('ceg-team-group')==='projects'?'projects':'people';sort=localStorage.getItem('ceg-team-sort')||'project';}catch{}
+ try{pf=localStorage.getItem('ceg-team-project')||'';zoom=localStorage.getItem('ceg-team-zoom')||'month';if(!ZOOM[zoom])zoom='month';team=localStorage.getItem('ceg-team-team')||'';group=['projects','month'].includes(localStorage.getItem('ceg-team-group'))?localStorage.getItem('ceg-team-group'):'people';sort=localStorage.getItem('ceg-team-sort')||'project';}catch{}
  const $=s=>root.querySelector(s);
- root.innerHTML=`<div class="team-head"><div class="team-tools"><div class="team-zoom team-group" role="group" aria-label="Rows"><button type="button" data-team-rows="people">By people</button><button type="button" data-team-rows="projects">By project</button></div><div class="team-zoom" role="group" aria-label="Team zoom">${Object.entries(ZOOM).map(([k,z])=>`<button type="button" data-team-zoom="${k}">${z.label}</button>`).join('')}</div>
+ root.innerHTML=`<div class="team-head"><div class="team-tools"><div class="team-zoom team-group" role="group" aria-label="Rows"><button type="button" data-team-rows="people">By people</button><button type="button" data-team-rows="projects">By project</button><button type="button" data-team-rows="month" title="Month calendar: birthdays, vacations and other time off, holidays">📅 Month</button></div><div class="team-zoom" role="group" aria-label="Team zoom">${Object.entries(ZOOM).map(([k,z])=>`<button type="button" data-team-zoom="${k}">${z.label}</button>`).join('')}</div>
  <div class="team-nav"><button type="button" class="button" data-team-nav="-1" aria-label="Earlier">←</button><button type="button" class="button" data-team-nav="0">Today</button><button type="button" class="button" data-team-nav="1" aria-label="Later">→</button></div><span id="teamRange" class="team-range"></span>
  <div class="team-filter" role="group" aria-label="Team"><button type="button" data-team-group="">All</button>${teamNames.map(t=>`<button type="button" data-team-group="${t}">${t}</button>`).join('')}</div>
  <label class="team-proj"><select id="teamProject" aria-label="Filter by project"></select></label>
@@ -28,6 +31,8 @@ export function createTeamPanel({root,api,toast}){
  document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!pop.hidden)closePop();});
  const place=anchor=>{pop.hidden=false;const r=anchor.getBoundingClientRect?.()||{left:innerWidth/2-160,bottom:120};pop.style.left=Math.max(10,Math.min(innerWidth-pop.offsetWidth-10,r.left))+'px';pop.style.top=Math.max(10,Math.min(innerHeight-pop.offsetHeight-10,r.bottom+6))+'px';};
  const today=()=>dayNumber(data?.today||calendarToday());
+ // Month calendar: the month shown (0…11) and its year; Today brings it back.
+ let mon=null;const monthNow=()=>{const t=dayString(today());return {y:+t.slice(0,4),m:+t.slice(5,7)-1};};
  const monday=d=>d-((new Date(d*86400000).getUTCDay()+6)%7);
  const resetFrom=()=>{from=monday(today())-(zoom==='day'?3:zoom==='week'?7:14);};
  const to=()=>from+ZOOM[zoom].days-1;
@@ -120,6 +125,15 @@ export function createTeamPanel({root,api,toast}){
  let shrink=0;
  function render(pass=0){
   if(!data)return;if(!pass)shrink=0;const scroll=$('#teamScroll'),days=ZOOM[zoom].days;
+  root.classList.toggle('team-month-on',group==='month');
+  if(group==='month'){mon=mon||monthNow();
+   const people=data.people.filter(p=>(showHidden||!p.hidden)&&(!team||p.team===team));
+   scroll.classList.remove('team-fit');scroll.style.maxHeight='';
+   scroll.innerHTML=monthHtml({y:mon.y,m:mon.m,data,people,today:dayString(today())});
+   $('#teamRange').textContent=`${monthNames[mon.m]} ${mon.y}`;
+   root.querySelectorAll('[data-team-rows]').forEach(b=>b.classList.toggle('selected',b.dataset.teamRows===group));
+   root.querySelectorAll('[data-team-group]').forEach(b=>b.classList.toggle('selected',b.dataset.teamGroup===team));
+   $('#teamAdd').hidden=!canEdit();$('#teamHolidays').hidden=!canEdit();root.classList.toggle('team-view-only',!canEdit());root.querySelector('[data-tm-bdays]')?.toggleAttribute('hidden',!canEdit());return;}
   holidayAt.clear();for(const h of data.holidays)holidayAt.set(dayNumber(h.day),h.name);
   px=Math.max(ZOOM[zoom].px,Math.floor((scroll.clientWidth-LABEL-2)/days));const width=days*px;
   const left=scroll.scrollLeft,top=scroll.scrollTop;
@@ -140,6 +154,7 @@ export function createTeamPanel({root,api,toast}){
   root.querySelectorAll('[data-team-rows]').forEach(b=>b.classList.toggle('selected',b.dataset.teamRows===group));
   root.querySelectorAll('[data-team-group]').forEach(b=>b.classList.toggle('selected',b.dataset.teamGroup===team));
   root.querySelectorAll('.team-people-only,.team-sort').forEach(el=>el.hidden=group!=='people');
+  $('#teamAdd').hidden=!canEdit();$('#teamHolidays').hidden=!canEdit();root.classList.toggle('team-view-only',!canEdit());
   $('#teamOver').checked=onlyOver;$('#teamHidden').checked=showHidden;$('#teamSort').value=sort;{const h=$('#teamHold');h.setAttribute('aria-pressed',frozen?'true':'false');h.textContent=frozen?'🔒 Order held':'🔓 Hold order';h.classList.toggle('selected',!!frozen);}{const sel=$('#teamProject'),list=data.projects.filter(p=>p.works.length||data.assignments.some(a=>a.code===p.code)).sort(newestProjectFirst);if(pf&&!list.some(p=>p.code===pf))pf='';sel.innerHTML='<option value="">All projects</option>'+list.map(p=>`<option value="${esc(p.code)}">${esc(p.code+' · '+p.name)}</option>`).join('');sel.value=pf;}
  }
  function applyLayout(scope){
@@ -197,6 +212,7 @@ export function createTeamPanel({root,api,toast}){
   const p=data.people.find(x=>x.name===name);if(!p)return;const offs=personOff(name).filter(o=>dayNumber(o.end)>=today()-30);
   pop.innerHTML=`<div class="tp-head"><strong>${esc(name)}</strong><button type="button" class="tp-x" data-tp="cancel" aria-label="Close">×</button></div>
   <label>Team<select id="tpTeam"><option value="">Automatic${p.autoTeam?' · '+esc(p.autoTeam):''}</option>${teamNames.map(t=>`<option${p.teamSource==='manual'&&p.team===t?' selected':''}>${t}</option>`).join('')}</select></label>
+  <label>Birthday <small>(day and month)</small><input id="tpBirthday" inputmode="numeric" maxlength="5" placeholder="DD.MM" value="${p.birthday?esc(p.birthday.slice(3)+'.'+p.birthday.slice(0,2)):''}" aria-label="Birthday of ${esc(name)}, day and month"></label>
   <label class="tp-check"><input type="checkbox" id="tpHide"${p.hidden?' checked':''}> Hide from the Team tab (left the company, not a modeler…)</label>
   <div class="tp-sub">Time off${offs.length?'':' <span>— none planned</span>'}</div>${offs.map(o=>`<button type="button" class="tp-offrow" data-tp-off="${o.id}"><b>${esc(o.kind)}</b> ${esc(dateLabel(o.start))} → ${esc(dateLabel(o.end,true))}</button>`).join('')}
   <button type="button" class="button tp-addoff" data-tp="addoff">＋ Add time off</button>
@@ -206,7 +222,7 @@ export function createTeamPanel({root,api,toast}){
   pop.querySelectorAll('[data-tp-off]').forEach(b=>b.onclick=()=>{const it=findItem('off:'+b.dataset.tpOff);if(it)openEditor(it,anchor);});
   pop.querySelectorAll('[data-tp]').forEach(b=>b.onclick=async()=>{const act=b.dataset.tp;if(act==='cancel')return closePop();
    if(act==='addoff'){const t=today();return openEditor({kind:'off',person:name,offKind:'Vacation',start:dayString(t+7),end:dayString(t+11),note:''},anchor);}
-   try{const team=pop.querySelector('#tpTeam').value,hidden=pop.querySelector('#tpHide').checked;await api('/api/team/person',{name,team,hidden});Object.assign(p,{team:team||p.autoTeam,teamSource:team?'manual':'auto',hidden});closePop();render();}catch(error){pop.querySelector('.tp-error').textContent=error.message;}});
+   try{const team=pop.querySelector('#tpTeam').value,hidden=pop.querySelector('#tpHide').checked,birthday=pop.querySelector('#tpBirthday').value.trim();const r=await api('/api/team/person',{name,team,hidden,birthday});Object.assign(p,{team:team||p.autoTeam,teamSource:team?'manual':'auto',hidden,birthday:r.birthday});closePop();render();}catch(error){pop.querySelector('.tp-error').textContent=error.message;}});
  }
  // Company holidays: free list plus the official Ukrainian dates to pick from.
  function openHolidays(anchor,year=new Date().getUTCFullYear()+(new Date().getUTCMonth()>=10?1:0)){
@@ -233,7 +249,7 @@ export function createTeamPanel({root,api,toast}){
  }
  // Drag: move in time; in "By people" drop on another person to reassign; hold Ctrl (or Alt) to copy instead of moving.
  root.addEventListener('pointerdown',e=>{
-  const el=e.target.closest('.team-bar');if(!el||e.button!==0||saving)return;const item=findItem(el.dataset.item);if(!item)return;
+  const el=e.target.closest('.team-bar');if(!el||e.button!==0||saving||!canEdit())return;const item=findItem(el.dataset.item);if(!item)return;
   e.preventDefault();drag={item,el,edge:e.target.closest('[data-edge]')?.dataset.edge||null,x:e.clientX,y:e.clientY,days:0,dy:0,left:parseFloat(el.style.left),width:parseFloat(el.style.width),copy:e.ctrlKey||e.altKey||e.metaKey,target:null};el.setPointerCapture(e.pointerId);el.classList.add('dragging');
  });
  root.addEventListener('pointermove',e=>{if(!drag)return;const {el,edge,left,width,item}=drag,span=dayNumber(item.end)-dayNumber(item.start),days=Math.round((e.clientX-drag.x)/px);
@@ -251,7 +267,7 @@ export function createTeamPanel({root,api,toast}){
   save(copy?{...moved,id:null,version:undefined}:moved);
   if(copy)toast('Copied');};
  root.addEventListener('pointerup',endDrag);root.addEventListener('pointercancel',endDrag);
- root.addEventListener('keydown',e=>{const el=e.target.closest?.('.team-bar');if(el&&(e.key==='Enter'||e.key===' ')){e.preventDefault();const it=findItem(el.dataset.item);if(it)openEditor(it,el);}});
+ root.addEventListener('keydown',e=>{const el=e.target.closest?.('.team-bar');if(el&&(e.key==='Enter'||e.key===' ')){e.preventDefault();if(viewOnly())return;const it=findItem(el.dataset.item);if(it)openEditor(it,el);}});
  // Ctrl+C on a bar (hover it), then click a free day to paste a copy there; works for the same person or another one. Esc stops.
  let clip=null,hoverBar=null;
  root.addEventListener('pointerover',e=>{hoverBar=e.target.closest?.('.team-bar')||null;});
@@ -260,8 +276,8 @@ export function createTeamPanel({root,api,toast}){
   else if(e.key==='Escape'&&clip){clip=null;toast('Paste mode off');}});
  // Click on free space: new assignment from that day, two weeks long (person or project taken from the row).
  root.addEventListener('click',e=>{
-  const menu=e.target.closest('[data-person-menu]');if(menu){openPersonMenu(menu.dataset.personMenu,menu);return;}
-  const lanesEl=e.target.closest('.team-lanes');if(!lanesEl||e.target.closest('.team-bar')||drag)return;
+  const menu=e.target.closest('[data-person-menu]');if(menu){if(viewOnly())return;openPersonMenu(menu.dataset.personMenu,menu);return;}
+  const lanesEl=e.target.closest('.team-lanes');if(!lanesEl||e.target.closest('.team-bar')||drag)return;if(viewOnly())return;
   const row=lanesEl.closest('.team-row'),day=from+Math.floor((e.clientX-lanesEl.getBoundingClientRect().left)/px),anchor={getBoundingClientRect:()=>({left:e.clientX-40,bottom:e.clientY+8})};
   if(clip){const span=dayNumber(clip.end)-dayNumber(clip.start);save({...clip,id:null,version:undefined,person:row.dataset.person||clip.person,start:dayString(day),end:dayString(day+span)});return;}
   if(row.dataset.project){const code=row.dataset.project,last=data.assignments.filter(a=>a.code===code).sort((a,b)=>b.updatedAt.localeCompare(a.updatedAt))[0];
@@ -269,12 +285,31 @@ export function createTeamPanel({root,api,toast}){
   const name=row.dataset.person,last=data.assignments.filter(a=>a.person===name).sort((a,b)=>b.updatedAt.localeCompare(a.updatedAt))[0];
   openEditor({kind:'work',person:name,code:last?.code||'',workKey:last?.workKey||'',start:dayString(day),end:dayString(day),load:100,note:''},anchor);
  });
- $('#teamAdd').onclick=e=>{const first=visiblePeople()[0];if(!first)return toast('No people to plan.');const t=today();openEditor({kind:'work',person:first.name,code:'',workKey:'',start:dayString(t),end:dayString(t),load:100,note:''},e.currentTarget);};
- $('#teamHolidays').onclick=e=>openHolidays(e.currentTarget);
+ // Birthdays of everyone shown, in one list: day and month, saved when a field is left.
+ function openBirthdays(anchor){
+  const list=data.people.filter(p=>(showHidden||!p.hidden)&&(!team||p.team===team));pop.classList.add('wide');
+  pop.innerHTML=`<div class="tp-head"><strong>🎂 Birthdays of the team</strong><button type="button" class="tp-x" data-bd="close" aria-label="Close">×</button></div>
+  <p class="tp-hint">Day and month only (DD.MM), no year. Saved when you leave the field.</p><div class="bd-list">${list.map(p=>`<label class="bd-row"><span>${esc(p.name)}</span><input data-bd-name="${esc(p.name)}" inputmode="numeric" maxlength="5" placeholder="DD.MM" value="${p.birthday?esc(p.birthday.slice(3)+'.'+p.birthday.slice(0,2)):''}" aria-label="Birthday of ${esc(p.name)}"></label>`).join('')}</div><p class="tp-error" role="alert"></p>`;
+  place(anchor);pop.querySelector('[data-bd=close]').onclick=()=>{closePop();render();};
+  pop.querySelectorAll('[data-bd-name]').forEach(inp=>inp.onchange=async()=>{const p=data.people.find(x=>x.name===inp.dataset.bdName);if(!p)return;
+   try{const r=await api('/api/team/person',{name:p.name,team:p.teamSource==='manual'?p.team:'',hidden:p.hidden,birthday:inp.value.trim()});p.birthday=r.birthday;inp.value=r.birthday?r.birthday.slice(3)+'.'+r.birthday.slice(0,2):'';inp.classList.add('saved');pop.querySelector('.tp-error').textContent='';}
+   catch(err){pop.querySelector('.tp-error').textContent=p.name+': '+err.message;}});
+ }
+ // Month calendar: a 🎂 opens the person (birthday), a time-off chip its editor, an empty spot of a day new time off.
+ root.addEventListener('click',e=>{if(group!=='month')return;
+  if(e.target.closest('[data-tm-mine]')){onMine();return;}
+  if(e.target.closest('[data-tm-bdays]')){if(viewOnly())return;openBirthdays(e.target.closest('[data-tm-bdays]'));return;}
+  const who=e.target.closest('[data-tm-person]');if(who){if(viewOnly())return;openPersonMenu(who.dataset.tmPerson,who);return;}
+  const off=e.target.closest('[data-tm-off]');if(off){if(viewOnly())return;const it=findItem('off:'+off.dataset.tmOff);if(it)openEditor(it,off);return;}
+  const day=e.target.closest('[data-tm-day]');if(!day||e.target.closest('.tm-more'))return;if(viewOnly())return;
+  const first=data.people.find(p=>!p.hidden&&(!team||p.team===team));if(!first)return toast('No people to plan.');
+  openEditor({kind:'off',person:first.name,offKind:'Vacation',start:day.dataset.tmDay,end:day.dataset.tmDay,note:''},day);});
+ $('#teamAdd').onclick=e=>{if(viewOnly())return;const first=visiblePeople()[0];if(!first)return toast('No people to plan.');const t=today();openEditor({kind:'work',person:first.name,code:'',workKey:'',start:dayString(t),end:dayString(t),load:100,note:''},e.currentTarget);};
+ $('#teamHolidays').onclick=e=>{if(viewOnly())return;openHolidays(e.currentTarget);};
  $('#teamFit').onclick=()=>{fit=!fit;render();};
  root.querySelectorAll('[data-team-zoom]').forEach(b=>b.onclick=()=>{zoom=b.dataset.teamZoom;try{localStorage.setItem('ceg-team-zoom',zoom);}catch{}resetFrom();render();});
  root.querySelectorAll('[data-team-rows]').forEach(b=>b.onclick=()=>{group=b.dataset.teamRows;try{localStorage.setItem('ceg-team-group',group);}catch{}render();});
- root.querySelectorAll('[data-team-nav]').forEach(b=>b.onclick=()=>{const n=Number(b.dataset.teamNav);if(!n)resetFrom();else from+=n*(zoom==='day'?7:zoom==='week'?7:zoom==='month'?28:91);render();});
+ root.querySelectorAll('[data-team-nav]').forEach(b=>b.onclick=()=>{const n=Number(b.dataset.teamNav);if(group==='month'){if(!n)mon=monthNow();else{const t=mon.y*12+mon.m+n;mon={y:Math.floor(t/12),m:t%12};}render();return;}if(!n)resetFrom();else from+=n*(zoom==='day'?7:zoom==='week'?7:zoom==='month'?28:91);render();});
  root.querySelectorAll('[data-team-group]').forEach(b=>b.onclick=()=>{team=b.dataset.teamGroup;try{localStorage.setItem('ceg-team-team',team);}catch{}render();});
  $('#teamHold').onclick=()=>{if(frozen)frozen=null;else{const cur=visiblePeople();frozen={order:cur.map(p=>p.name),main:new Map(cur.map(p=>[p.name,p.main]))};}render();};
  $('#teamProject').onchange=e=>{pf=e.target.value;try{localStorage.setItem('ceg-team-project',pf);}catch{}render();};
@@ -287,5 +322,6 @@ export function createTeamPanel({root,api,toast}){
  }
  let last=0;
  // Background reloads (every 15 s from app.js) refresh at most once a minute; opening the tab always refreshes.
- return {show(force=false){if(drag||!pop.hidden||saving||(!force&&Date.now()-last<60000))return;last=Date.now();refresh();},isInteracting:()=>!!drag||!pop.hidden||saving};
+ // Opened from a chat: the Team calendar filtered to one project.
+ return {reload(){last=0;refresh();},showProject(code){pf=String(code||'');try{localStorage.setItem('ceg-team-project',pf);}catch{}if(data)render();},show(force=false){if(drag||!pop.hidden||saving||(!force&&Date.now()-last<60000))return;last=Date.now();refresh();},isInteracting:()=>!!drag||!pop.hidden||saving};
 }

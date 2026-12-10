@@ -59,3 +59,33 @@ export function folderLocations(locations){
   if(!had)byFolder.set(folder,{folder,file:l,count:1});else{had.count++;if(String(l.modified||'')>String(had.file.modified||''))had.file=l;}}
  return [...byFolder.values()].sort((a,b)=>String(b.file.modified||'').localeCompare(String(a.file.modified||''))||a.folder.localeCompare(b.folder));
 }
+
+// The category list beside the element list: every category that has elements, in the given order, with its total and
+// how many are drawn (null when some element has no Drawn value, as in the By category table).
+export function categoryNav(categories,items){
+ const by=new Map();for(const it of items||[]){const k=it.categoryId;if(!by.has(k))by.set(k,[]);by.get(k).push(it);}
+ return (categories||[]).filter(c=>by.has(c.id)).map(c=>{const list=by.get(c.id);return {id:c.id,name:c.name,total:list.length,drawn:list.some(x=>x.drawn==null)?null:list.reduce((n,x)=>n+Number(x.drawn),0)};});
+}
+
+// Columns of the Production Excel that have no fixed place in the list (TYPE next to Family, VOLUME…): their headings in
+// the order they first appear, so each can be shown as a column of its own.
+export function extraHeaders(rows){
+ const seen=new Set();for(const r of rows||[])for(const k of Object.keys(r.extra||{}))if(String(k).trim())seen.add(k);
+ return [...seen];
+}
+
+// The TYPE column of the Excel, when it is not the category (Samsung: Family is the category, TYPE an extra column).
+export const typeHeader=rows=>extraHeaders(rows).find(h=>/^TYPES?$/i.test(String(h).replace(/[^A-Za-z]/g,'')))||null;
+// The key of a row for its modeller: its control number, or "mark:<mark>" (same as assignmentKey in element-files.mjs).
+export const assignKey=(mark,controlNo)=>String(controlNo||'').trim()||'mark:'+String(mark||'').trim();
+// Rows (control numbers, already filtered and sorted) as a tree: [{key, name, rows, marks:[{key, name, rows}]}] for
+// Type → Mark (top: r => its type), or [{key, name, rows}] by mark alone (top null). Groups in natural order (PG-2 < PG-10).
+export function treeGroups(rows,top){
+ const byMark=list=>{const m=new Map();for(const r of list){if(!m.has(r.mark))m.set(r.mark,[]);m.get(r.mark).push(r);}
+  return [...m].sort((a,b)=>natural.compare(a[0],b[0])).map(([name,rows])=>({key:'m:'+(top?top(rows[0])+'|':'')+name,name,rows}));};
+ if(!top)return byMark(rows);
+ const t=new Map();for(const r of rows){const k=top(r)||'—';if(!t.has(k))t.set(k,[]);t.get(k).push(r);}
+ return [...t].sort((a,b)=>natural.compare(a[0],b[0])).map(([name,rows])=>({key:'t:'+name,name,rows,marks:byMark(rows)}));
+}
+// Who has these control numbers: {names:[…unique], none:count without a modeller}.
+export function modellersOf(keys,assignments){const names=new Set();let none=0;for(const k of keys){const a=assignments?.[k];if(a)names.add(a.toName||a.to);else none++;}return {names:[...names].sort(),none};}

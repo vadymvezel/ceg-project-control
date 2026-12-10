@@ -29,6 +29,13 @@ export function handlesToNames(text,people){
  return String(text??'').replace(/(^|[\s(])((?:task)?)@([a-z0-9]+)(?![a-z0-9_])/gi,(m,pre,task,k)=>by.has(k.toLowerCase())?pre+task+'@'+by.get(k.toLowerCase()):m);
 }
 
+// The people to tag, for a box outside Chat and Issues: asked once from the server and shared by every box on the page.
+let shared=null;
+export function mentionPeople(api){
+ if(!shared){shared=[];api('/api/dialogs/users').then(list=>{shared.push(...list.filter(u=>!u.me).map(u=>({handle:u.handle||u.id,name:u.name})));}).catch(()=>{shared=null;});}
+ return ()=>shared||[];
+}
+
 // Attaches the list to a textarea. people(): [{id,handle,name}] without the person typing; channel(): true in a channel.
 export function attachMentions(ta,{people,channel=()=>false,onChange=()=>{}}){
  const box=document.createElement('div');box.className='mention-list';box.setAttribute('role','listbox');box.hidden=true;

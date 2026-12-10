@@ -81,6 +81,7 @@ export function createDialogs({api,projects,onOpenProject,rootSelector='#dialogs
    <label>Message<textarea name="body" rows="5" maxlength="4000" placeholder="Details. Use @name to notify someone."></textarea></label><div class="dlg-compose-actions"><button type="button" class="button" id="dlgCancel">Cancel</button><button class="primary" type="submit">Create</button></div><p class="dlg-error" id="dlgError" role="alert"></p></form>`;
    const sync=()=>{$('#dlgRevision').hidden=$('#dlgCreate').kind.value!=='input';};$$('#dlgCreate [name=kind]').forEach(r=>r.onchange=sync);sync();
    $('#dlgCancel').onclick=()=>{creating=false;renderMain();};
+   attachMentions($('#dlgCreate [name=body]'),{people:()=>users.filter(u=>u.id!==me).map(u=>({handle:u.handle||u.id,name:u.name}))});
    $('#dlgCreate').onsubmit=async e=>{e.preventDefault();const f=Object.fromEntries(new FormData(e.target));try{const t=await api('/api/dialogs',{user:me,...f,package:f.package==='General'?'':f.package});await open(t.id);}catch(err){$('#dlgError').textContent=err.message;}};
   }else if(selected)renderThread();else if(board)refreshList();else $('#dlgMain').innerHTML='<div class="dlg-empty big"><h2>Issues</h2><p>Issues, input data (with revisions) and comments for every project, in one place.</p></div>';
  }

@@ -95,3 +95,14 @@ test('the element window takes its categories from the Production Excel, one ele
  assert.equal(excelCategories(rows,[],false).items[0].drawn,null,'without Zoho data the stages are unknown');
  assert.deepEqual(matchElementCategories(categories,'DTs'),["excel:DT's"],'a chat channel still finds its category');
 });
+
+test('one comment on a group of marks (Type → Mark) is listed on every mark; Task@name in it makes a task',async t=>{
+ const ctx=await project();if(!ctx)return t.skip('no project in the fixture catalog');const {chat,code,tickets}=ctx,dts=tickets.children.find(c=>c.name==="DT's");
+ const r=await chat.elementComment({user:'master',code,elements:['T-003','T-004','T-003'],label:'Type DT-A',category:"DT's",body:'Strands changed Task@vadym'});
+ assert.equal(r.channelId,dts.id);assert.equal(r.tasks.length,1,'one task for Vadym');
+ const m=(await chat.messages('you',dts.id)).messages.find(x=>x.id===r.id);assert.match(m.body,/^\[Type DT-A: T-003, T-004\] Strands changed Task@vadym/);
+ const {comments}=await chat.elementNotes('you',code);
+ assert.equal(comments['T-003'][0].id,r.id);assert.equal(comments['T-004'][0].id,r.id);
+ const one=await chat.elementComment({user:'master',code,elements:['T-005'],label:'Type DT-B',category:"DT's",body:'Only one'});
+ assert.match((await chat.messages('you',dts.id)).messages.find(x=>x.id===one.id).body,/^\[T-005\] Only one/,'a group of one mark reads like a single comment');
+});

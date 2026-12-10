@@ -106,3 +106,12 @@ export function hoursTimeline({actual,plan=new Map(),today,deadline=null,paceDay
   gap:planned?done-planToDate:null,pacePerDay:Math.round(pace),finish:finish==null?null:dayStr(finish),deadline:deadline||null,
   daysVsDeadline:finish!=null&&dl!=null?finish-dl:null};
 }
+// The element window's By category and list filters count like the project window: a mark is drawn / checked /
+// submitted when Zoho or its furthest PDF folder says so (Zoho drawing subtasks are often left open).
+// rows = the Production Excel rows with their pdf; items = excelCategories(...).items. Returns new items.
+export function withFolderStages(items,rows){
+ const key=v=>String(v||'').toUpperCase().replace(/[^A-Z0-9А-ЯІЇЄҐ]+/g,''),best=new Map();
+ for(const r of rows||[]){const k=key(r.mark),rk=stageRank[r.pdf?.status]||0;if(rk>(best.get(k)||0))best.set(k,rk);}
+ return (items||[]).map(i=>{const rk=best.get(key(i.name))||0,usa=!!i.checkedUsa||rk>=4,ukr=!!i.checkedUkr||usa||rk>=2;
+  return {...i,drawn:!!i.drawn||ukr||rk>=1,checkedUkr:ukr,checked:ukr,checkedUsa:usa,jobUse:!!i.jobUse||rk>=6};});
+}

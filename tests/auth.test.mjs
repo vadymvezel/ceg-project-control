@@ -53,7 +53,7 @@ test('Microsoft sign-in: PKCE, token checks, sessions, roles, CSRF and audit act
   assert.equal(planner.location,'/?tab=team','returns to the page that was asked for');
   assert.equal(lastExchange.get('redirect_uri'),origin+'/auth/callback');
   const state=await (await get('/api/state',planner.cookie)).json();
-  assert.deepEqual(state.user,{name:'Olena Planner',email:'olena@ceg.example',role:'Planner',hiddenTabs:[]});assert.equal(state.auth,'entra');assert.match(state.csrf,/^[0-9a-f]{64}$/);
+  assert.deepEqual(state.user,{name:'Olena Planner',email:'olena@ceg.example',role:'Planner',hiddenTabs:[],readOnlyTabs:[]});assert.equal(state.auth,'entra');assert.match(state.csrf,/^[0-9a-f]{64}$/);
   assert.equal((await post('/api/team/holiday',{day:'2026-12-25',name:'Christmas'},planner.cookie,'wrong')).status,403,'CSRF token is per session');
   assert.equal((await post('/api/team/holiday',{day:'2026-12-25',name:'Christmas'},planner.cookie,state.csrf)).status,200);
   const [ev]=await (await get('/api/events?kind=holiday',planner.cookie)).json();assert.equal(ev.actor,'Olena Planner <olena@ceg.example>','audit log records who changed it');

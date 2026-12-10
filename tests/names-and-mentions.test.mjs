@@ -76,3 +76,10 @@ test('the message box shows full names; the message keeps @handles, so mentions,
  assert.equal((await s.db.get('SELECT body FROM chat_messages ORDER BY id DESC LIMIT 1')).body,'@mariia please check');
  assert.equal((await feed('master',start.cursor)).items.filter(i=>i.kind==='mention').length,1,'Mariia gets the notification');
 });
+
+test('boxes outside Chat (project chat, new issue, element comments) get the people to tag once, without yourself',async()=>{
+ const {mentionPeople}=await import('../public/mention.js');let calls=0;
+ const api=async path=>{calls++;assert.equal(path,'/api/dialogs/users');return [{id:'ovv',handle:'vadim',name:'Vadim',me:true},{id:'mariia',name:'Mariia Kyryliak'}];};
+ const a=mentionPeople(api),b=mentionPeople(api);await new Promise(r=>setTimeout(r,0));
+ assert.deepEqual(a(),[{handle:'mariia',name:'Mariia Kyryliak'}]);assert.deepEqual(b(),a());assert.equal(calls,1,'asked once for the whole page');
+});

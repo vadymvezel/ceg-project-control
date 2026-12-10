@@ -67,7 +67,8 @@ export async function scanDrawings(dir){
  await walk(dir,[]);return out;
 }
 // For each mark: where its PDFs are, its furthest status, the checker, and whether it is duplicated
-// (PDFs of one mark in two element folders, or two copies at the same stage in different folders).
+// (PDFs of one mark in two element folders, or two copies at the same stage in folders side by side; a sub-folder of
+// that stage's folder, such as Redmarks/from Tindall, and revisions in one folder, _V1 _V2, are not duplicates).
 export function matchDrawings(marks,files){
  const byKey=new Map();for(const f of files)for(const k of f.keys){if(!byKey.has(k))byKey.set(k,[]);byKey.get(k).push(f);}
  const result={};
@@ -77,7 +78,9 @@ export function matchDrawings(marks,files){
   const top=locations.reduce((best,l)=>drawingStages[l.status].rank>drawingStages[best].rank?l.status:best,locations[0].status);
   const perStage=new Map();for(const l of locations){if(!perStage.has(l.status))perStage.set(l.status,new Set());perStage.get(l.status).add(l.dir);}
   const categories=new Set(found.map(f=>f.category));
-  const duplicate=categories.size>1||[...perStage.values()].some(dirs=>dirs.size>1);
+  // A folder inside another one of the same stage (Redmarks/from Tindall in Redmarks) is the same place, not a copy.
+  const separate=dirs=>[...dirs].filter(d=>![...dirs].some(o=>o!==d&&d.startsWith(o+'/'))).length;
+  const duplicate=categories.size>1||[...perStage.values()].some(dirs=>separate(dirs)>1);
   result[m]={status:top,label:drawingStages[top].label,checker:locations.map(l=>l.checker).filter(Boolean).pop()||'',locations,duplicate};
  }
  return result;

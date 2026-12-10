@@ -24,7 +24,7 @@ test('the viewer sets geometry in code, not inline styles (CSP), and chat opens 
  const src=await readFile(new URL('../public/markup.js',import.meta.url),'utf8');
  assert.doesNotMatch(src,/style="/);
  const chat=await readFile(new URL('../public/chat.js',import.meta.url),'utf8');
- assert.match(chat,/openMarkup\(i\.src,\{title:'Picture',send:cid&&mid\?/,'only a picture in a chat message gets Send');
+ assert.match(chat,/openMarkup\(i\.src,\{title:'Picture',people:tagPeople,send:cid&&mid\?/,'only a picture in a chat message gets Send, and its comment can @tag people');
  assert.match(chat,/replyTo:mid/,'the marked picture is a reply to that message');
  const server=await readFile(new URL('../server.mjs',import.meta.url),'utf8');assert.match(server,/'\/markup\.js':'markup\.js'/);
 });

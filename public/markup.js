@@ -1,6 +1,7 @@
 // Picture viewer with markup: a screen someone sent in Chat opens full screen (small pictures enlarged up to 3×) with a toolbar (pen, line, arrow, box,
 // text, colour, thickness, undo). With a comment it is sent straight back to the same chat as a reply.
 // The drawing is kept as a list of shapes over the picture, so Undo removes the last one; nothing changes the original.
+import {attachMentions} from './mention.js';
 // No inline styles in markup (CSP): sizes and positions are set through el.style in code.
 
 export const markupColors=['#e53935','#fdd835','#43a047','#1e88e5','#111111','#ffffff'];
@@ -36,7 +37,7 @@ export function exportMarked(img,shapes,doc=document){
 export const unitOf=(w,h)=>Math.max(0.6,Math.max(w,h)/900);
 
 // Opens the viewer. send(comment, image) posts the reply; without send the picture can only be marked and copied.
-export function openMarkup(src,{send=null,title='Picture'}={}){
+export function openMarkup(src,{send=null,title='Picture',people=null}={}){
  document.querySelector('.mk-viewer')?.remove();
  const box=document.createElement('div');box.className='mk-viewer';box.setAttribute('role','dialog');box.setAttribute('aria-modal','true');box.setAttribute('aria-label',title);
  box.innerHTML=`<div class="mk-bar" role="toolbar" aria-label="Markup tools">
@@ -74,7 +75,7 @@ export function openMarkup(src,{send=null,title='Picture'}={}){
  box.querySelector('.mk-bar').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;
   if(b.dataset.tool){if(!txt.hidden)placeText();tool=b.dataset.tool;}else if(b.dataset.color){color=b.dataset.color;}else if(b.dataset.size){size=Number(b.dataset.size);}
   else if('undo' in b.dataset){shapes.pop();redraw();}else if('clear' in b.dataset){if(shapes.length&&confirm('Remove all your marks?')){shapes=[];redraw();}}else if('close' in b.dataset){close();}sel();});
- const comment=box.querySelector('.mk-comment');comment?.addEventListener('input',redraw);
+ const comment=box.querySelector('.mk-comment');comment?.addEventListener('input',redraw);if(comment&&people)attachMentions(comment,{people,channel:()=>true});
  box.querySelector('.mk-send')?.addEventListener('submit',async e=>{e.preventDefault();if(!txt.hidden)placeText();const go=box.querySelector('.mk-go');go.disabled=true;go.textContent='Sending…';
   try{await send(comment.value.trim(),shapes.length?exportMarked(img,shapes):null);box.remove();cleanup();}catch(err){go.disabled=false;go.textContent='Send to chat';alert(err.message);}});
  const key=e=>{if(e.key==='Escape'&&txt.hidden){close();}else if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'&&txt.hidden&&document.activeElement!==comment){e.preventDefault();shapes.pop();redraw();}};

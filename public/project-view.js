@@ -3,6 +3,7 @@
 // from code or as SVG attributes: the Content Security Policy forbids inline styles.
 import {statusTone,healthLabel,clientName,productionMinutes,customPhases,phaseStatus,phaseDate,excelCategories,shownPackageStatus,projectHold} from './project-data.js';
 import {mountPeopleChart,splitContributors} from './project-charts.js';
+import {attachMentions,mentionPeople,handlesToNames} from './mention.js';
 import {contributorTable,loadElementFiles} from './project-detail.js';
 import {categoryStatuses,categoryStatusLabel,shownCategoryStatus,categoryCounts,sortCategoryRows,plannedDays,hoursTimeline,dayNum} from './project-info-data.js';
 
@@ -233,10 +234,11 @@ export function createProjectView({api,toast,canEdit,openElements,openMembers,mo
    const log=el.querySelector('.pv-messages');log.scrollTop=log.scrollHeight;
    el.querySelectorAll('[data-channel]').forEach(b=>b.onclick=()=>{channel=Number(b.dataset.channel);draw();});
    const draft=el.querySelector('#pvChatDraft'),send=async()=>{const text=draft.value.trim();if(!text)return;try{await api('/api/chat/message',{id:channel,body:text});draft.value='';await draw();}catch(e){toast(e.message);}};
+   const tagged=mentionPeople(api),tag=ta=>{if(ta)attachMentions(ta,{people:tagged,channel:()=>true});};tag(draft);
    el.querySelector('#pvChatSend').onclick=send;draft.onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();send();}};
    el.querySelectorAll('[data-editmsg]').forEach(b=>b.onclick=()=>{const art=b.closest('.pv-msg'),msg=d.messages.find(x=>x.id===Number(b.dataset.editmsg)),bodyEl=art.querySelector('.pv-msg-body');
-    bodyEl.innerHTML=`<textarea class="pv-edit" rows="2" maxlength="4000" aria-label="Edit message">${esc(msg.body)}</textarea><div class="pv-row-buttons"><button type="button" class="primary small">Save</button><button type="button" class="button small">Cancel</button></div>`;
-    const [save,cancel]=bodyEl.querySelectorAll('button');save.onclick=async()=>{try{await api('/api/chat/message/edit',{id:msg.id,body:bodyEl.querySelector('textarea').value});await draw();}catch(e){toast(e.message);}};cancel.onclick=draw;});
+    bodyEl.innerHTML=`<textarea class="pv-edit" rows="2" maxlength="4000" aria-label="Edit message">${esc(handlesToNames(msg.body,tagged().map(u=>({id:u.handle,handle:u.handle,name:u.name}))))}</textarea><div class="pv-row-buttons"><button type="button" class="primary small">Save</button><button type="button" class="button small">Cancel</button></div>`;
+    tag(bodyEl.querySelector('textarea'));const [save,cancel]=bodyEl.querySelectorAll('button');save.onclick=async()=>{try{await api('/api/chat/message/edit',{id:msg.id,body:bodyEl.querySelector('textarea').value});await draw();}catch(e){toast(e.message);}};cancel.onclick=draw;});
    el.querySelectorAll('[data-task]').forEach(b=>b.onclick=()=>pickPerson(b,'Assign the task to',async who=>{try{await api('/api/chat/message/task',{id:Number(b.dataset.task),assignee:who});toast('Task created');await draw();}catch(e){toast(e.message);}}));
    el.querySelectorAll('[data-issue]').forEach(b=>b.onclick=()=>{const msg=d.messages.find(x=>x.id===Number(b.dataset.issue));issueForm({title:msg.body.split('\n')[0].slice(0,160),body:msg.body,sourceMessage:msg.id},()=>draw());});
   }
@@ -310,6 +312,7 @@ export function createProjectView({api,toast,canEdit,openElements,openMembers,mo
     <label>Classification<select id="pvNiClass">${(config.classifications||[]).map(c=>`<option>${esc(c)}</option>`).join('')}</select></label><label>Assign to<select id="pvNiWho"><option value="">Nobody</option>${users.map(u=>`<option value="${esc(u.id)}">${esc(u.name)}</option>`).join('')}</select></label>
     <label>Location<input id="pvNiLoc" maxlength="200"></label><label>Product<input id="pvNiProd" maxlength="200"></label><label class="wide">Description<textarea id="pvNiBody" rows="3" maxlength="4000">${esc(pre.body||'')}</textarea></label>
     <div class="pv-row-buttons"><button type="button" class="primary small" id="pvNiGo">Create issue</button><button type="button" class="button small" id="pvNiNo">Cancel</button></div></div>`;
+   attachMentions(host.querySelector('#pvNiBody'),{people:mentionPeople(api)});
    host.querySelector('#pvNiNo').onclick=()=>host.innerHTML='';host.querySelector('#pvNiTitle').focus();
    host.querySelector('#pvNiGo').onclick=async()=>{try{await api('/api/dialogs',{code:p.code,kind:host.querySelector('#pvNiKind').value,title:host.querySelector('#pvNiTitle').value,classification:host.querySelector('#pvNiClass').value,assignee:host.querySelector('#pvNiWho').value||undefined,location:host.querySelector('#pvNiLoc').value,product:host.querySelector('#pvNiProd').value,body:host.querySelector('#pvNiBody').value,sourceMessage:pre.sourceMessage});
      host.innerHTML='';toast('Issue created');await draw();after!==draw&&after();}catch(e){toast(e.message);}};

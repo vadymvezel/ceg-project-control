@@ -3,6 +3,15 @@ import {validateAssignment,validateTimeOff,validateHoliday,teamNames} from './pu
 import {dayNumber,dayString} from './public/schedule-data.js';
 const FACT_DAYS=180,PEOPLE_DAYS=120;
 const assignable=r=>!r.summary&&(r.group==='erection'||r.group==='production')&&!/:unlisted$/.test(r.key);
+// A birthday as day and month only: "MM-DD" (also "DD.MM" as typed); empty = none. 29 February is allowed.
+export function cleanBirthday(v){
+ const s=String(v??'').trim();if(!s)return null;let m=/^(\d{1,2})-(\d{1,2})$/.exec(s),mo,d;
+ if(m){mo=+m[1];d=+m[2];}else if((m=/^(\d{1,2})\.(\d{1,2})$/.exec(s))){d=+m[1];mo=+m[2];}else throw Object.assign(Error('Birthday: day and month, e.g. 24.08.'),{status:400});
+ const max=[31,29,31,30,31,30,31,31,30,31,30,31][mo-1];if(!max||d<1||d>max)throw Object.assign(Error('Birthday: no such day.'),{status:400});
+ return String(mo).padStart(2,'0')+'-'+String(d).padStart(2,'0');
+}
+// The Team name of a signed-in person: the Team (Zoho) name equal to their full name in CEG One, or null.
+export function teamNameFor(names,myName){const key=s=>String(s||'').trim().replace(/\s+/g,' ').toLowerCase(),k=key(myName);return k?names.find(n=>key(n)===k)||null:null;}
 export function createTeamStore(store){
  const {db}=store;
  const offShape=r=>({id:r.id,person:r.person,kind:r.kind,start:r.start_day,end:r.end_day,note:r.note,version:r.version,updatedAt:r.updated_at});
@@ -25,7 +34,17 @@ export function createTeamStore(store){
    });
   },
   deleteTimeOff(id,version){return db.tx(async()=>{const old=await getOff(Number(id));if(!old)return {deleted:true};if(old.version!==version)throw conflict('This time off changed in another window. Reloaded the latest plan.');await db.run('DELETE FROM team_timeoff WHERE id=?',old.id);await store.log('live',null,'timeoff',JSON.stringify({action:'removed',before:offShape(old)}));return {deleted:true};});},
-  async people(){return (await db.all('SELECT * FROM team_people')).map(r=>({name:r.name,team:r.team||null,hidden:!!r.hidden}));},
+  // "Mine": everyone may set their own birthday and their own time off, whatever their role or Team access; nobody
+  // else's. name = their Team name (teamNameFor).
+  async mine(name){const saved=(await this.people()).find(p=>p.name===name);return {name,birthday:saved?.birthday||null,timeOff:(await this.timeOff()).filter(o=>o.person===name)};},
+  async saveMyBirthday(name,birthday){const saved=(await this.people()).find(p=>p.name===name);return this.savePerson({name,team:saved?.team||null,hidden:!!saved?.hidden,birthday:birthday??''});},
+  async saveMyTimeOff(name,value){
+   if(value.id!=null){const old=await getOff(Number(value.id));if(!old)throw conflict('This time off was deleted in another window.');
+    if(old.person!==name)throw Object.assign(Error('You can change only your own time off.'),{status:403});
+    if(value.delete)return this.deleteTimeOff(old.id,value.version);}
+   return this.saveTimeOff({...value,person:name});
+  },
+  async people(){return (await db.all('SELECT * FROM team_people')).map(r=>({name:r.name,team:r.team||null,hidden:!!r.hidden,birthday:r.birthday||null}));},
   async saveAssignment(value,projects){
    const v=validateAssignment(value,{projects}),stamp=new Date().toISOString();
    return db.tx(async()=>{
@@ -41,11 +60,16 @@ export function createTeamStore(store){
    return db.tx(async()=>{const old=await get(Number(id));if(!old)return {deleted:true};if(old.version!==version)throw conflict('This assignment changed in another window. Reloaded the latest plan.');
     await db.run('DELETE FROM team_assignments WHERE id=?',old.id);await store.log('live',old.code,'assignment',JSON.stringify({action:'removed',before:shape(old)}));return {deleted:true};});
   },
-  async savePerson({name,team,hidden}){
+  // Team, hidden and birthday of a person. The birthday is only day and month ("MM-DD", no year); left out = unchanged.
+  async savePerson({name,team,hidden,birthday}){
    const n=typeof name==='string'?name.trim():'';if(!n||n.length>120)throw Error('Unknown person.');
    const t=team==null||team===''?null:String(team);if(t!==null&&!teamNames.includes(t))throw Error('Choose Tekla or Revit.');
-   await db.run('INSERT INTO team_people(name,team,hidden,updated_at) VALUES(?,?,?,?) ON CONFLICT(name) DO UPDATE SET team=excluded.team,hidden=excluded.hidden,updated_at=excluded.updated_at',n,t,hidden?1:0,new Date().toISOString());
-   return {name:n,team:t,hidden:!!hidden};
+   return db.tx(async()=>{
+    const old=await db.get('SELECT birthday FROM team_people WHERE name=?',n),b=birthday===undefined?old?.birthday||null:cleanBirthday(birthday);
+    await db.run('INSERT INTO team_people(name,team,hidden,birthday,updated_at) VALUES(?,?,?,?,?) ON CONFLICT(name) DO UPDATE SET team=excluded.team,hidden=excluded.hidden,birthday=excluded.birthday,updated_at=excluded.updated_at',n,t,hidden?1:0,b,new Date().toISOString());
+    if(b!==(old?.birthday||null))await store.log('live',null,'team',b?`Birthday of ${n} set to ${b}`:`Birthday of ${n} removed`);
+    return {name:n,team:t,hidden:!!hidden,birthday:b};
+   });
   }
  };
 }// schedules: [{plan, daily}] per project — plan = calendar rows (assignable sections), daily = rows with per-person days.
@@ -67,6 +91,6 @@ export function buildTeamFact(schedules,today){
 export async function teamView(fact,teamStore){
  const saved=new Map((await teamStore.people()).map(p=>[p.name,p])),assignments=await teamStore.assignments(),byName=new Map(fact.people.map(p=>[p.name,p]));
  const timeOff=await teamStore.timeOff();for(const a of [...assignments,...timeOff])if(!byName.has(a.person))byName.set(a.person,{name:a.person,lastLog:null,autoTeam:null});
- const people=[...byName.values()].map(p=>{const s=saved.get(p.name);return {...p,team:s?.team||p.autoTeam||null,teamSource:s?.team?'manual':'auto',hidden:!!s?.hidden};}).sort((a,b)=>a.name.localeCompare(b.name));
+ const people=[...byName.values()].map(p=>{const s=saved.get(p.name);return {...p,team:s?.team||p.autoTeam||null,teamSource:s?.team?'manual':'auto',hidden:!!s?.hidden,birthday:s?.birthday||null};}).sort((a,b)=>a.name.localeCompare(b.name));
  return {people,projects:fact.projects,fact:fact.fact,assignments,timeOff,holidays:await teamStore.holidays()};
 }

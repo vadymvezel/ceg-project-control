@@ -6,7 +6,8 @@ import {crc32,deflateRawSync} from 'node:zlib';
 import {newStore,seedPeople} from './fixtures.mjs';
 import {readWorkbook,unzip} from '../xlsx.mjs';
 import {parseElementSheet,parseElementWorkbook,canonicalHeader,summarizeRows} from '../public/element-files.js';
-import {createElementFiles} from '../element-files.mjs';
+import {createElementFiles,ticketMessages,ticketDone,assignmentKey} from '../element-files.mjs';
+import {createPeople} from '../people.mjs';
 import {elementFilesHtml} from '../public/project-detail.js';
 
 // A minimal .xlsx: shared strings for text, numbers as values, one cell with a cached formula result.
@@ -213,4 +214,50 @@ test('project folders: an Admin sets them in the app (logged, 409 on a stale ver
   assert.equal(f.source,'server');assert.deepEqual(f.folders.map(x=>x.path),[progress],'the server setting wins');
   await assert.rejects(fixed.saveProjectFolders({by:'you',folders:[finished],version:1}),e=>e.status===409&&/server/.test(e.message));
  }finally{if(saved!==undefined)process.env.CEG_DRAWINGS_ROOT=saved;await rm(base,{recursive:true,force:true});}
+});
+
+test('modellers: anyone assigns one control number or a whole group, 409 on a stale screen, logged; tickets leave once drawn',async t=>{
+ const {mkdtemp,mkdir,writeFile,rm}=await import('node:fs/promises'),{tmpdir}=await import('node:os'),{join}=await import('node:path');
+ const s=await seedPeople(await newStore()),code=(await s.catalog('live'))[0]?.[0];if(!code)return t.skip('no project in the fixture catalog');
+ const people=createPeople(s),list=await people.list(),you=list.find(p=>p.name==='You').id,master=list.find(p=>p.name==='Master').id,vadym=list.find(p=>p.name==='Vadym').id;
+ const root=await mkdtemp(join(tmpdir(),'ceg-assign-'));
+ try{
+  const files=createElementFiles(s,{projectsRoot:root,people});
+  const rows=[['Family','TYPE','CONTROL_MARK','CONTROL_NUMBER'],['PG','PG-02','RG-3500','C-1'],['PG','PG-02','RG-3500','C-2'],['PG','PG-02','RG-3084','C-3'],['PG','PG-04','RG-4001','']];
+  await files.upload('live',{by:you,code,kind:'production',name:'p.xlsx',data:b64(makeXlsx([{name:'S',rows}]))});
+  assert.equal(assignmentKey('RG-4001',''),'mark:RG-4001');assert.equal(assignmentKey('RG-3500','C-1'),'C-1');
+  // A whole type: three control numbers to Master.
+  const group=[{key:'C-1',mark:'RG-3500'},{key:'C-2',mark:'RG-3500'},{key:'C-3',mark:'RG-3084'}];
+  const a=await files.assign('live',{by:you,code,items:group,to:master});
+  assert.equal(a.to,master);assert.deepEqual(a.changed.map(c=>[c.key,c.before]),[['C-1',null],['C-2',null],['C-3',null]]);
+  let as=(await files.register('live',code)).assignments;assert.equal(as['C-1'].to,master);assert.equal(as['C-1'].toName,'Master');assert.equal(as['C-3'].version,1);
+  // The same screen again (version 0) is refused as a whole; nothing changes.
+  await assert.rejects(files.assign('live',{by:vadym,code,items:[{key:'C-1',mark:'RG-3500'}],to:vadym}),e=>e.status===409);
+  assert.equal((await files.assignments(code))['C-1'].to,master);
+  await assert.rejects(files.assign('live',{by:you,code,items:[{key:'C-1',mark:'RG-3500',version:1}],to:'nobody-here'}),/Choose a person/);
+  // One control number to Vadym; a row without a control number by its mark; then cleared.
+  const b=await files.assign('live',{by:vadym,code,items:[{key:'C-2',mark:'RG-3500',version:1},{key:'mark:RG-4001',mark:'RG-4001'}],to:vadym});
+  assert.deepEqual(b.changed.map(c=>c.before),[master,null]);
+  // Tickets: Master has RG-3500 (C-1) and RG-3084 (C-3), with type and category from the Excel.
+  let tk=await files.tickets('live',master);
+  assert.deepEqual(tk.tickets.map(x=>[x.mark,x.type,x.category,x.count,x.byName]),[['RG-3084','PG-02','PG',1,'You'],['RG-3500','PG-02','PG',1,'You']]);assert.equal(tk.done,0);
+  // A PDF in a stage folder, or Drawn in Zoho, takes the mark off the list.
+  await mkdir(join(root,code+' Test','~Production','PG','Drawn'),{recursive:true});await writeFile(join(root,code+' Test','~Production','PG','Drawn','RG-3084.pdf'),'%PDF');
+  tk=await createElementFiles(s,{projectsRoot:root,people}).tickets('live',master,{zohoDrawn:async()=>new Set(['RG3500'])});
+  assert.deepEqual(tk.tickets,[]);assert.equal(tk.done,2);
+  await files.assign('live',{by:you,code,items:[{key:'mark:RG-4001',mark:'RG-4001',version:1}],to:''});
+  assert.equal((await files.assignments(code))['mark:RG-4001'],undefined);
+  const log=(await s.db.all("SELECT message FROM events WHERE kind='element-files' ORDER BY id")).map(x=>x.message).join('\n');
+  assert.match(log,new RegExp(`${you} assigned ${master} as modeller of 3 control number\\(s\\): RG-3500, RG-3084`));assert.match(log,/removed the modeller of 1 control number\(s\): RG-4001/);
+ }finally{await rm(root,{recursive:true,force:true});}
+});
+
+test('ticket messages: the new modeller and whoever lost some, never the person who did it; done = drawn PDF or Zoho',()=>{
+ const changed=[{key:'C-1',mark:'RG-3500',before:null},{key:'C-2',mark:'RG-3500',before:'kos'},{key:'C-3',mark:'RG-3084',before:'me'}];
+ const m=ticketMessages({by:'me',code:'26545',project:'Samsung',label:'Type PG-02',to:'pol',changed});
+ assert.deepEqual(m.map(x=>x.person),['pol','kos']);
+ assert.match(m[0].text,/^📌 New ticket: 26545 · Samsung — Type PG-02\nRG-3500, RG-3084 \(3 control no\.\)/);assert.match(m[1].text,/✖ Ticket taken off you: .*\nRG-3500 \(1 control no\.\)/);
+ assert.deepEqual(ticketMessages({by:'pol',code:'1',to:'pol',changed}).map(x=>x.person),['kos','me'],'assigning yourself sends you nothing');
+ assert.equal(ticketDone(null,false),false);assert.equal(ticketDone({status:'onhold'},false),false);assert.equal(ticketDone({status:'folder'},false),false);
+ assert.equal(ticketDone({status:'drawn'},false),true);assert.equal(ticketDone(null,true),true);
 });

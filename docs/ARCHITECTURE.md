@@ -9,7 +9,7 @@ Browser (public/*.html, *.js, *.css)
 server.mjs  ── Node.js http server, routes, caching, static files
    ├─ auth.mjs         sign-in: off (single PC), Microsoft 365 (CEG_AUTH=entra), roles per route
    │   └─ windows-auth.mjs  Windows domain sign-in behind IIS (CEG_AUTH=windows), entry by one AD group
-   │       └─ access.mjs   per-person role and closed tabs, set by the administrator (Users & access)
+   │       └─ access.mjs   per-person role, closed and view-only tabs, set by the administrator (Users & access)
    ├─ store.mjs        projects, manual fields, notes, events (audit log)   ┐
    ├─ schedule.mjs     calendar rows, forecasts, portfolio                  │
    ├─ team.mjs         Team tab: assignments, time off, holidays, people    │  db.mjs → SQLite file data/ceg.sqlite
@@ -18,6 +18,7 @@ server.mjs  ── Node.js http server, routes, caching, static files
    ├─ activity.mjs     Activity tab: drawing PDFs new / updated / checked, found by comparing the folders every 10 min
    ├─ dialogs.mjs      project dialogs                                      │        or PostgreSQL (server, Supabase)
    ├─ chat.mjs         chat                                                 │
+   ├─ cliq.mjs         Admin import of old Zoho Cliq conversations (read-only GET, bundle in data/cliq)
    ├─ notify.mjs       pop-up notifications: issues, direct messages, @mentions │  schema.mjs: numbered migrations
    ├─ backup.mjs       daily consistent snapshots (SQLite only)             ┘
    └─ connection.mjs   Zoho OAuth (read-only) and scheduled sync
@@ -67,7 +68,7 @@ Comments are kept per section (`erection:<stage>`, `phase:<id>`, `masters`, `pro
 | `manual` | Statuses, dates, client override, health (`version` for conflicts) | Users |
 | `comments` | Project notes | Users |
 | `calendar_forecasts` | Forecast periods per section | Users |
-| `team_assignments`, `team_timeoff`, `team_holidays`, `team_people` | Team planning | Users |
+| `team_assignments`, `team_timeoff`, `team_holidays`, `team_people` | Team planning (`team_people` also keeps a birthday as day and month only, for Team → Month) | Users |
 | dialogs / chat tables | Messages, chat tasks, reactions, pinned messages | Users |
 | `chat_files` | Files attached in Chat (base64, up to 10 MB each) | Users |
 | `chat_pinned` | Chats each person pinned to their own Pins list (`channel:<id>` or `dm:<user>`) | Users |
@@ -77,7 +78,11 @@ Comments are kept per section (`erection:<stage>`, `phase:<id>`, `masters`, `pro
 | `element_files` | Excel files of a project's element register (`production` from Revit, `plates`): the original file (base64), its rows read out (JSON), Active / Outdated / Inactive, `version`. Read by `xlsx.mjs` with the shared rules in `public/element-files.js` | Users |
 | `drawing_moves` | Drawing PDFs moved between folders of a project's `~Production` by an Admin: from / to path, who and when, the batch, and who moved it back. A replaced PDF (moved to `Void` first) is a second row of the same batch. Lets a batch be moved back. Moves are done by `drawings.mjs` (`planMoves`, `moveDrawing`, `replaceDrawing`) | Users |
 | `element_flags` | Manual ticks on an element mark of a project (`ovv` = OVV checked): value, who and when, `version` guards edits. Drawing PDFs are not stored: `drawings.mjs` reads them from the project's `~Production` folder (read only) | Users |
+| `element_assignments` | The modeller of each control number of a project's element list (`item` = the control number, or `mark:<mark>` for a row without one): who, who assigned and when; `version` guards edits. A person's Tickets are their marks not drawn yet (no PDF in a stage folder and not Drawn in Zoho), worked out when asked | Users
+| `project_sheets` | Sheets (Excel-like tabs) of a project's element window: name, position, column widths (`cols_json`), `rev` raised by every change of its cells; `version` guards rename and delete. |
+| `sheet_cells` | One filled cell of a sheet (`sheet_id`, `r`, `c`): text, style (fill, align, bold), an optional pasted picture (data URL), the sheet `rev` of its last change and `version` (409 when two people change the same cell). |
 | `chat_messages.element`, `.image` | A markup sent from the PDF viewer (`public/pdf-overlay.js`) is a chat message on the mark with a picture of the marked area; the PDF is not changed | Users |
+| `chat_messages.source` | Migration 20: where an imported message came from (`cliq:<Cliq message id>`), unique, so an import never adds a message twice; the notification feed skips messages with a source | System |
 | `element_notes` | A note on an element mark of a project (element specification); stays on the mark, not sent to the chat. `version` guards edits. Comments on marks are chat messages with `chat_messages.element` set | Users |
 | `events` | Audit log of every change and sync | System |
 

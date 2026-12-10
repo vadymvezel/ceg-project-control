@@ -64,8 +64,8 @@ export function createWindowsAuth({store,domain,accessGroup,admins,directory,now
    const account=parseAccount(raw);
    if(!account)throw fail(403,unreadable(raw));
    if(account.domain!==domain)throw fail(403,`Only ${domain} accounts can use CEG One.`);
-   const who=await resolve(account),{role,hiddenTabs}=who.admin?{role:'Admin',hiddenTabs:[]}:await access.of(who.account);
-   const user={...who,role,hiddenTabs};
+   const who=await resolve(account),{role,hiddenTabs,readOnlyTabs}=who.admin?{role:'Admin',hiddenTabs:[],readOnlyTabs:[]}:await access.of(who.account);
+   const user={...who,role,hiddenTabs,readOnlyTabs};
    // One "signin" entry per person per 12 hours in the Activity log, not one per request.
    const last=signedIn.get(user.id)||0;if(now()-last>SIGNIN_LOG_HOURS*3600000){signedIn.set(user.id,now());await runAs(user,()=>store.log('live',null,'signin',JSON.stringify({name:user.name,email:user.email,role:user.role,account:user.login})));}
    return user;

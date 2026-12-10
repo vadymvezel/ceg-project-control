@@ -8,7 +8,7 @@ import {mkdtempSync,rmSync,writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {createWindowsAuth,parseAccount} from '../windows-auth.mjs';
-import {tabOf,DEFAULT_HIDDEN} from '../access.mjs';
+import {tabOf,DEFAULT_HIDDEN,DEFAULT_VIEW} from '../access.mjs';
 import {requiredRole} from '../auth.mjs';
 import {newStore,onPostgres} from './fixtures.mjs';
 
@@ -76,7 +76,7 @@ test('Windows sign-in: entry group, fixed administrator, Planner by default, rol
  await assert.rejects(auth.access.set('windows:ceg-ukr\\olena',{role:'Planner',hiddenTabs:['connection'],version:1}),/Unknown tab/);
  await assert.rejects(auth.access.set('windows:ceg-ukr\\someone',{role:'Planner',hiddenTabs:[],version:0}),e=>e.status===404);
  const change=JSON.parse((await store.db.get("SELECT message FROM events WHERE kind='access' ORDER BY id DESC")).message);
- assert.deepEqual(change,{person:'Олена Коваленко',account:'windows:ceg-ukr\\olena',before:{role:'Planner',hiddenTabs:DEFAULT_HIDDEN},after:{role:'Viewer',hiddenTabs:['activity','team']}});
+ assert.deepEqual(change,{person:'Олена Коваленко',account:'windows:ceg-ukr\\olena',before:{role:'Planner',hiddenTabs:DEFAULT_HIDDEN,readOnlyTabs:DEFAULT_VIEW},after:{role:'Viewer',hiddenTabs:['activity','team'],readOnlyTabs:[]}});
  const signins=(await store.db.all("SELECT message FROM events WHERE kind='signin' ORDER BY id")).map(e=>JSON.parse(e.message).account);
  assert.deepEqual(signins,['CEG-UKR\\ovv','CEG-UKR\\olena','CEG-UKR\\ivan'],'one sign-in entry per person, not per request');
 });
@@ -99,10 +99,13 @@ test('Windows sign-in on the server: IIS header, Users & access, closed tabs, au
   assert.equal((await get('/auth/logout','CEG-UKR\\olena')).status,303,'no Microsoft sign-in pages in this mode');
   const olena=await state('CEG-UKR\\olena');
   assert.equal(olena.auth,'windows');assert.equal(olena.manageAccess,false);
-  assert.deepEqual(olena.user,{name:'Олена Коваленко',email:'olena@ceg-ukr.local',role:'Planner',login:'CEG-UKR\\olena',hiddenTabs:DEFAULT_HIDDEN});
+  assert.deepEqual(olena.user,{name:'Олена Коваленко',email:'olena@ceg-ukr.local',role:'Planner',login:'CEG-UKR\\olena',hiddenTabs:DEFAULT_HIDDEN,readOnlyTabs:DEFAULT_VIEW});
   assert.equal((await get('/api/access','CEG-UKR\\olena')).status,403,'only the administrator sees Users & access');
   assert.equal((await get('/api/connection','CEG-UKR\\olena')).status,403,'and the Zoho connection');
-  assert.equal((await get('/api/team','CEG-UKR\\olena')).status,403,'a new person has only Chat open');
+  assert.equal((await get('/api/team','CEG-UKR\\olena')).status,200,'a new person can look at Team');
+  assert.equal((await get('/api/schedule/portfolio','CEG-UKR\\olena')).status,403,'Calendar schedule stays closed');
+  for(const [path,b] of [['/api/team/assignment',{}],['/api/manual',{code:'x'}],['/api/sheets/create',{code:'x',name:'S'}]]){
+   const r=await post(path,b,'CEG-UKR\\olena',olena.csrf);assert.equal(r.status,403,path+' is a change of a view-only tab');assert.match((await r.json()).error,/view this tab but not change it/);}
   const boss=await state('CEG-UKR\\ovv');assert.equal(boss.user.role,'Admin');assert.equal(boss.manageAccess,true);
   const list=await (await get('/api/access','CEG-UKR\\ovv')).json();
   assert.deepEqual(list.tabs.map(t=>t[0]),['overview','schedule','team','dialogs','activity','news']);

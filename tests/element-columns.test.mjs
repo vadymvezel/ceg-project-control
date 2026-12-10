@@ -63,3 +63,30 @@ test('file location leaves redmarks out (UKR Redmarks, USA Redmarks), only the c
  assert.equal(isRedmark({dir:'USA Red-marks'}),true);assert.equal(isRedmark({dir:'Drawn'}),false);
  assert.deepEqual(folderLocations([{dir:'X/Redmarks',path:'b'}]),[]);
 });
+
+test('category side list: categories with elements, in order, with drawn of total',async()=>{
+ const {categoryNav}=await import('../public/element-columns.js');
+ const cats=[{id:'a',name:'48x48 COLUMN'},{id:'b',name:'PG-01'},{id:'c',name:'Empty'}];
+ const items=[{categoryId:'b',drawn:1},{categoryId:'a',drawn:1},{categoryId:'a',drawn:0},{categoryId:'b',drawn:null}];
+ assert.deepEqual(categoryNav(cats,items),[{id:'a',name:'48x48 COLUMN',total:2,drawn:1},{id:'b',name:'PG-01',total:2,drawn:null}]);
+ assert.deepEqual(categoryNav(cats,[]),[]);
+});
+
+test('extra Excel columns (TYPE next to Family, VOLUME) become columns of their own, in file order',async()=>{
+ const {extraHeaders}=await import('../public/element-columns.js');
+ assert.deepEqual(extraHeaders([{extra:{TYPE:'PCC48-B',VOLUME:'24.94'}},{extra:{}},{extra:{TYPE:'PCC40-A',NOTE:'x'}},{}]),['TYPE','VOLUME','NOTE']);
+ assert.deepEqual(extraHeaders([]),[]);
+});
+
+test('Type → Mark tree: groups in natural order with their control numbers; modellers of a group; the TYPE column',async()=>{
+ const {treeGroups,modellersOf,typeHeader,assignKey}=await import('../public/element-columns.js');
+ const rows=[{mark:'RG-3500',type:'PG-10'},{mark:'RG-3084',type:'PG-2'},{mark:'RG-3500',type:'PG-10'},{mark:'RG-3505',type:'PG-10'}];
+ const t=treeGroups(rows,r=>r.type);
+ assert.deepEqual(t.map(g=>[g.name,g.rows.length,g.marks.map(m=>[m.name,m.rows.length])]),[['PG-2',1,[['RG-3084',1]]],['PG-10',3,[['RG-3500',2],['RG-3505',1]]]]);
+ assert.deepEqual(treeGroups(rows,null).map(g=>g.name),['RG-3084','RG-3500','RG-3505']);
+ assert.notEqual(t[1].marks[0].key,treeGroups(rows,null)[1].key,'a mark under a type has its own open/closed state');
+ const as={'C-1':{to:'pol',toName:'Polina'},'C-2':{to:'kos',toName:'Kostiantyn'}};
+ assert.deepEqual(modellersOf(['C-1','C-2','C-3'],as),{names:['Kostiantyn','Polina'],none:1});assert.deepEqual(modellersOf([],as),{names:[],none:0});
+ assert.equal(typeHeader([{extra:{VOLUME:'1',TYPE:'PCC48-B'}}]),'TYPE');assert.equal(typeHeader([{extra:{VOLUME:'1'}}]),null);
+ assert.equal(assignKey('RG-1','C-9'),'C-9');assert.equal(assignKey('RG-1',''),'mark:RG-1');
+});

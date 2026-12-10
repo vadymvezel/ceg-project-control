@@ -16,19 +16,22 @@ import {createPrefs} from './prefs.mjs';
 import {buildManifest} from './manifest.mjs';
 import {createProjectStatus} from './project-status.mjs';
 import {createActivity,drawersByMark} from './activity.mjs';
-import {createTeamStore,buildTeamFact,teamView} from './team.mjs';
+import {createTeamStore,buildTeamFact,teamView,teamNameFor} from './team.mjs';
 import {createDialogs} from './dialogs.mjs';
 import {createChat} from './chat.mjs';
-import {createElementFiles} from './element-files.mjs';
+import {createElementFiles,ticketMessages} from './element-files.mjs';
+import {createSheets} from './sheets.mjs';
+import {markKey} from './drawings.mjs';
 import {calendarToday} from './public/schedule-data.js';
 import {environment} from './environments.mjs';
 import {authFromEnv,requiredRole,hasRole} from './auth.mjs';
-import {tabOf,tabs as accessTabs} from './access.mjs';
+import {tabOf,writeTabOf,viewTabs,tabs as accessTabs} from './access.mjs';
 import {runAs} from './actor.mjs';
 import {createPeople} from './people.mjs';
 import {createNotifyFeed} from './notify.mjs';
 import {userInfo} from 'node:os';
 import {databaseTarget} from './secrets.mjs';
+import {CliqReader,readBundle,loadBundle,saveUploaded,listBundles,summary as cliqSummary,guessPerson,importRows} from './cliq.mjs';
 const env=environment(),root=new URL('./',import.meta.url),dir=fileURLToPath(root),port=Number(process.env.PORT||env.port);
 // Single PC (default): listen on 127.0.0.1 only. Server: CEG_LISTEN=0.0.0.0 and CEG_PUBLIC_URL=https://<name> (the address people open).
 const listen=process.env.CEG_LISTEN||'127.0.0.1',origin=(process.env.CEG_PUBLIC_URL||`http://127.0.0.1:${port}`).replace(/\/+$/,'');
@@ -36,12 +39,13 @@ const allowedHosts=new Set([new URL(origin).host,`127.0.0.1:${port}`]);
 // Database: PostgreSQL when CEG_DATABASE_URL (or the encrypted data/database-url.dpapi) is set, otherwise the SQLite file.
 const dataDir=process.env.CEG_DB?dirname(process.env.CEG_DB):join(dir,env.dataDir),databaseUrl=databaseTarget({dataDir,sqliteFile:process.env.CEG_DB||join(dataDir,'ceg.sqlite')});
 const store=await createStore(databaseUrl);
+let cliqJob=null;
 const auth=authFromEnv({store,publicUrl:origin,dataDir,listen,envName:env.name});
 // Never open the app to the network without sign-in, unless explicitly accepted for a closed pilot.
 if(!['127.0.0.1','::1','localhost'].includes(listen)&&!auth&&process.env.CEG_ALLOW_NO_AUTH!=='1'){console.error(`Refusing to listen on ${listen} without sign-in. Set CEG_AUTH=windows or CEG_AUTH=entra (see docs/SERVER_SETUP.md), or CEG_ALLOW_NO_AUTH=1 for a closed pilot.`);process.exit(2);}
 // Outside production every page carries a coloured "DEVELOPMENT"/"TEST" ribbon so nobody mistakes a copy for the real data.
 const indexHtml=()=>{const html=readFileSync(join(dir,'public','index.html'),'utf8');return env.name==='production'?html:html.replace('<body ',`<body data-env="${env.name}" `);};
-const calendarStore=createScheduleStore(store),teamStore=createTeamStore(store),people=createPeople(store),dialogs=createDialogs(store,people),chat=await createChat(store,people),assignNotifier=createAssignmentNotifier({people,chat}),projectStatus=createProjectStatus(store,people),elementFiles=createElementFiles(store),notifyFeed=createNotifyFeed(store,people,chat.canOpen),prefs=createPrefs(store);
+const calendarStore=createScheduleStore(store),teamStore=createTeamStore(store),people=createPeople(store),dialogs=createDialogs(store,people),chat=await createChat(store,people),assignNotifier=createAssignmentNotifier({people,chat}),projectStatus=createProjectStatus(store,people),elementFiles=createElementFiles(store,{people}),sheets=createSheets(store),notifyFeed=createNotifyFeed(store,people,chat.canOpen),prefs=createPrefs(store);
 // Whose settings these are: the signed-in account, or the person at the PC in the single-PC version.
 const prefsOwner=user=>user?(user.account||'entra:'+user.id):'local';
 // Who writes in Chat and Dialogs: the signed-in person, or on the single-PC version the one local user (CEG_LOCAL_USER, default the Windows account name).
@@ -107,6 +111,8 @@ const server=http.createServer(async(req,res)=>{
    const needed=requiredRole(req.method,u.pathname);if(!hasRole(user.role,needed))return send(res,403,{error:`This needs the ${needed} role; you are ${user.role}. Ask the administrator if you need it.`});
    // A tab the administrator closed for this person is closed for its data too, not only hidden in the menu.
    const tab=tabOf(req.method,u.pathname);if(tab&&user.hiddenTabs?.includes(tab))return send(res,403,{error:'This tab is closed for you. Ask the administrator if you need it.'});
+   // A view-only tab: its data can be read but not changed (talking — chat, comments, profile — stays open).
+   if(needed!=='Viewer'&&user.readOnlyTabs?.includes(writeTabOf(req.method,u.pathname)))return send(res,403,{error:'You can view this tab but not change it. Ask the administrator if you need to edit.'});
   }
   if(req.method!=='GET'){
    if(req.headers.origin!==origin||req.headers['x-ceg-token']!==(user?user.csrf:csrf))return send(res,403,{error:'Invalid request origin or token. Reload the page.'});
@@ -122,7 +128,7 @@ async function route(req,res,u,mode,user){
    // The person behind the sign-in, created on first visit so the administrator can name them at once; the name
    // they were given on Users & access wins over the sign-in name.
    const person=user&&auth?.access?await personOf(user):null,self=person||(!auth?await personOf(null):null);
-   return send(res,200,{app:'ceg-project-control',environment:env.name,database:store.db.dialect,auth:auth?auth.kind:'none',user:user?{name:person?.name||user.name,email:user.email,role:user.role,...(user.login?{login:user.login}:{}),hiddenTabs:user.hiddenTabs||[]}:null,prefs:await prefs.get(prefsOwner(user)),me:self?{id:self.id,avatar:self.avatar,...await people.myStatus(self.id)}:null,manageAccess:!!(auth?.access&&user?.role==='Admin'),projects:await projects(mode),mode,connected:connection.connected,configured:connection.configured,syncProjectCodes:settings().syncProjectCodes||[],busy:connection.busy,connection:connection.status(),csrf:user?user.csrf:csrf,now:new Date().toISOString()});
+   return send(res,200,{app:'ceg-project-control',environment:env.name,database:store.db.dialect,auth:auth?auth.kind:'none',user:user?{name:person?.name||user.name,email:user.email,role:user.role,...(user.login?{login:user.login}:{}),hiddenTabs:user.hiddenTabs||[],readOnlyTabs:user.readOnlyTabs||[]}:null,prefs:await prefs.get(prefsOwner(user)),me:self?{id:self.id,avatar:self.avatar,...await people.myStatus(self.id)}:null,manageAccess:!!(auth?.access&&user?.role==='Admin'),projects:await projects(mode),mode,connected:connection.connected,configured:connection.configured,syncProjectCodes:settings().syncProjectCodes||[],busy:connection.busy,connection:connection.status(),csrf:user?user.csrf:csrf,now:new Date().toISOString()});
   }
   // Profile photos: anyone signed in sees them (the address carries the version, so the browser may keep it), and each
   // person sets or removes only their own.
@@ -131,13 +137,21 @@ async function route(req,res,u,mode,user){
   // their own status and short text.
   if(u.pathname==='/api/profile/presence'&&req.method==='POST'){const b=await body(req),me=await personOf(user);await people.beat(me.id,b.active!==false);return send(res,200,{ok:true});}
   if(u.pathname==='/api/profile/status'&&req.method==='POST'){const b=await body(req),me=await personOf(user);return send(res,200,await people.setStatus(me.id,b));}
+  // My birthday and my time off (Team → Month, the profile menu): open to everyone for their own record only.
+  if(u.pathname.startsWith('/api/profile/team')){
+   const me=await personOf(user),view=await teamView(await cachedTeamFact(),teamStore),name=teamNameFor(view.people.map(p=>p.name),me.name);
+   if(!name)return send(res,u.pathname==='/api/profile/team'&&req.method==='GET'?200:400,u.pathname==='/api/profile/team'&&req.method==='GET'?{name:null,me:me.name,reason:`Your name in CEG One, “${me.name}”, is not in Team. Ask the administrator to set your full name in Users & access exactly as in Zoho.`}:{error:`Your name in CEG One, “${me.name}”, is not in Team. Ask the administrator to set your full name in Users & access exactly as in Zoho.`});
+   if(u.pathname==='/api/profile/team'&&req.method==='GET')return send(res,200,await teamStore.mine(name));
+   if(u.pathname==='/api/profile/team/birthday'&&req.method==='POST'){const b=await body(req);return send(res,200,teamStore.saveMyBirthday(name,b.birthday));}
+   if(u.pathname==='/api/profile/team/timeoff'&&req.method==='POST'){const b=await body(req);return send(res,200,teamStore.saveMyTimeOff(name,b));}
+  }
   if(u.pathname==='/api/profile/avatar'&&req.method==='POST'){const b=await body(req,400000),me=await personOf(user);return send(res,200,await people.setAvatar(me.id,b.image??null));}
   // The person's own settings (Project overview sorting and filters); anyone signed in may keep theirs.
   if(u.pathname==='/api/prefs'&&req.method==='POST'){const b=await body(req);return send(res,200,await prefs.set(prefsOwner(user),String(b.key||''),b.value));}
   // Users & access (Windows sign-in, administrator only: requiredRole makes /api/access Admin).
   if(u.pathname==='/api/access'&&auth?.access){
    // Each person with the name and @handle Chat shows (null until they have opened Chat or Issues).
-   if(req.method==='GET'){const chat=new Map((await store.db.all('SELECT account,id,name,display_name,handle FROM people ORDER BY id')).map(r=>[r.account,{name:r.display_name||r.name,handle:r.handle||r.id,custom:!!r.display_name}]));return send(res,200,{tabs:accessTabs,people:(await auth.access.list()).map(p=>({...p,chat:chat.get(p.id)||null}))});}
+   if(req.method==='GET'){const chat=new Map((await store.db.all('SELECT account,id,name,display_name,handle FROM people ORDER BY id')).map(r=>[r.account,{name:r.display_name||r.name,handle:r.handle||r.id,custom:!!r.display_name}]));return send(res,200,{tabs:accessTabs,viewTabs,people:(await auth.access.list()).map(p=>({...p,chat:chat.get(p.id)||null}))});}
    if(req.method==='POST'){const b=await body(req);return send(res,200,auth.access.set(b.id,b));}
   }
   if(u.pathname==='/api/access/person'&&auth?.access&&req.method==='POST'){const b=await body(req);return send(res,200,people.rename(b.id,b));}
@@ -163,9 +177,25 @@ async function route(req,res,u,mode,user){
   if(u.pathname==='/api/team/holiday'&&req.method==='POST'){const b=await body(req);if(Array.isArray(b.add)){const saved=[];for(const h of b.add.slice(0,40))saved.push(await teamStore.saveHoliday(h));return send(res,200,saved);}return send(res,200,b.delete?teamStore.deleteHoliday(b.day):teamStore.saveHoliday(b));}
   if(u.pathname==='/api/team/person'&&req.method==='POST')return send(res,200,teamStore.savePerson(await body(req)));
   // Excel files of the element register (Production / Plates). Reading is for everyone; adding and changing needs Planner.
+  // Sheets of a project (Excel-like tabs in the element window). Reading: everyone; writing: Planner (auth.mjs).
+  if(u.pathname.startsWith('/api/sheets')){
+   const route=u.pathname.slice(11)||'/',by=(await personOf(user)).id,q=u.searchParams;
+   if(req.method==='GET'&&route==='/')return send(res,200,sheets.list(mode,q.get('code')));
+   if(req.method==='GET'&&route==='/cells')return send(res,200,sheets.cells(mode,q.get('id'),Number(q.get('since')||0)));
+   if(req.method==='GET'&&route==='/image'){const i=await sheets.image(mode,q.get('id'),q.get('r'),q.get('c'));return send(res,200,i.bytes,i.type,{'Cache-Control':'private, max-age=31536000, immutable'});}
+   if(req.method==='POST'){const b=await body(req,route==='/set'?8000000:60000);
+    if(route==='/create')return send(res,200,sheets.create(mode,{...b,by}));
+    if(route==='/rename')return send(res,200,sheets.rename(mode,{...b,by}));
+    if(route==='/delete')return send(res,200,sheets.remove(mode,{...b,by}));
+    if(route==='/widths')return send(res,200,sheets.widths(mode,{...b,by}));
+    if(route==='/set'){try{return send(res,200,await sheets.set(mode,{...b,by}));}catch(e){if(e.clash)return send(res,409,{error:e.message,clash:e.clash});throw e;}}}
+  }
   if(u.pathname.startsWith('/api/element-files')){
    const route=u.pathname.slice(18)||'/',by=(await personOf(user)).id;
    if(req.method==='GET'&&route==='/')return send(res,200,elementFiles.list(mode,u.searchParams.get('code')));
+   // My tickets in every project; a mark Drawn in Zoho or with a PDF in a stage folder is done and left out.
+   if(req.method==='GET'&&route==='/tickets')return send(res,200,elementFiles.tickets(mode,by,{zohoDrawn:async code=>{const auto=await store.auto(code);if(!auto.lastSynced||!auto.sourceKind)return new Set();
+    const r=ticketRegister(await store.records(code,'tasks'),await store.records(code,'lists'),auto.ticketMapping||settings().projects[code]||{});return new Set(r.items.filter(i=>i.drawn).map(i=>markKey(i.name.replace(/^\d{5}_/,''))));}}));
    if(req.method==='GET'&&route==='/register')return send(res,200,elementFiles.register(mode,u.searchParams.get('code')));
    // A drawing PDF from the project's ~Production folder (read only), opened in the browser.
    if(req.method==='GET'&&route==='/pdf'){const f=await elementFiles.pdf(mode,u.searchParams.get('code'),u.searchParams.get('path')),ascii=f.name.replace(/[^\x20-\x7e]|["\\]/g,'_');
@@ -179,6 +209,11 @@ async function route(req,res,u,mode,user){
     if(route==='/status')return send(res,200,elementFiles.setStatus(mode,{...b,by}));
     if(route==='/delete')return send(res,200,elementFiles.remove(mode,{...b,by}));
     if(route==='/flag')return send(res,200,elementFiles.setFlag(mode,{...b,by}));
+    // Modeller of control numbers: anyone can assign; the people concerned get a direct message from whoever did it.
+    if(route==='/assign'){const r=await elementFiles.assign(mode,{...b,by}),project=(await knownProject(mode,b.code))[1];
+     for(const m of ticketMessages({by,code:b.code,project,label:String(b.label||'').slice(0,80),to:r.to,changed:r.changed}))
+      try{const dm=await chat.dm(by,m.person);await chat.send({user:by,id:dm.channel.id,body:m.text});}catch(e){console.error('Ticket message to '+m.person+' failed: '+e.message);}
+     return send(res,200,{...r,assignments:await elementFiles.assignments(b.code)});}
     // Moving PDFs on the projects share: Admin only (auth.mjs); preview first, then move, and move back by batch.
     if(route==='/move-preview')return send(res,200,elementFiles.movePreview(mode,b));
     if(route==='/move')return send(res,200,elementFiles.move(mode,{...b,by}));
@@ -296,7 +331,30 @@ async function route(req,res,u,mode,user){
   if(u.pathname==='/api/connection'&&req.method==='GET')return send(res,200,connection.status());
   if(u.pathname==='/api/connection/config'&&req.method==='POST')return send(res,200,connection.saveClient(await body(req)));
   if(u.pathname==='/api/connection/test'&&req.method==='POST')return send(res,200,await connection.test());
-  if(u.pathname==='/api/oauth/start'&&req.method==='POST'){const b=await body(req);return send(res,200,connection.authorize({images:b.images===true}));}
+  // Moving old conversations from Zoho Cliq into Chat (administrator only, see cliq.mjs): read the channels into a bundle,
+  // match the people, import into the chosen channels. Reading only GETs from Cliq; importing never notifies anyone.
+  if(u.pathname.startsWith('/api/cliq/')){
+   const route=u.pathname.slice(10),dir=join(dataDir,'cliq'),reader=()=>new CliqReader(connection.adapter);
+   if(route==='status'&&req.method==='GET')return send(res,200,{authorized:connection.status().cliq?.authorized||false,job:cliqJob,bundles:await listBundles(dir)});
+   if(route==='channels'&&req.method==='GET')return send(res,200,await reader().channels(u.searchParams.get('name')||''));
+   if(route==='read'&&req.method==='POST'){const b=await body(req);if(cliqJob?.state==='reading')return send(res,409,{error:'Cliq is already being read. Wait until it finishes.'});
+    const ids=Array.isArray(b.channels)?b.channels.map(String).slice(0,20):[];cliqJob={state:'reading',progress:'Starting',started:new Date().toISOString()};
+    readBundle(reader(),ids,{dir,progress:t=>{cliqJob.progress=t;}}).then(r=>{cliqJob={state:'done',result:r};store.log('live',null,'chat','Read '+r.channels.map(c=>'#'+c.name+' ('+c.messages+')').join(', ')+' from Zoho Cliq into bundle '+r.id).catch(()=>{});}).catch(e=>{cliqJob={state:'failed',error:e.message};});
+    return send(res,202,cliqJob);}
+   if(route==='bundle'&&req.method==='GET'){const id=u.searchParams.get('id'),b=await loadBundle(dir,id),sum=cliqSummary(b),rows=await store.db.all('SELECT id,name,display_name,email,account FROM people ORDER BY id');
+    return send(res,200,{id,...sum,people:sum.people.map(p=>({...p,guess:guessPerson(p,rows)})),candidates:(await people.list()).map(p=>({id:p.id,name:p.name,handle:p.handle}))});}
+   if(route==='bundle/download'&&req.method==='GET'){const id=u.searchParams.get('id'),b=await loadBundle(dir,id);return send(res,200,JSON.stringify(b),'application/json; charset=utf-8',{'Content-Disposition':`attachment; filename="cliq-${id}.json"`});}
+   if(route==='bundle/upload'&&req.method==='POST')return send(res,200,await saveUploaded(dir,await body(req,80*1024*1024)));
+   if(route==='import'&&req.method==='POST'){const b=await body(req),me=(await personOf(user)).id,bundle=await loadBundle(dir,b.id),targets=b.targets||{},map=b.people||{};
+    const list=await people.list(),known=new Map(list.map(p=>[p.id,p]));const peopleMap={};for(const [k,v] of Object.entries(map))if(v&&known.has(String(v)))peopleMap[k]=String(v);
+    const plan=[];for(const ch of bundle.channels){const to=Number(targets[ch.id]);if(!to)continue;const {rows,missing}=importRows(ch,peopleMap,id=>known.get(id)?.handle||id);
+     if(missing.length)return send(res,400,{error:`Match every person first. #${ch.name}: ${missing.join(', ')}`});plan.push({ch,to,rows});}
+    if(!plan.length)return send(res,400,{error:'Choose where each Cliq channel goes.'});
+    const out=[];for(const p of plan){const r=await chat.importMessages({user:me,id:p.to,rows:p.rows});out.push({channel:p.ch.name,to:p.to,...r});}
+    return send(res,200,{imported:out});}
+   return send(res,404,{error:'Not found'});
+  }
+  if(u.pathname==='/api/oauth/start'&&req.method==='POST'){const b=await body(req);return send(res,200,connection.authorize({images:b.images===true,cliq:b.cliq===true}));}
   if(u.pathname==='/oauth/callback'&&req.method==='GET'){
    try{await connection.completeAuthorization(u.searchParams.get('state'),u.searchParams.get('code'),!!u.searchParams.get('error'));}catch(error){if(!error.oauthHandled)throw error;}
    res.writeHead(303,{Location:'/?mode=live&tab=connection'});res.end();
@@ -308,7 +366,7 @@ async function route(req,res,u,mode,user){
    const rows=[['Mode','Project number','Project','Client','Team','Foundation','Horizontal','Vertical','Stairs','Masters','Tickets total','Drawn','Drawn remaining','Checked','Checked remaining','Submitted / Job use','Job use remaining','Erection hours','Production total hours','Erection modelers','Production modelers','Start','Expected finish','Risk','Last synced',...submissionKeys.map(s=>s+' planned submission'),'Latest note','Latest note at'],...(await projects(mode)).map(p=>[mode,p.code,p.name,clientName(p),p.auto.team,...stages.map(s=>p.manual.erection[s]),p.manual.masters,p.auto.tickets?.total,p.auto.tickets?.drawn,ticketRemaining(p.auto.tickets,'drawn'),p.auto.tickets?.checked,ticketRemaining(p.auto.tickets,'checked'),p.auto.tickets?.jobUse,ticketRemaining(p.auto.tickets,'jobUse'),toHours(p.auto.hours?.erection),toHours(productionMinutes(p.auto.hours)),p.auto.erectionModelers,p.auto.modelers,p.manual.startOverride||p.auto.start,p.manual.expectedFinish,p.manual.risk,p.auto.lastSynced,...submissionKeys.map(s=>p.manual.submissionDates[s]),p.lastComment?.text||p.manual.comment,p.lastComment?.at])];
    const cell=x=>{const text=String(x??'');const risky=typeof x==='string'&&/^[=+@\-\t\r]/.test(text)&&!/^-?\d+(?:[.,]\d+)?$/.test(text);return '"'+(risky?"'"+text:text).replaceAll('"','""')+'"';};res.setHeader('Content-Disposition',`attachment; filename="CEG-${mode}.csv"`);return send(res,200,'\uFEFF'+rows.map(r=>r.map(cell).join(';')).join('\r\n'),'text/csv; charset=utf-8');
   }
-  const files={'/':'index.html','/app.js':'app.js','/project-detail.js':'project-detail.js','/elements.js':'elements.js','/element-files.js':'element-files.js','/element-columns.js':'element-columns.js','/pdf-overlay.js':'pdf-overlay.js','/project-view.js':'project-view.js','/news.js':'news.js','/project-info-data.js':'project-info-data.js','/members.js':'members.js','/connection.js':'connection.js','/access.js':'access.js','/notify.js':'notify.js','/mention.js':'mention.js','/markup.js':'markup.js','/chat-extras.js':'chat-extras.js','/table-controls.js':'table-controls.js','/table-columns.js':'table-columns.js','/project-data.js':'project-data.js','/style.css':'style.css','/ceg-logo.svg':'ceg-logo.svg','/ceg-mark.svg':'ceg-mark.svg','/ceg-one-logo.webp':'ceg-one-logo.webp','/ceg-one-mark.svg':'ceg-one-mark.svg','/ceg-one-32.png':'ceg-one-32.png','/ceg-one-180.png':'ceg-one-180.png','/ceg-one-192.png':'ceg-one-192.png','/ceg-one-512.png':'ceg-one-512.png','/manifest.webmanifest':'manifest.webmanifest','/ceg-one-logo-transparent.svg':'ceg-one-logo-transparent.svg','/theme.js':'theme.js','/studio.css':'studio.css','/schedule.js':'schedule.js','/schedule-data.js':'schedule-data.js','/schedule.css':'schedule.css','/date-field.js':'date-field.js','/project-charts.js':'project-charts.js','/team.js':'team.js','/team-data.js':'team-data.js','/team.css':'team.css','/dialogs.js':'dialogs.js','/chat.js':'chat.js'};
+  const files={'/':'index.html','/app.js':'app.js','/project-detail.js':'project-detail.js','/elements.js':'elements.js','/element-files.js':'element-files.js','/element-columns.js':'element-columns.js','/sheets.js':'sheets.js','/team-month.js':'team-month.js','/my-team.js':'my-team.js','/pdf-overlay.js':'pdf-overlay.js','/project-view.js':'project-view.js','/news.js':'news.js','/project-info-data.js':'project-info-data.js','/members.js':'members.js','/connection.js':'connection.js','/access.js':'access.js','/notify.js':'notify.js','/mention.js':'mention.js','/markup.js':'markup.js','/chat-extras.js':'chat-extras.js','/table-controls.js':'table-controls.js','/table-columns.js':'table-columns.js','/project-data.js':'project-data.js','/style.css':'style.css','/ceg-logo.svg':'ceg-logo.svg','/ceg-mark.svg':'ceg-mark.svg','/ceg-one-logo.webp':'ceg-one-logo.webp','/ceg-one-mark.svg':'ceg-one-mark.svg','/ceg-one-32.png':'ceg-one-32.png','/ceg-one-180.png':'ceg-one-180.png','/ceg-one-192.png':'ceg-one-192.png','/ceg-one-512.png':'ceg-one-512.png','/manifest.webmanifest':'manifest.webmanifest','/ceg-one-logo-transparent.svg':'ceg-one-logo-transparent.svg','/theme.js':'theme.js','/studio.css':'studio.css','/schedule.js':'schedule.js','/schedule-data.js':'schedule-data.js','/schedule.css':'schedule.css','/date-field.js':'date-field.js','/project-charts.js':'project-charts.js','/team.js':'team.js','/team-data.js':'team-data.js','/team.css':'team.css','/dialogs.js':'dialogs.js','/chat.js':'chat.js'};
   if(req.method==='GET'&&u.pathname==='/')return send(res,200,indexHtml(),'text/html; charset=utf-8');
   // pdf.js (PDF overlay), served from our own node_modules: only these two files and the standard font files by name.
   const vendor={'/vendor/pdf.min.mjs':'build/pdf.min.mjs','/vendor/pdf.worker.min.mjs':'build/pdf.worker.min.mjs'},font=/^\/vendor\/standard_fonts\/([A-Za-z0-9_-]+\.(pfb|ttf))$/.exec(u.pathname);

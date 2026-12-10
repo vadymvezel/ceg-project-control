@@ -5,7 +5,7 @@
 import {createHash} from 'node:crypto';
 import {readWorkbook} from './xlsx.mjs';
 import {parseElementWorkbook,summarizeRows,fileKinds,fileStatuses,maxFileBytes,isPlaceholderMark,markHistories,parseProjectFolders} from './public/element-files.js';
-import {productionFolder,scanDrawings,matchDrawings,safePdfPath,defaultProjectsRoot,projectRoots,listFolders,planMoves,moveDrawing,replaceDrawing,asidePath} from './drawings.mjs';
+import {drawingStages,markKey,productionFolder,scanDrawings,matchDrawings,safePdfPath,defaultProjectsRoot,projectRoots,listFolders,planMoves,moveDrawing,replaceDrawing,asidePath} from './drawings.mjs';
 import {randomUUID} from 'node:crypto';
 import {readFile,stat} from 'node:fs/promises';
 import {basename} from 'node:path';
@@ -16,7 +16,24 @@ const cleanName=v=>String(v??'').replace(/[\u0000-\u001f\u007f<>:"/\\|?*]+/g,'_'
 
 // projectsRoot: folders fixed by the server (CEG_DRAWINGS_ROOT, or the tests); otherwise the ones the administrator saved
 // (meta "project-folders"), else the Windows default.
-export function createElementFiles(store,{projectsRoot=process.env.CEG_DRAWINGS_ROOT||''}={}){
+// The key of a row for its modeller: its control number, or "mark:<mark>" for a row without one.
+export const assignmentKey=(mark,controlNo)=>String(controlNo||'').trim()||'mark:'+String(mark||'').trim();
+// A ticket is done (and leaves the Tickets list) once its mark is drawn: a PDF in a stage folder, or Drawn in Zoho.
+export const ticketDone=(pdf,zohoDrawn)=>!!zohoDrawn||!!pdf&&(drawingStages[pdf.status]?.rank||0)>=1;
+
+// The direct messages a modeller change sends: to the new modeller (📌) and to whoever had some of it before (✖), never
+// to the person who made the change. label: what was assigned as the list showed it ("Type PG-02", "RG-3500").
+export function ticketMessages({by,code,project,label,to,changed}){
+ const out=[],what=list=>{const marks=[...new Set(list.map(c=>c.mark))];return `${marks.slice(0,12).join(', ')}${marks.length>12?` +${marks.length-12} more`:''} (${list.length} control no.)`;};
+ const head=`${code}${project?' · '+project:''}${label?' — '+label:''}`;
+ if(to&&to!==by&&changed.length)out.push({person:to,text:`📌 New ticket: ${head}\n${what(changed)}\nIt is in your Task list › Tickets until it is drawn.`});
+ const lost=new Map();for(const c of changed)if(c.before&&c.before!==to&&c.before!==by){if(!lost.has(c.before))lost.set(c.before,[]);lost.get(c.before).push(c);}
+ for(const [person,list] of lost)out.push({person,text:`✖ Ticket taken off you: ${head}\n${what(list)}`});
+ return out;
+}
+
+// people: who can be chosen as modeller (people.get(id) → the person or null).
+export function createElementFiles(store,{projectsRoot=process.env.CEG_DRAWINGS_ROOT||'',people=null}={}){
  const folderKey='project-folders';
  const savedFolders=async()=>{try{const v=JSON.parse(await store.meta(folderKey)||'null');return v&&Array.isArray(v.folders)?v:null;}catch{return null;}};
  const roots=async()=>projectsRoot?projectRoots(projectsRoot):(await savedFolders())?.folders||projectRoots(defaultProjectsRoot());
@@ -71,13 +88,14 @@ export function createElementFiles(store,{projectsRoot=process.env.CEG_DRAWINGS_
    const files=await db.all("SELECT id,name,status,rows_json FROM element_files WHERE code=? AND kind='production' AND status<>'inactive' ORDER BY id",code);
    const active=files.find(f=>f.status==='active');
    const flags={};for(const r of await db.all('SELECT element,flag,value,updated_by,updated_at,version FROM element_flags WHERE code=? ORDER BY element,flag',code))(flags[r.element]??={})[r.flag]={on:!!Number(r.value),by:r.updated_by,at:r.updated_at,version:Number(r.version)};
-   if(!active)return {file:null,rows:[],flags,flagNames:elementFlags,drawings:{available:false,reason:'Add the Production Excel (from Revit) to see the element list with control numbers and mark history.'}};
+   const assignments=await api.assignments(code);
+   if(!active)return {file:null,rows:[],flags,assignments,flagNames:elementFlags,drawings:{available:false,reason:'Add the Production Excel (from Revit) to see the element list with control numbers and mark history.'}};
    const rows=JSON.parse(active.rows_json),history=markHistories(files.map(f=>JSON.parse(f.rows_json)));
    const last=files.length>1?JSON.parse(files[files.length-2].rows_json):[];
    const now=new Set(rows.map(r=>r.controlNo).filter(Boolean)),removed=files[files.length-1]===active?last.filter(r=>r.controlNo&&!now.has(r.controlNo)&&!isPlaceholderMark(r.mark)).length:0;
    const drawings=await api.drawings(code);
    const pdf=drawings.available?matchDrawings(rows.map(r=>r.mark),drawings.files):{};
-   return {file:{id:active.id,name:active.name},removed,rows:rows.map(r=>({...r,history:r.controlNo?history[r.controlNo]||[]:[],pdf:pdf[r.mark]||null})),flags,flagNames:elementFlags,
+   return {file:{id:active.id,name:active.name},removed,rows:rows.map(r=>({...r,history:r.controlNo?history[r.controlNo]||[]:[],pdf:pdf[r.mark]||null})),flags,assignments,flagNames:elementFlags,
     drawings:{available:drawings.available,reason:drawings.reason||'',folder:drawings.dir||'',files:drawings.files?.length||0,scannedAt:drawings.at||null}};},
   // The drawing PDFs of a project (cached for a minute). Read only: nothing is ever written to the share.
   async drawings(code){const hit=scans.get(code);if(hit&&Date.now()-hit.time<60000)return hit;
@@ -94,6 +112,46 @@ export function createElementFiles(store,{projectsRoot=process.env.CEG_DRAWINGS_
     const v=(r?Number(r.version):0)+1,at=now();
     await db.run('INSERT INTO element_flags(code,element,flag,value,updated_by,updated_at,version) VALUES(?,?,?,?,?,?,?) ON CONFLICT(code,element,flag) DO UPDATE SET value=excluded.value,updated_by=excluded.updated_by,updated_at=excluded.updated_at,version=excluded.version',code,mark,flag,on?1:0,by,at,v);
     await log(mode,code,`${by} ${on?'ticked':'cleared'} ${elementFlags[flag]} on ${mark}`);return {element:mark,flag,on:!!on,by,at,version:v};});},
+  // ── Modellers: who draws each control number. Anyone can assign; the person gets a message (server.mjs) ──
+  async assignments(code){const out={};
+   for(const r of await db.all('SELECT item,mark,assignee,assigned_by,assigned_at,version FROM element_assignments WHERE code=? ORDER BY item',code))
+    out[r.item]={mark:r.mark,to:r.assignee,toName:await people?.name?.(r.assignee)||r.assignee,by:r.assigned_by,at:r.assigned_at,version:Number(r.version)};
+   return out;},
+  // items: [{key, mark, version}] as the screen showed them (version 0 = nobody yet); to: a person's id, or '' to clear.
+  // All or nothing: one item changed by someone else meanwhile refuses the whole change (409).
+  // Returns {to, changed:[{key, mark, before}]} — before: who had it (null = nobody).
+  async assign(mode,{by,code,items,to}){await known(mode,code);const who=String(to??'').trim();
+   if(who&&people&&!await people.has(who))throw bad('Choose a person from the list');
+   if(!Array.isArray(items)||!items.length)throw bad('Choose control numbers first');if(items.length>5000)throw bad('Too many control numbers at once');
+   const list=[...new Map(items.map(i=>[String(i?.key??'').trim().slice(0,120),i])).entries()].filter(([k])=>k).map(([key,i])=>({key,mark:String(i.mark??'').trim().slice(0,60),version:Number(i.version||0)}));
+   return db.tx(async()=>{const changed=[],at=now();
+    for(const i of list){const r=await db.get('SELECT assignee,version FROM element_assignments WHERE code=? AND item=?',code,i.key);
+     if((r?Number(r.version):0)!==i.version)throw bad('Someone else changed the modeller of these elements — reload to see it',409);
+     if((r?.assignee||'')===who)continue;
+     if(who)await db.run('INSERT INTO element_assignments(code,item,mark,assignee,assigned_by,assigned_at,version) VALUES(?,?,?,?,?,?,?) ON CONFLICT(code,item) DO UPDATE SET mark=excluded.mark,assignee=excluded.assignee,assigned_by=excluded.assigned_by,assigned_at=excluded.assigned_at,version=excluded.version',code,i.key,i.mark,who,by,at,(r?Number(r.version):0)+1);
+     else await db.run('DELETE FROM element_assignments WHERE code=? AND item=?',code,i.key);
+     changed.push({key:i.key,mark:i.mark,before:r?.assignee||null});}
+    if(changed.length){const marks=[...new Set(changed.map(c=>c.mark))];
+     await log(mode,code,`${by} ${who?'assigned '+who+' as modeller of':'removed the modeller of'} ${changed.length} control number(s): ${marks.slice(0,10).join(', ')}${marks.length>10?` +${marks.length-10} more`:''}`);}
+    return {to:who,changed};});},
+  // The tickets of one person in every project: their marks that are not drawn yet (drawn ones are counted, not listed).
+  // zohoDrawn(code) → Set of mark keys Drawn in Zoho. Type and category come from the Active Production Excel.
+  async tickets(mode,person,{zohoDrawn=async()=>new Set()}={}){
+   const names=new Map((await store.catalog(mode)).map(p=>[p[0],p[1]])),rows=(await db.all('SELECT code,item,mark,assigned_by,assigned_at FROM element_assignments WHERE assignee=? ORDER BY code,mark,item',person)).filter(r=>names.has(r.code));
+   const byCode=new Map();for(const r of rows){if(!byCode.has(r.code))byCode.set(r.code,[]);byCode.get(r.code).push(r);}
+   const tickets=[];let done=0;
+   for(const [code,list] of byCode){
+    const f=await db.get("SELECT rows_json,columns_json FROM element_files WHERE code=? AND kind='production' AND status='active'",code),excel=f?JSON.parse(f.rows_json):[];
+    const typeHead=JSON.parse(f?.columns_json||'[]').find(c=>!c.field&&/^TYPES?$/i.test(String(c.header).replace(/[^A-Za-z]/g,'')))?.header||null;
+    const info=new Map();for(const r of excel){const k=assignmentKey(r.mark,r.controlNo);if(!info.has(k))info.set(k,r);}
+    const marks=[...new Set(list.map(r=>r.mark))],d=await api.drawings(code),pdf=d.available?matchDrawings(marks,d.files):{},zoho=await zohoDrawn(code);
+    const byMark=new Map();for(const r of list){if(!byMark.has(r.mark))byMark.set(r.mark,[]);byMark.get(r.mark).push(r);}
+    for(const [mark,items] of byMark){if(ticketDone(pdf[mark],zoho.has(markKey(mark)))){done++;continue;}
+     const x=info.get(items[0].item),last=items.reduce((a,b)=>b.assigned_at>a.assigned_at?b:a);
+     tickets.push({code,project:names.get(code),mark,type:typeHead?x?.extra?.[typeHead]||'':'',category:x?.category||'',count:items.length,controlNos:items.map(i=>i.item).filter(k=>!k.startsWith('mark:')),
+      by:last.assigned_by,byName:await people?.name?.(last.assigned_by)||last.assigned_by,at:last.assigned_at,pdf:pdf[mark]?.label||null});}
+   }
+   return {tickets,done};},
   // ── Moving PDFs between folders of ~Production (Admin only: auth.mjs) ──
   // The project folders (Admin): where they come from, whether each can be read now, and who saved them last.
   async projectFolders(){const saved=await savedFolders(),fixed=!!projectsRoot,list=await roots();

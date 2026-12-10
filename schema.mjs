@@ -126,7 +126,29 @@ ALTER TABLE people ADD COLUMN avatar_at TEXT;`},
  {id:19,name:'people-status',sql:()=>`
 ALTER TABLE people ADD COLUMN status TEXT;
 ALTER TABLE people ADD COLUMN status_text TEXT;
-ALTER TABLE people ADD COLUMN last_seen TEXT;`}
+ALTER TABLE people ADD COLUMN last_seen TEXT;`},
+ // Messages moved from Zoho Cliq keep their Cliq id ("cliq:<id>"), so importing the same bundle twice adds nothing.
+ {id:20,name:'chat-message-source',sql:()=>`
+ALTER TABLE chat_messages ADD COLUMN source TEXT;
+CREATE UNIQUE INDEX IF NOT EXISTS chat_messages_source ON chat_messages(source);`},
+ // The modeller of each control number of a project's element list (item = the control number, or "mark:<mark>" for a row
+ // without one): who draws it, who assigned it and when. It is their ticket until the mark is drawn.
+ {id:21,name:'element-assignments',sql:()=>`
+CREATE TABLE IF NOT EXISTS element_assignments(code TEXT NOT NULL,item TEXT NOT NULL,mark TEXT NOT NULL,assignee TEXT NOT NULL,assigned_by TEXT NOT NULL,assigned_at TEXT NOT NULL,version INTEGER NOT NULL,PRIMARY KEY(code,item));
+CREATE INDEX IF NOT EXISTS element_assignments_assignee ON element_assignments(assignee,code);`},
+ // Sheets of a project (Excel-like tabs beside the element list) and their cells: text, style, a picture; every cell
+ // has its own version (several people edit at once) and the sheet revision it was last changed in (refresh by "since").
+ {id:22,name:'project-sheets',sql:({ID})=>`
+CREATE TABLE IF NOT EXISTS project_sheets(id ${ID},code TEXT NOT NULL,name TEXT NOT NULL,position INTEGER NOT NULL,cols_json TEXT NOT NULL,rev INTEGER NOT NULL,created_by TEXT NOT NULL,created_at TEXT NOT NULL,version INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS project_sheets_code ON project_sheets(code,position);
+CREATE TABLE IF NOT EXISTS sheet_cells(sheet_id INTEGER NOT NULL,r INTEGER NOT NULL,c INTEGER NOT NULL,value TEXT NOT NULL,style TEXT,image TEXT,rev INTEGER NOT NULL,updated_by TEXT NOT NULL,updated_at TEXT NOT NULL,version INTEGER NOT NULL,PRIMARY KEY(sheet_id,r,c));
+CREATE INDEX IF NOT EXISTS sheet_cells_rev ON sheet_cells(sheet_id,rev);`},
+ // Tabs a person may look at but not change (view only), beside the closed ones. Existing people keep what they had.
+ {id:23,name:'access-view-only-tabs',sql:()=>`
+ALTER TABLE access ADD COLUMN readonly_tabs TEXT NOT NULL DEFAULT '[]';`},
+ // Birthdays of the team for the month calendar: day and month only ("MM-DD"), no year.
+ {id:24,name:'team-birthdays',sql:()=>`
+ALTER TABLE team_people ADD COLUMN birthday TEXT;`}
 ];
 
 // Brings the database to the latest migration. Returns the ids that ran now.
@@ -148,5 +170,5 @@ export async function migrate(db){
  return ran;
 }
 // Tables in the order a full copy must follow; the copy tool and the checks use it.
-export const tables=['manual','auto','records','events','meta','catalog','comments','calendar_forecasts','team_assignments','team_people','team_timeoff','team_holidays','dialog_threads','dialog_messages','dialog_reads','dialog_notifications','chat_channels','chat_messages','chat_reads','chat_tasks','chat_reactions','chat_files','chat_pinned','chat_members','element_notes','element_files','element_flags','project_status_comments','project_category_status','drawing_seen','drawing_events','drawing_moves','people','auth_users','auth_sessions','access'];
-export const identityTables=['events','comments','team_assignments','team_timeoff','dialog_threads','dialog_messages','dialog_notifications','chat_channels','chat_messages','chat_tasks','chat_files','element_files','drawing_moves','project_status_comments','drawing_events'];
+export const tables=['manual','auto','records','events','meta','catalog','comments','calendar_forecasts','team_assignments','team_people','team_timeoff','team_holidays','dialog_threads','dialog_messages','dialog_reads','dialog_notifications','chat_channels','chat_messages','chat_reads','chat_tasks','chat_reactions','chat_files','chat_pinned','chat_members','element_notes','element_files','element_flags','element_assignments','project_sheets','sheet_cells','project_status_comments','project_category_status','drawing_seen','drawing_events','drawing_moves','people','auth_users','auth_sessions','access'];
+export const identityTables=['events','comments','team_assignments','team_timeoff','dialog_threads','dialog_messages','dialog_notifications','chat_channels','chat_messages','chat_tasks','chat_files','element_files','project_sheets','drawing_moves','project_status_comments','drawing_events'];

@@ -63,6 +63,11 @@ export async function createChat(store,people=createPeople(store)){
  // Task@name inside a message creates a task for that person; the name is the user id or the first name.
  const taskRe=/\bTask\s*@([\p{L}\d._-]+)/giu;
  const resolveUser=async n=>{const k=String(n).toLowerCase();return (await people.list()).find(u=>u.id===k||u.handle===k||u.name.toLowerCase()===k||u.name.toLowerCase().split(/\s+/).includes(k));};
+ // The tasks of one message (inside its transaction): one per person named with Task@, unknown names returned.
+ const makeTasks=async(by,c,mid,text,found)=>{
+  const tasks=[],unknown=[],seen=new Set(),title=text.replace(taskRe,' ').replace(/\s+/g,' ').trim().slice(0,300)||'(see message)';
+  for(const [name,u] of found){if(!u){unknown.push(name);continue;}if(seen.has(u.id))continue;seen.add(u.id);const at=now();tasks.push(await db.insert('INSERT INTO chat_tasks(message_id,channel_id,author,assignee,title,created_at,updated_at) VALUES(?,?,?,?,?,?,?)',mid,c.id,by,u.id,title,at,at));}
+  if(tasks.length)await audit(`${by} created ${tasks.length} task(s) in chat “${c.name}”: ${title.slice(0,80)}`);return {tasks,unknown};};
  const pathOf=async c=>{const p=[];for(let x=c;x;x=x.parent_id?await channel(x.parent_id):null)p.unshift(x);return p;};
  const decorate=async t=>{const c=await channel(t.channel_id),chain=await pathOf(c),root=chain[0];const dm=c.kind==='dm';
   return {...t,authorName:await userName(t.author),assigneeName:await userName(t.assignee),project:dm?'':root.code||'',projectName:dm?'Direct messages':root.name,path:dm?['Direct message']:chain.slice(1).map(x=>x.name),channelName:dm?'Direct message':c.name,hasImage:!!(await db.get('SELECT 1 x FROM chat_messages WHERE id=? AND image IS NOT NULL',t.message_id)),replies:(await db.get("SELECT COUNT(*) n FROM chat_messages WHERE task_id=? AND body NOT LIKE '⚙%'",t.id)).n};};
@@ -147,7 +152,7 @@ export async function createChat(store,people=createPeople(store)){
   },
   async messages(by,id){const c=await channel(id);await user(by);await access(by,c);await markRead(by,c.id);
    const parent=c.parent_id?await channel(c.parent_id):null,path=[];for(let x=parent;x;x=x.parent_id?await channel(x.parent_id):null)path.unshift(x.name);const rollup=isProduction(c);
-   const rows=rollup?(await db.all('SELECT m.*,ch.id source_id,ch.name source_name FROM chat_messages m JOIN chat_channels ch ON ch.id=m.channel_id WHERE m.channel_id=? OR ch.parent_id=? ORDER BY m.id DESC LIMIT 300',c.id,c.id)).reverse().map(m=>m.source_id===c.id?{...m,source_id:null,source_name:null}:m):(await db.all('SELECT * FROM chat_messages WHERE channel_id=? ORDER BY id DESC LIMIT 300',c.id)).reverse();
+   const rows=rollup?(await db.all('SELECT m.*,ch.id source_id,ch.name source_name FROM chat_messages m JOIN chat_channels ch ON ch.id=m.channel_id WHERE m.channel_id=? OR ch.parent_id=? ORDER BY m.created_at DESC,m.id DESC LIMIT 300',c.id,c.id)).reverse().map(m=>m.source_id===c.id?{...m,source_id:null,source_name:null}:m):(await db.all('SELECT * FROM chat_messages WHERE channel_id=? ORDER BY created_at DESC,id DESC LIMIT 300',c.id)).reverse();
    const ids=rows.map(r=>r.id),tasks=ids.length?await decorateAll(await db.all(`SELECT * FROM chat_tasks WHERE message_id IN (${marks(ids.length)}) ORDER BY id`,...ids)):[];
    const refs=ids.length?await db.all(`SELECT id,title,status,classification,source_message FROM dialog_threads WHERE source_message IN (${marks(ids.length)}) ORDER BY id`,...ids):[];
    const talk={};for(const x of refs)talk[x.id]=(await db.all('SELECT id,author,body,image,kind,created_at,edited_at FROM dialog_messages WHERE thread_id=? ORDER BY id',x.id)).slice(1);
@@ -172,9 +177,7 @@ export async function createChat(store,people=createPeople(store)){
    return db.tx(async()=>{
     const mid=await db.insert('INSERT INTO chat_messages(channel_id,author,body,created_at,image,reply_to) VALUES(?,?,?,?,?,?)',c.id,by,text,now(),img,reply);await markRead(by,c.id);
     for(const f of att)await db.insert('INSERT INTO chat_files(message_id,name,type,size,data,created_at) VALUES(?,?,?,?,?,?)',mid,f.name,f.type,f.size,f.data,now());
-    const tasks=[],unknown=[],seen=new Set(),title=text.replace(taskRe,' ').replace(/\s+/g,' ').trim().slice(0,300)||'(see message)';
-    for(const [name,u] of found){if(!u){unknown.push(name);continue;}if(seen.has(u.id))continue;seen.add(u.id);const at=now();tasks.push(await db.insert('INSERT INTO chat_tasks(message_id,channel_id,author,assignee,title,created_at,updated_at) VALUES(?,?,?,?,?,?,?)',mid,c.id,by,u.id,title,at,at));}
-    if(tasks.length)await audit(`${by} created ${tasks.length} task(s) in chat “${c.name}”: ${title.slice(0,80)}`);store.touch?.();return {id:mid,tasks,unknown};
+    const {tasks,unknown}=await makeTasks(by,c,mid,text,found);store.touch?.();return {id:mid,tasks,unknown};
    });},
   async taskFromMessage({user:by,id,assignee}){await user(by);const m=await msgRow(id),c=await channel(m.channel_id);await access(by,c);if(m.task_id||String(m.body).startsWith('⚙'))throw bad('Choose a normal message');
    const u=await resolveUser(assignee);if(!u)throw bad('Choose who gets the task');if(await db.get('SELECT 1 x FROM chat_tasks WHERE message_id=? AND assignee=?',m.id,u.id))throw bad(u.name+' already has a task from this message');
@@ -260,6 +263,19 @@ export async function createChat(store,people=createPeople(store)){
    const online=[...new Set([...seen.entries()].filter(([u,at])=>t-at<ONLINE_MS).map(([u])=>u).filter(u=>!presence[u]||presence[u].state!=='offline'||!people.presence).concat(Object.keys(presence).filter(u=>presence[u].state!=='offline')))].filter(u=>u!==by).sort();
    return {online,typing,presence};},
   create:addChannels,createProduction:addProduction,
+  // Old messages moved from another chat (Zoho Cliq): the administrator only. Each row keeps its author and date and
+  // its source id, so the same message is never added twice; no Task@ is read, no notification goes out, and people who
+  // had read the channel to the end stay read (the old messages are not "new" to them).
+  async importMessages({user:by,id,rows}){await manager(by);const c=await channel(id);if(c.kind!=='channel')throw bad('Choose a channel');if(!Array.isArray(rows))throw bad('Nothing to import');
+   const known=new Set((await people.list()).map(u=>u.id));for(const r of rows)if(!known.has(String(r.author)))throw bad('Unknown author: '+r.author);
+   return db.tx(async()=>{const before=(await db.get('SELECT MAX(id) m FROM chat_messages WHERE channel_id=?',c.id)).m||0;let added=0,skipped=0;
+    for(const r of rows){const src=String(r.source||'').slice(0,120);if(!src)throw bad('Each message needs its source');if(await db.get('SELECT 1 x FROM chat_messages WHERE source=?',src)){skipped++;continue;}
+     const at=new Date(r.created_at);if(Number.isNaN(at.getTime()))throw bad('A message has no valid date');
+     const mid=await db.insert('INSERT INTO chat_messages(channel_id,author,body,created_at,image,source) VALUES(?,?,?,?,?,?)',c.id,String(r.author),String(r.body??'').slice(0,4000),at.toISOString(),r.image?imageOf(r.image):null,src);
+     for(const f of filesOf(r.files||[]))await db.insert('INSERT INTO chat_files(message_id,name,type,size,data,created_at) VALUES(?,?,?,?,?,?)',mid,f.name,f.type,f.size,f.data,at.toISOString());added++;}
+    const after=(await db.get('SELECT MAX(id) m FROM chat_messages WHERE channel_id=?',c.id)).m||0;
+    if(added)await db.run('UPDATE chat_reads SET last_message_id=? WHERE channel_id=? AND last_message_id>=?',after,c.id,before);
+    if(added)await audit(`${by} imported ${added} old message(s) into chat “${c.name}” (${skipped} already there)`);store.touch?.();return {id:c.id,added,skipped};});},
   // A conversation of a few people that anybody starts: only its members see it, and any member adds or removes people,
   // renames it or leaves it. One other person is a direct message instead (dm). No name: the first names of the people.
   async createGroup({user:by,name,members}){await user(by);const others=await groupPeople(by,members);
@@ -318,18 +334,26 @@ export async function createChat(store,people=createPeople(store)){
    const notes={},comments={};for(const r of await db.all('SELECT element,note,updated_by,updated_at,version FROM element_notes WHERE code=? ORDER BY element',c))notes[r.element]={note:r.note,by:r.updated_by,byName:await userName(r.updated_by),at:r.updated_at,version:r.version};
    const rows=await db.all("SELECT m.id,m.channel_id,m.element,m.author,m.body,m.created_at FROM chat_messages m JOIN chat_channels ch ON ch.id=m.channel_id WHERE ch.kind='channel' AND ch.code=? AND m.element IS NOT NULL ORDER BY m.id",c);
    const group=await groupOf(c),hidden=group&&(await closedFor(by)).has(group.id);
-   for(const r of hidden?[]:rows)(comments[r.element]??=[]).push({id:r.id,channelId:r.channel_id,text:String(r.body??'').replace(/^\[[^\]]*\]\s*/,''),by:r.author,byName:await userName(r.author),at:r.created_at});
+   // A comment on a group of marks (Type → Mark in the list) is one message kept on every mark of it ("A|B|C").
+   for(const r of hidden?[]:rows){const item={id:r.id,channelId:r.channel_id,text:String(r.body??'').replace(/^\[[^\]]*\]\s*/,''),by:r.author,byName:await userName(r.author),at:r.created_at};
+    for(const m of String(r.element).split('|'))if(m)(comments[m]??=[]).push(item);}
    return {notes,comments};},
   // A comment on a mark goes to the chat: the element channel of its category under Production, else Production, else the project.
   // A markup from the PDF viewer comes with a picture of the marked area (image) and the drawing it was made on (pdf).
-  async elementComment({user:by,code,element,category,body,image,pdf}){await user(by);const c=clean(code,20),mark=clean(element,60),img=imageOf(image),file=clean(pdf,300);
+  // elements (instead of element): the marks of a group, one comment for all of them; label names the group ("Type PG-02").
+  // Task@name in the comment makes a task, as in Chat.
+  async elementComment({user:by,code,element,elements,label,category,body,image,pdf}){await user(by);const c=clean(code,20),img=imageOf(image),file=clean(pdf,300);
+   const many=Array.isArray(elements)?[...new Set(elements.map(e=>clean(e,60).replace(/\|/g,'')).filter(Boolean))].slice(0,500):null;
+   const mark=many?many.join('|'):clean(element,60),title=many&&many.length>1?`${clean(label,80)||'Group'}: ${many.slice(0,8).join(', ')}${many.length>8?` +${many.length-8} more`:''}`:mark;
    const text=(namesToHandles(String(body??'').trim(),await people.list()).slice(0,3500)+(file?`\nPDF: ${file}`:'')).trim();
    if(!mark)throw bad('Choose an element');if(!text&&!img)throw bad('Write a comment first');const group=await groupOf(c);if(!group||!c)throw bad('This project has no chat yet',404);await access(by,group);
    const prod=(await db.all("SELECT * FROM chat_channels WHERE kind='channel' AND parent_id=? AND production=1 ORDER BY id",group.id))[0];
    const subs=prod?await db.all("SELECT * FROM chat_channels WHERE kind='channel' AND parent_id=? ORDER BY id",prod.id):[];
    const hit=matchElementCategories(subs.map(s=>({id:s.id,name:s.name})),category)[0],target=subs.find(s=>s.id===hit)||prod||group;
-   touch(by);const mid=await db.tx(async()=>{const id=await db.insert('INSERT INTO chat_messages(channel_id,author,body,created_at,element,image) VALUES(?,?,?,?,?,?)',target.id,by,`[${mark}] ${text||'(markup)'}`,now(),mark,img);await markRead(by,target.id);return id;});
-   await audit(`${by} commented on ${c} ${mark} in chat “${target.name}”`);return {id:mid,channelId:target.id,channel:target.name};},
+   const found=[];for(const m of text.matchAll(taskRe))found.push([m[1],await resolveUser(m[1])]);
+   touch(by);const r=await db.tx(async()=>{const body=`[${title}] ${text||'(markup)'}`,id=await db.insert('INSERT INTO chat_messages(channel_id,author,body,created_at,element,image) VALUES(?,?,?,?,?,?)',target.id,by,body,now(),mark,img);await markRead(by,target.id);
+    return {id,...await makeTasks(by,target,id,body,found)};});
+   await audit(`${by} commented on ${c} ${title} in chat “${target.name}”`);store.touch?.();return {id:r.id,channelId:target.id,channel:target.name,tasks:r.tasks,unknown:r.unknown};},
   // A note stays on the mark (not in the chat). version must be the one the screen showed (409 otherwise); an empty note removes it.
   async elementNote({user:by,code,element,note,version=0}){await user(by);const c=clean(code,20),mark=clean(element,60),text=String(note??'').trim().slice(0,2000);if(!c||!mark)throw bad('Choose an element');
    return db.tx(async()=>{const row=await db.get('SELECT note,version FROM element_notes WHERE code=? AND element=?',c,mark);

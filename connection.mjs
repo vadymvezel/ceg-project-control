@@ -2,7 +2,7 @@ import {readFileSync,existsSync,statSync} from 'node:fs';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {randomBytes,timingSafeEqual} from 'node:crypto';
-import {config,Zoho,scopes,imageScopes,grantedScopes} from './zoho.mjs';
+import {config,Zoho,scopes,imageScopes,cliqScopes,grantedScopes} from './zoho.mjs';
 import {protectedStore,atomicWrite} from './secrets.mjs';
 
 export class LocalConnection {
@@ -30,7 +30,7 @@ export class LocalConnection {
   return this.currentAdapter;
  }
  status(){
-  const settings=this.settings(),missing=imageScopes.filter(scope=>!grantedScopes(this.tokens).includes(scope));return {configured:this.configured,connected:this.connected,busy:this.busy,checking:this.checking,status:this.busy?'syncing':this.checking?'checking':this.reauthRequired?'reconnect_required':this.lastError?'needs_attention':this.connected?'connected':this.pending?'authorizing':this.configured?'ready':'not_configured',region:settings.region,portalName:settings.portalName,portalId:settings.portalId||null,clientIdHint:settings.clientId?settings.clientId.slice(-4):null,redirectUri:this.origin+'/oauth/callback',homepage:this.origin,consoleUrl:`https://api-console.zoho.${settings.region}/`,syncProjectCodes:settings.syncProjectCodes||[],syncMinutes:Math.max(5,Number(settings.syncMinutes)||15),lastError:this.lastError,lastSuccessfulSyncAt:this.lastSuccessfulSyncAt,lastAttemptAt:this.lastAttemptAt,nextSyncAt:this.nextSyncAt?new Date(this.nextSyncAt).toISOString():null,secureStorage:'Windows DPAPI',hasRefreshToken:!!this.tokens?.refresh_token,scope:scopes,images:{authorized:this.connected&&!missing.length,missingScopes:missing,requiredScopes:imageScopes}};
+  const settings=this.settings(),missing=imageScopes.filter(scope=>!grantedScopes(this.tokens).includes(scope));return {configured:this.configured,connected:this.connected,busy:this.busy,checking:this.checking,status:this.busy?'syncing':this.checking?'checking':this.reauthRequired?'reconnect_required':this.lastError?'needs_attention':this.connected?'connected':this.pending?'authorizing':this.configured?'ready':'not_configured',region:settings.region,portalName:settings.portalName,portalId:settings.portalId||null,clientIdHint:settings.clientId?settings.clientId.slice(-4):null,redirectUri:this.origin+'/oauth/callback',homepage:this.origin,consoleUrl:`https://api-console.zoho.${settings.region}/`,syncProjectCodes:settings.syncProjectCodes||[],syncMinutes:Math.max(5,Number(settings.syncMinutes)||15),lastError:this.lastError,lastSuccessfulSyncAt:this.lastSuccessfulSyncAt,lastAttemptAt:this.lastAttemptAt,nextSyncAt:this.nextSyncAt?new Date(this.nextSyncAt).toISOString():null,secureStorage:'Windows DPAPI',hasRefreshToken:!!this.tokens?.refresh_token,scope:scopes,images:{authorized:this.connected&&!missing.length,missingScopes:missing,requiredScopes:imageScopes},cliq:{authorized:this.connected&&cliqScopes.every(s=>grantedScopes(this.tokens).includes(s)),requiredScopes:cliqScopes}};
  }
  saveClient(input){
   if(this.busy||this.checking)throw new Error('Wait until the current update or check finishes.');
@@ -42,11 +42,11 @@ export class LocalConnection {
   delete raw.clientId;delete raw.clientSecret;atomicWrite(this.configFile,JSON.stringify(raw,null,2)+'\n');
   this.currentAdapter=null;this.configCache=null;this.pending=null;this.lastError=null;return this.status();
  }
- authorize({images=false}={}){
+ authorize({images=false,cliq=false}={}){
   if(!this.configured)throw new Error('Save your Zoho Client ID and Client Secret first.');
   if(this.busy||this.checking)throw new Error('Wait until the current update or check finishes.');
-  const requested=[...new Set([...scopes.split(','),...grantedScopes(this.tokens),...(images?imageScopes:[])])].join(',');
-  this.pending={value:randomBytes(32).toString('hex'),expires:this.now()+600000,scope:requested,images};this.lastError=null;
+  const requested=[...new Set([...scopes.split(','),...grantedScopes(this.tokens),...(images?imageScopes:[]),...(cliq?cliqScopes:[])])].join(',');
+  this.pending={value:randomBytes(32).toString('hex'),expires:this.now()+600000,scope:requested,images:images||cliq};this.lastError=null;
   const adapter=this.adapter,url=new URL(adapter.accounts+'/oauth/v2/auth');url.search=new URLSearchParams({scope:requested,client_id:this.settings().clientId,response_type:'code',access_type:'offline',prompt:'consent',redirect_uri:this.origin+'/oauth/callback',state:this.pending.value});return {url:String(url)};
  }
  async completeAuthorization(state,code,cancelled=false){

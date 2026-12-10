@@ -4,6 +4,8 @@ import { minutes,flattenLogs,timeLogRegister,taskClassifier } from './time-logs.
 export { minutes,flattenLogs };
 export const scopes='ZohoProjects.portals.READ,ZohoProjects.projects.READ,ZohoProjects.tasks.READ,ZohoProjects.tasklists.READ,ZohoProjects.timesheets.READ';
 export const imageScopes=['ZohoProjects.documents.READ','ZohoProjects.portals.CREATE','ZohoProjects.bugs.READ'];
+// Reading Zoho Cliq (channels, messages, files) for moving old conversations into Chat: READ only, asked separately.
+export const cliqScopes=['ZohoCliq.Channels.READ','ZohoCliq.Messages.READ','ZohoCliq.Attachments.READ'];
 export const grantedScopes=tokens=>[...new Set(String(tokens?.scope||tokens?.authorizedScopes||'').split(/[\s,]+/).filter(Boolean))];
 export function config(root,file=process.env.CEG_CONFIG_FILE||new URL('./config.local.json',root)) {
  const c=existsSync(file)?JSON.parse(readFileSync(file,'utf8').replace(/^\uFEFF/,'')):{};
