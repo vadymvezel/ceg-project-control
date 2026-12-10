@@ -28,9 +28,9 @@ export const ticketDone=(pdf,zohoDrawn)=>!!zohoDrawn||!!pdf&&(drawingStages[pdf.
 export function ticketMessages({by,code,project,label,to,changed}){
  const out=[],what=list=>{const marks=[...new Set(list.map(c=>c.mark))];return `${marks.slice(0,12).join(', ')}${marks.length>12?` +${marks.length-12} more`:''} (${list.length} control no.)`;};
  const head=`${code}${project?' · '+project:''}${label?' — '+label:''}`;
- if(to&&to!==by&&changed.length)out.push({person:to,text:`📌 New ticket: ${head}\n${what(changed)}\nIt is in your Task list › Tickets until it is drawn.`});
+ if(to&&to!==by&&changed.length)out.push({person:to,title:`New ticket: ${head}`,text:`📌 New ticket: ${head}\n${what(changed)}\nIt is in your Task list › Tickets until it is drawn.`,body:`${what(changed)} — in your Task list › Tickets until drawn`});
  const lost=new Map();for(const c of changed)if(c.before&&c.before!==to&&c.before!==by){if(!lost.has(c.before))lost.set(c.before,[]);lost.get(c.before).push(c);}
- for(const [person,list] of lost)out.push({person,text:`✖ Ticket taken off you: ${head}\n${what(list)}`});
+ for(const [person,list] of lost)out.push({person,title:`Ticket taken off you: ${head}`,text:`✖ Ticket taken off you: ${head}\n${what(list)}`,body:what(list)});
  return out;
 }
 

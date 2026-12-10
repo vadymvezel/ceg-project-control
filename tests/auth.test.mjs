@@ -16,7 +16,10 @@ const jwt=claims=>['{"alg":"none"}',JSON.stringify(claims),''].map(s=>Buffer.fro
 
 test('roles: Viewer reads and talks, Planner edits, Admin manages Zoho',()=>{
  assert.equal(requiredRole('GET','/api/state'),'Viewer');assert.equal(requiredRole('GET','/api/connection'),'Admin');
- assert.equal(requiredRole('POST','/api/comments'),'Viewer');assert.equal(requiredRole('POST','/api/chat/message'),'Viewer');
+ assert.equal(requiredRole('POST','/api/comments'),'Viewer');
+ assert.equal(requiredRole('POST','/api/element-files/assign'),'Viewer','anyone who sees the project may assign a modeller');
+ assert.equal(requiredRole('POST','/api/chat/element-comment'),'Viewer','a markup or comment from the table is talking');assert.equal(requiredRole('POST','/api/chat/element-note'),'Viewer');
+ assert.equal(requiredRole('POST','/api/element-files/assigned'),'Planner');assert.equal(requiredRole('POST','/api/element-files/upload'),'Planner');assert.equal(requiredRole('POST','/api/chat/message'),'Viewer');
  assert.equal(requiredRole('POST','/api/team/assignment'),'Planner');assert.equal(requiredRole('POST','/api/manual'),'Planner');assert.equal(requiredRole('POST','/api/sync'),'Planner');
  assert.equal(requiredRole('POST','/api/connection/config'),'Admin');assert.equal(requiredRole('POST','/api/oauth/start'),'Admin');assert.equal(requiredRole('POST','/api/disconnect'),'Admin');assert.equal(requiredRole('GET','/oauth/callback'),'Admin');
  assert.ok(hasRole('Admin','Planner'));assert.ok(hasRole('Planner','Viewer'));assert.ok(!hasRole('Viewer','Planner'));assert.ok(!hasRole('Nobody','Viewer'));

@@ -4,11 +4,12 @@
 // Cards stay until read or closed while the page is hidden; on screen they fade after 10 seconds unless the mouse is on them.
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const reasons={mention:'mentioned you',assigned:'assigned an issue to you',reply:'replied',status:'changed an issue',solution:'proposed a solution'};
-const headline=i=>i.kind==='dm'?`${i.from} wrote to you`:i.kind==='mention'?`${i.from} mentioned you`:`${i.from||'Someone'} ${reasons[i.reason]||i.reason||'updated an issue'}`;
+const headline=i=>i.kind==='notice'?(i.from?`${i.from} · CEG One`:'CEG One'):i.kind==='dm'?`${i.from} wrote to you`:i.kind==='mention'?`${i.from} mentioned you`:`${i.from||'Someone'} ${reasons[i.reason]||i.reason||'updated an issue'}`;
 // Text of a Windows notification, short and easy to read: who and where in the title, the message itself below it.
 // Direct message: "Vadim" / the message. Mention: "Vadim · #Erection · 26535" / the message.
 // Issue: "Vadim replied · 26535 · Title" / the message.
 export function windowsText(i){
+ if(i.kind==='notice')return {title:i.title,body:[i.from?'From '+i.from:'',i.text].filter(Boolean).join(' · ')};
  if(i.kind==='dm')return {title:i.from||'Direct message',body:i.text||'Direct message'};
  if(i.kind==='mention')return {title:`${i.from||'Someone'} · ${i.title}`,body:i.text||'mentioned you'};
  return {title:`${headline(i)} · ${i.title}`,body:i.text||''};
@@ -74,7 +75,7 @@ export function createNotifier({api,onOpen,intervalMs=15000,quiet=()=>false}){
  }
  async function poll(){
   try{
-   const r=await api('/api/notify'+(cursor?`?d=${cursor.d}&c=${cursor.c}`:''));cursor=r.cursor;
+   const r=await api('/api/notify'+(cursor?`?d=${cursor.d}&c=${cursor.c}${cursor.n!=null?`&n=${cursor.n}`:''}`:''));cursor=r.cursor;
    if(!quiet())for(const i of r.items){card(i);windows(i);}
   }catch{}
  }

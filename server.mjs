@@ -28,7 +28,7 @@ import {authFromEnv,requiredRole,hasRole} from './auth.mjs';
 import {tabOf,writeTabOf,viewTabs,tabs as accessTabs} from './access.mjs';
 import {runAs} from './actor.mjs';
 import {createPeople} from './people.mjs';
-import {createNotifyFeed} from './notify.mjs';
+import {createNotifyFeed,createNotices} from './notify.mjs';
 import {userInfo} from 'node:os';
 import {databaseTarget} from './secrets.mjs';
 import {CliqReader,readBundle,loadBundle,saveUploaded,listBundles,summary as cliqSummary,guessPerson,importRows} from './cliq.mjs';
@@ -45,7 +45,7 @@ const auth=authFromEnv({store,publicUrl:origin,dataDir,listen,envName:env.name})
 if(!['127.0.0.1','::1','localhost'].includes(listen)&&!auth&&process.env.CEG_ALLOW_NO_AUTH!=='1'){console.error(`Refusing to listen on ${listen} without sign-in. Set CEG_AUTH=windows or CEG_AUTH=entra (see docs/SERVER_SETUP.md), or CEG_ALLOW_NO_AUTH=1 for a closed pilot.`);process.exit(2);}
 // Outside production every page carries a coloured "DEVELOPMENT"/"TEST" ribbon so nobody mistakes a copy for the real data.
 const indexHtml=()=>{const html=readFileSync(join(dir,'public','index.html'),'utf8');return env.name==='production'?html:html.replace('<body ',`<body data-env="${env.name}" `);};
-const calendarStore=createScheduleStore(store),teamStore=createTeamStore(store),people=createPeople(store),dialogs=createDialogs(store,people),chat=await createChat(store,people),assignNotifier=createAssignmentNotifier({people,chat}),projectStatus=createProjectStatus(store,people),elementFiles=createElementFiles(store,{people}),sheets=createSheets(store),notifyFeed=createNotifyFeed(store,people,chat.canOpen),prefs=createPrefs(store);
+const calendarStore=createScheduleStore(store),teamStore=createTeamStore(store),people=createPeople(store),dialogs=createDialogs(store,people),chat=await createChat(store,people),assignNotifier=createAssignmentNotifier({people,chat}),notices=createNotices(store),projectStatus=createProjectStatus(store,people),elementFiles=createElementFiles(store,{people}),sheets=createSheets(store),notifyFeed=createNotifyFeed(store,people,chat.canOpen),prefs=createPrefs(store);
 // Whose settings these are: the signed-in account, or the person at the PC in the single-PC version.
 const prefsOwner=user=>user?(user.account||'entra:'+user.id):'local';
 // Who writes in Chat and Dialogs: the signed-in person, or on the single-PC version the one local user (CEG_LOCAL_USER, default the Windows account name).
@@ -213,7 +213,8 @@ async function route(req,res,u,mode,user){
     // Modeller of control numbers: anyone can assign; the people concerned get a direct message from whoever did it.
     if(route==='/assign'){const r=await elementFiles.assign(mode,{...b,by}),project=(await knownProject(mode,b.code))[1];
      for(const m of ticketMessages({by,code:b.code,project,label:String(b.label||'').slice(0,80),to:r.to,changed:r.changed}))
-      try{const dm=await chat.dm(by,m.person);await chat.send({user:by,id:dm.channel.id,body:m.text});}catch(e){console.error('Ticket message to '+m.person+' failed: '+e.message);}
+      // A notice (pop-up), not a chat message: the ticket itself is in their Task list › Tickets.
+      try{await notices.add({to:m.person,by,kind:'ticket',title:m.title,body:m.body,code:b.code});}catch(e){console.error('Ticket notice to '+m.person+' failed: '+e.message);}
      return send(res,200,{...r,assignments:await elementFiles.assignments(b.code)});}
     // Moving PDFs on the projects share: Admin only (auth.mjs); preview first, then move, and move back by batch.
     if(route==='/move-preview')return send(res,200,elementFiles.movePreview(mode,b));
@@ -251,7 +252,7 @@ async function route(req,res,u,mode,user){
   // Pop-up notifications (right side of the screen and Windows): new Issues notifications, direct messages, @mentions.
   if(u.pathname==='/api/notify'&&req.method==='GET'){
    const me=(await personOf(user)).id,has=k=>u.searchParams.has(k);
-   return send(res,200,notifyFeed(me,has('d')&&has('c')?{d:u.searchParams.get('d'),c:u.searchParams.get('c')}:null,{chat:!(user?.hiddenTabs||[]).includes('dialogs')}));
+   return send(res,200,notifyFeed(me,has('d')&&has('c')?{d:u.searchParams.get('d'),c:u.searchParams.get('c'),n:has('n')?u.searchParams.get('n'):null}:null,{chat:!(user?.hiddenTabs||[]).includes('dialogs')}));
   }
   if(u.pathname.startsWith('/api/dialogs')){
    // The person is never taken from the browser: user= in the query or body is replaced by the signed-in person.

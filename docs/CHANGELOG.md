@@ -2,6 +2,13 @@
 
 Newest first. Each entry says what changed for users, then technical notes.
 
+## 2026-12-10 — Anyone who sees a project may assign a modeller; a notification instead of a chat message
+- People with **Project overview view only** (and the Viewer role) can now choose the modeller of a control number in the Mark list (+ Assign). Before, they got "You can view this tab but not change it". Choosing a modeller is a message to that person, like chat; everything else on the tab (statuses, files, sheets) stays view only.
+- An error in the modeller window now shows at its top, not cut off under the buttons.
+- Writing in the element chats and sending markups from the table also stay open to people with Project overview view only (they always were: they are Chat; now covered by a test).
+- **Assigning a modeller no longer writes a direct message in Chat.** The person gets a pop-up notification only (and a Windows notification when CEG One is not in front): "New ticket: 26545 · Samsung FAB1 — …" or "Ticket taken off you: …". Clicking it opens Chat, where the Task list › Tickets shows the marks until they are drawn.
+- Technical: `/api/element-files/assign` is one of the talk paths in `auth.mjs` (role Viewer, not subject to view-only tabs). Notices that are not chat messages: new table `person_notices` (migration 25), `createNotices` in `notify.mjs`, in the pop-up feed with cursor `n`.
+
 ## 2026-12-10 — Element window: the sources line moves behind a button; a more compact head
 - The line with ZOHO / READ ONLY, the Excel files, the dates file and the PDF folders is now behind the **ⓘ Sources** button at the top right, beside ×; the head is lower and the tables get more room. Click again, click elsewhere or press Esc to close it.
 - The head, the search and filter bar and the submittal buttons are more compact (smaller padding, 30 px controls); the text stays the same size.

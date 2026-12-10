@@ -12,7 +12,9 @@ export const hasRole=(role,needed)=>roles.indexOf(role)>=roles.indexOf(needed)&&
 // Admin also manages the Zoho connection and moves drawing PDFs on the projects share (/api/element-files/move…).
 const adminPaths=/^\/(api\/(connection(\/|$)|oauth\/|cliq\/|disconnect$|access(\/person)?$|element-files\/(moves?(-|$)|project-folders$))|oauth\/callback$)/;
 // /api/prefs and /api/profile: a person's own settings and profile photo, which every role may keep.
-const talkPaths=/^\/api\/(chat|dialogs|comments|prefs|profile)(\/|$)/;
+// /api/element-files/assign: choosing who draws a control number is a message to that person, so anyone who can see
+// the project may do it, also with Project overview view only (decided 10 Dec 2026).
+const talkPaths=/^\/api\/((chat|dialogs|comments|prefs|profile)(\/|$)|element-files\/assign$)/;
 export function requiredRole(method,path){
  if(adminPaths.test(path))return 'Admin';
  if(method==='GET'||method==='HEAD'||talkPaths.test(path))return 'Viewer';

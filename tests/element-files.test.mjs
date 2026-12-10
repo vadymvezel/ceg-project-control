@@ -308,6 +308,7 @@ test('ticket messages: the new modeller and whoever lost some, never the person 
  assert.deepEqual(m.map(x=>x.person),['pol','kos']);
  assert.match(m[0].text,/^📌 New ticket: 26545 · Samsung — Type PG-02\nRG-3500, RG-3084 \(3 control no\.\)/);assert.match(m[1].text,/✖ Ticket taken off you: .*\nRG-3500 \(1 control no\.\)/);
  assert.deepEqual(ticketMessages({by:'pol',code:'1',to:'pol',changed}).map(x=>x.person),['kos','me'],'assigning yourself sends you nothing');
+ assert.ok(m.every(x=>x.title&&x.body&&!x.body.includes('\n')),'each has a short title and body for the pop-up');
  assert.equal(ticketDone(null,false),false);assert.equal(ticketDone({status:'onhold'},false),false);assert.equal(ticketDone({status:'folder'},false),false);
  assert.equal(ticketDone({status:'drawn'},false),true);assert.equal(ticketDone(null,true),true);
 });

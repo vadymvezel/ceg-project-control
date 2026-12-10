@@ -148,7 +148,12 @@ CREATE INDEX IF NOT EXISTS sheet_cells_rev ON sheet_cells(sheet_id,rev);`},
 ALTER TABLE access ADD COLUMN readonly_tabs TEXT NOT NULL DEFAULT '[]';`},
  // Birthdays of the team for the month calendar: day and month only ("MM-DD"), no year.
  {id:24,name:'team-birthdays',sql:()=>`
-ALTER TABLE team_people ADD COLUMN birthday TEXT;`}
+ALTER TABLE team_people ADD COLUMN birthday TEXT;`},
+ // Notices for one person that are not chat messages: a pop-up (and a Windows notification) only. First use: a modeller
+ // assigned to control numbers, or taken off them.
+ {id:25,name:'person-notices',sql:({ID})=>`
+CREATE TABLE IF NOT EXISTS person_notices(id ${ID},"user" TEXT NOT NULL,kind TEXT NOT NULL,title TEXT NOT NULL,body TEXT NOT NULL,by_user TEXT,code TEXT,created_at TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS person_notices_user ON person_notices("user",id);`}
 ];
 
 // Brings the database to the latest migration. Returns the ids that ran now.
@@ -170,5 +175,5 @@ export async function migrate(db){
  return ran;
 }
 // Tables in the order a full copy must follow; the copy tool and the checks use it.
-export const tables=['manual','auto','records','events','meta','catalog','comments','calendar_forecasts','team_assignments','team_people','team_timeoff','team_holidays','dialog_threads','dialog_messages','dialog_reads','dialog_notifications','chat_channels','chat_messages','chat_reads','chat_tasks','chat_reactions','chat_files','chat_pinned','chat_members','element_notes','element_files','element_flags','element_assignments','project_sheets','sheet_cells','project_status_comments','project_category_status','drawing_seen','drawing_events','drawing_moves','people','auth_users','auth_sessions','access'];
-export const identityTables=['events','comments','team_assignments','team_timeoff','dialog_threads','dialog_messages','dialog_notifications','chat_channels','chat_messages','chat_tasks','chat_files','element_files','project_sheets','drawing_moves','project_status_comments','drawing_events'];
+export const tables=['manual','auto','records','events','meta','catalog','comments','calendar_forecasts','team_assignments','team_people','team_timeoff','team_holidays','dialog_threads','dialog_messages','dialog_reads','dialog_notifications','person_notices','chat_channels','chat_messages','chat_reads','chat_tasks','chat_reactions','chat_files','chat_pinned','chat_members','element_notes','element_files','element_flags','element_assignments','project_sheets','sheet_cells','project_status_comments','project_category_status','drawing_seen','drawing_events','drawing_moves','people','auth_users','auth_sessions','access'];
+export const identityTables=['events','comments','team_assignments','team_timeoff','dialog_threads','dialog_messages','dialog_notifications','person_notices','chat_channels','chat_messages','chat_tasks','chat_files','element_files','project_sheets','drawing_moves','project_status_comments','drawing_events'];

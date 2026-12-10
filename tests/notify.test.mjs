@@ -6,7 +6,8 @@ import {newStore,seedPeople} from './fixtures.mjs';
 import {createDialogs} from '../dialogs.mjs';
 import {createChat} from '../chat.mjs';
 import {createPeople} from '../people.mjs';
-import {createNotifyFeed} from '../notify.mjs';
+import {createNotifyFeed,createNotices} from '../notify.mjs';
+import {windowsText} from '../public/notify.js';
 
 test('notification feed: issues, direct messages and mentions for the right person, once',async()=>{
  const s=await seedPeople(await newStore()),d=createDialogs(s),chat=await createChat(s),feed=createNotifyFeed(s,createPeople(s));
@@ -70,4 +71,19 @@ test('a group conversation tells each of its people about every message, and nob
  await chat.send({user:'you',id:g.id,body:'Morning, no mention here'});
  const r=await feed('master',m0);assert.deepEqual(r.items.map(i=>[i.kind,i.title,i.text]),[['dm','Stairs team','Morning, no mention here']]);assert.deepEqual(r.items[0].open.chat,{type:'channel',id:g.id});
  assert.deepEqual((await feed('vadym',v0)).items,[],'not in the conversation');
+});
+
+test('notices (a modeller assigned): a pop-up for that person only, once, no chat message',async()=>{
+ const s=await seedPeople(await newStore()),feed=createNotifyFeed(s,createPeople(s)),notices=createNotices(s);
+ await notices.add({to:'master',by:'you',kind:'ticket',title:'old one',body:'before opening'});
+ const m0=(await feed('master',null)).cursor,v0=(await feed('vadym',null)).cursor;assert.equal(typeof m0.n,'number');
+ await notices.add({to:'master',by:'you',kind:'ticket',title:'New ticket: 26545 · Samsung',body:'C48-1 (1 control no.)',code:'26545'});
+ const r=await feed('master',m0);
+ assert.deepEqual(r.items.map(i=>[i.kind,i.reason,i.title,i.text]),[['notice','ticket','New ticket: 26545 · Samsung','C48-1 (1 control no.)']]);
+ assert.deepEqual(r.items[0].open,{tickets:true});
+ assert.deepEqual((await feed('master',r.cursor)).items,[],'shown once');
+ assert.deepEqual((await feed('vadym',v0)).items,[],'only for that person');
+ assert.deepEqual((await feed('master',{d:m0.d,c:m0.c})).items,[],'a browser without n starts from now');
+ assert.equal((await s.db.get('SELECT COUNT(*) n FROM chat_messages')).n,0,'no chat message');
+ const w=windowsText({...r.items[0],from:'You'});assert.equal(w.title,'New ticket: 26545 · Samsung');assert.match(w.body,/From You/);
 });
