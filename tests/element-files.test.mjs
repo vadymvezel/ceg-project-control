@@ -176,6 +176,17 @@ test('register: Excel rows with mark history, PDFs from ~Production and OVV tick
   assert.equal((await files.register('live',code)).flags['T-001'].ovv.on,false);
   const log=(await s.db.all("SELECT message FROM events WHERE kind='element-files' ORDER BY id")).map(x=>x.message).join('\n');
   assert.match(log,/master ticked OVV checked on T-001/);assert.match(log,/you cleared OVV checked on T-001/);
+  // On hold: per control number, several at once (a whole type or mark), all or nothing on a conflict, one log line.
+  const held=await files.setFlags('live',{by:'you',code,flag:'hold',on:true,label:'TEE',items:[{element:'C-1',version:0},{element:'mark:T-002',version:0},{element:'C-1',version:0}]});
+  assert.equal(held.changed,2);assert.deepEqual(held.items.map(x=>[x.element,x.on,x.version]),[['C-1',true,1],['mark:T-002',true,1]]);
+  await assert.rejects(files.setFlags('live',{by:'me',code,flag:'hold',on:false,items:[{element:'C-1',version:1},{element:'mark:T-002',version:0}]}),e=>e.status===409);
+  assert.equal((await files.register('live',code)).flags['C-1'].hold.on,true,'nothing changed by the refused call');
+  const again=await files.setFlags('live',{by:'me',code,flag:'hold',on:true,items:[{element:'C-1',version:1}]});assert.equal(again.changed,0,'already on hold');
+  await files.setFlags('live',{by:'me',code,flag:'hold',on:false,items:[{element:'C-1',version:1},{element:'mark:T-002',version:1}]});
+  const f=(await files.register('live',code)).flags;assert.equal(f['C-1'].hold.on,false);assert.equal(f['mark:T-002'].hold.version,2);
+  await assert.rejects(files.setFlags('live',{by:'me',code,flag:'hold',on:true,items:[]}),/Choose an element/);
+  const log2=(await s.db.all("SELECT message FROM events WHERE kind='element-files' ORDER BY id")).map(x=>x.message).join('\n');
+  assert.match(log2,/you set On hold on 2 element\(s\) of TEE: C-1, T-002/);assert.match(log2,/me cleared On hold on 2 element/);
  }finally{await rm(root,{recursive:true,force:true});}
 });
 

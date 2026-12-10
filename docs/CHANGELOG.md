@@ -2,6 +2,12 @@
 
 Newest first. Each entry says what changed for users, then technical notes.
 
+## 2026-12-10 — element list: On hold button, colours in our palette, coloured groups
+- **On hold** column in the Mark list: a button per control number. On a type or mark row of a grouped list the button holds or releases every control number in it at once (a half-held group shows e.g. ⏸ 6/7). Held rows are red; who and when shows on hover; the change goes to the Activity log.
+- **Colours:** red now means only On hold. In USA / Checked USA / red marks are blue, Checked UKR is olive yellow, Drawn stays pale yellow, Job use green.
+- **Grouped by type or mark**, a group row takes the colour of its furthest element, so a type with a finished construction shows without opening it. A group is red only when all of it is on hold.
+- Technical: flag `hold` in `element_flags` (no schema change), `setFlags()` in `element-files.mjs` (one transaction, `version` per element, 409 if any changed, one events line), route `POST /api/element-files/flags`; `rowTint` / `groupTint` and `holdHtml` in `public/elements.js`; colours in `public/studio.css`. Tests in `tests/element-files.test.mjs`.
+
 ## 2026-12-10 — Schedule dates and Location found by PID
 - The customer's Schedule Excel and the Production Excel sometimes write a control number differently (Schedule FAB-03A-28-02116, Mark list FAB-03-28-02116; or another grid number, FAB-02A-27-02205 against FAB-02A-26-02205). Such marks had no Shop Card date, Location or Product Code. Now a control number that is not in the Schedule as written gets the line with the same group (FAB, SUE, SUW…) and the same PID, the last number.
 - Only when exactly one number on each side has that group and PID; otherwise nothing is guessed. In 26545 Samsung FAB1 Extension this fills 1,408 of 3,122 marks.

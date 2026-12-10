@@ -9,7 +9,9 @@ import {drawingStages,markKey,productionFolder,scanDrawings,matchDrawings,safePd
 import {randomUUID} from 'node:crypto';
 import {readFile,stat} from 'node:fs/promises';
 import {basename} from 'node:path';
-export const elementFlags={ovv:'OVV checked'};
+// Manual flags of the element list: OVV checked (per mark) and On hold (per control number: the key is the control
+// number, or mark:<mark> for a row without one — assignmentKey).
+export const elementFlags={ovv:'OVV checked',hold:'On hold'};
 
 // The PDFs of the plates: those in a top folder of ~Production named like Plates (~Plates, Plates, 10-Plates).
 export const platesOnly=files=>(files||[]).filter(f=>/plates?$/i.test(String(f.category||'').replace(/[^A-Za-z]+$/,'')));
@@ -134,6 +136,20 @@ export function createElementFiles(store,{projectsRoot=process.env.CEG_DRAWINGS_
     const v=(r?Number(r.version):0)+1,at=now();
     await db.run('INSERT INTO element_flags(code,element,flag,value,updated_by,updated_at,version) VALUES(?,?,?,?,?,?,?) ON CONFLICT(code,element,flag) DO UPDATE SET value=excluded.value,updated_by=excluded.updated_by,updated_at=excluded.updated_at,version=excluded.version',code,mark,flag,on?1:0,by,at,v);
     await log(mode,code,`${by} ${on?'ticked':'cleared'} ${elementFlags[flag]} on ${mark}`);return {element:mark,flag,on:!!on,by,at,version:v};});},
+  // One flag on several elements at once (On hold for a whole mark or type): all or nothing, one line in the log.
+  // items = [{element, version}] with the versions the screen showed (409 if any changed).
+  async setFlags(mode,{by,code,items,flag,on,label=''}){await known(mode,code);if(!elementFlags[flag])throw bad('Unknown tick');
+   const list=[...new Map((Array.isArray(items)?items:[]).map(i=>[String(i?.element??'').trim().slice(0,80),Number(i?.version||0)])).entries()].filter(([e])=>e);
+   if(!list.length)throw bad('Choose an element');if(list.length>5000)throw bad('Too many elements at once');
+   return db.tx(async()=>{const at=now(),out=[];let changed=0;
+    for(const [element,version] of list){const r=await db.get('SELECT value,version FROM element_flags WHERE code=? AND element=? AND flag=?',code,element,flag);
+     if((r?Number(r.version):0)!==version)throw bad('Someone else changed one of these — reload to see it',409);
+     if(r&&!!Number(r.value)===!!on){out.push({element,flag,on:!!on,version:Number(r.version)});continue;}
+     const v=(r?Number(r.version):0)+1;changed++;
+     await db.run('INSERT INTO element_flags(code,element,flag,value,updated_by,updated_at,version) VALUES(?,?,?,?,?,?,?) ON CONFLICT(code,element,flag) DO UPDATE SET value=excluded.value,updated_by=excluded.updated_by,updated_at=excluded.updated_at,version=excluded.version',code,element,flag,on?1:0,by,at,v);
+     out.push({element,flag,on:!!on,by,at,version:v});}
+    if(changed)await log(mode,code,`${by} ${on?'set':'cleared'} ${elementFlags[flag]} on ${changed} element(s)${label?' of '+String(label).slice(0,80):''}: ${list.slice(0,8).map(x=>x[0].replace(/^mark:/,'')).join(', ')}${list.length>8?'…':''}`);
+    return {items:out,changed};});},
   // ── Modellers: who draws each control number. Anyone can assign; the person gets a message (server.mjs) ──
   async assignments(code){const out={};
    for(const r of await db.all('SELECT item,mark,assignee,assigned_by,assigned_at,version FROM element_assignments WHERE code=? ORDER BY item',code))

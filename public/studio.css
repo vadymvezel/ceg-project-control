@@ -283,15 +283,17 @@ body.page-dialogs .chat-panes,body.page-dialogs .chat-panes.n1,body.page-dialogs
 .chat-pane .pane-spec:focus-visible{outline:2px solid var(--accent,#2f6fb3);outline-offset:2px}
 /* Element list: stage of each element (like the Product Schedule row colours), Comment (→ chat) and Note (stays) */
 /* Solid colours: the first column is sticky and must cover what scrolls under it */
-.element-list tr.stage-drawn td{background:#FBF5E2}
-.element-list tr.stage-ukr td{background:#EAF6F8}
-.element-list tr.stage-usa td{background:#FBEDEC}
+.element-list tr.stage-drawn td{background:#FCF8EA}
+.element-list tr.stage-ukr td{background:#F1F2C4}
+.element-list tr.stage-usa td{background:#E3EEFA}
+.element-list tr.stage-hold td{background:#F9DEDB}
 .element-list tr.stage-jobuse td{background:#EAF6EE}
 .element-list tbody tr:hover td{background-image:linear-gradient(rgba(30,80,130,.045),rgba(30,80,130,.045))}
 .stage-chip{display:inline-block;font-size:10px;padding:3px 7px;border-radius:10px;white-space:nowrap;font-weight:600;background:rgba(120,135,155,.14);color:#5d6e82}
-.stage-chip.stage-drawn{background:rgba(214,170,40,.22);color:#86630a}
-.stage-chip.stage-ukr{background:rgba(40,150,170,.18);color:#1d6878}
-.stage-chip.stage-usa{background:rgba(196,60,60,.16);color:#9a2f2f}
+.stage-chip.stage-drawn{background:rgba(214,170,40,.14);color:#86630a}
+.stage-chip.stage-ukr{background:rgba(150,160,30,.24);color:#5a5a10}
+.stage-chip.stage-usa{background:rgba(40,110,190,.16);color:#1f4f8a}
+.stage-chip.stage-hold{background:rgba(196,60,60,.18);color:#9a2f2f}
 .stage-chip.stage-jobuse{background:rgba(50,150,80,.18);color:#2a6b3e}
 .element-list th small{font-weight:400;opacity:.7;text-transform:none}
 .element-list td.talk{min-width:190px;max-width:280px}
@@ -622,3 +624,15 @@ main>header .avatar,.profile-menu .avatar{width:36px;height:36px;border-radius:1
 .window-dock-close{padding:0 12px;border-left:1px solid #dae3ed!important;font-size:16px!important;color:#6b7f93!important}
 .window-dock-close:hover{background:#fbeaea;color:#b3261e!important}
 .window-dock{left:50%;transform:translateX(-50%)}
+
+/* Element list: On hold button (a control number, or all of a type / mark) and tree rows coloured by their furthest element */
+.element-list .hold-btn{font:inherit;font-size:11px;padding:2px 9px;border-radius:10px;border:1px solid #d3dbe5;background:#fff;color:#5d6e82;cursor:pointer;white-space:nowrap}
+.element-list .hold-btn:hover:not(:disabled){border-color:#c44;color:#9a2f2f}
+.element-list .hold-btn.on{background:#c94a42;border-color:#c94a42;color:#fff;font-weight:600}
+.element-list .hold-btn.some{background:#F9DEDB;border-color:#e0a39d;color:#9a2f2f}
+.element-list .hold-btn:disabled{opacity:.55;cursor:default}
+.element-list.tree .tree-row.stage-drawn td{background:#FCF8EA}
+.element-list.tree .tree-row.stage-ukr td{background:#F1F2C4}
+.element-list.tree .tree-row.stage-usa td{background:#E3EEFA}
+.element-list.tree .tree-row.stage-jobuse td{background:#EAF6EE}
+.element-list.tree .tree-row.stage-hold td{background:#F9DEDB}

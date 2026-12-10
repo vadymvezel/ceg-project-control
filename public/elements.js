@@ -18,7 +18,9 @@ const keyOf=m=>String(m||'').toUpperCase().replace(/[^A-Z0-9А-ЯІЇЄҐ]+/g,''
 export function controlRanges(list){const out=[];let a=null,b=null;const flush=()=>{if(a!=null)out.push(a===b?String(a):b===a+1?`${a}, ${b}`:`${a}–${b}`);a=b=null;};
  for(const x of list){const n=/^\d+$/.test(String(x))?Number(x):null;if(n!=null&&b!=null&&n===b+1){b=n;continue;}flush();if(n!=null){a=b=n;}else out.push(String(x));}flush();return out.join(', ');}
 // PDF folder status → the colour of the same stage in Zoho.
-const pdfTint={drawn:'drawn',ukr:'ukr',ready:'ukr',redmarks:'usa',inusa:'usa',jobuse:'jobuse',onhold:'none',folder:'none'};
+const pdfTint={drawn:'drawn',ukr:'ukr',ready:'ukr',redmarks:'usa',inusa:'usa',jobuse:'jobuse',onhold:'hold',folder:'none'};
+// How far a row has come, for colouring a group by its furthest element (Hold is shown only when the whole group is on hold).
+const tintRank={none:0,drawn:1,ukr:2,usa:3,jobuse:4};
 // Columns hidden until shown (Show geometry, or the Columns menu). Kept in this browser, like Product Schedule's column-visibility.json.
 const geometry=['depth','width','length','weight'],defaultHidden=['group',...geometry],hiddenKey='ceg.elementColumns.hidden';
 // Column order (drag a heading left or right), per list (Mark list / Plates), kept in this browser like hidden columns.
@@ -197,6 +199,10 @@ export function createElementDialog({api,getMode,formatDate,onOpenChat,canMove=(
   const modellerHtml=(rows,label)=>{const keys=rows.flatMap(r=>r.keys||[]),m=modellersOf(keys,assignments),i=target(rows,label);
    const text=!m.names.length?'<span class="muted">+ Assign</span>':m.names.length===1&&!m.none?escape(m.names[0]):`Mixed · ${escape(m.names.join(', '))}${m.none?` · ${m.none} free`:''}`;
    return `<button type="button" class="modeller-cell${m.names.length?' set':''}" data-assign="${i}" title="Modeller of ${escape(label)} (${keys.length} control no.) — click to choose">${text}</button>`;};
+  // On hold: a button per control number, or for every control number of a type or mark at once.
+  const holdHtml=(rows,label)=>{const keys=[...new Set(rows.flatMap(r=>r.keys||[]))];if(!keys.length)return '';const n=keys.filter(k=>flags[k]?.hold?.on).length;
+   targets.push({hold:true,keys,label});const i=targets.length-1,all=n===keys.length,last=keys.length===1?flags[keys[0]]?.hold:null;
+   return `<button type="button" class="hold-btn${all?' on':n?' some':''}" data-hold="${i}"${canEdit()?'':' disabled'} aria-pressed="${all}" title="${all?'On hold — click to release':n?`${n} of ${keys.length} on hold — click to hold all`:'Click to put on hold'}${keys.length>1?` (${keys.length} control no. of ${escape(label)})`:''}${last?.on?` · ${escape(last.by)} · ${escape(formatDate(last.at))}`:''}">${all?'⏸ On hold':n?`⏸ ${n}/${keys.length}`:'Hold'}</button>`;};
   const zohoCol=(key,label,flag,word)=>({key,label,sub:'Zoho',vals:r=>[yesNo(r.zoho?.[flag])],html:r=>mark(r.zoho?r.zoho[flag]:null,word)});
   function buildColumns(){const all=[
    {key:'mark',label:excel?'Mark':'Element',vals:r=>[r.mark],html:r=>`<strong>${escape(r.mark)}</strong>`,fixed:true},
@@ -208,6 +214,7 @@ export function createElementDialog({api,getMode,formatDate,onOpenChat,canMove=(
     {key:'qty',label:'Qty',vals:r=>[r.count],html:r=>cell(r.count)},
     {key:'modeller',label:'Modeller',vals:r=>{const m=modellersOf(r.keys||[],assignments);return m.names.length?m.names:[''];},html:r=>modellerHtml([r],r.controlNos.length===1?`${r.mark} · ${r.controlNos[0]}`:r.mark),
      group:(rows,label)=>modellerHtml(rows,label),cls:'modeller-td'},
+    {key:'hold',label:'On hold',vals:r=>[onHold(r)?'On hold':'No'],html:r=>holdHtml([r],r.controlNos.length===1?`${r.mark} · ${r.controlNos[0]}`:r.mark),group:(rows,label)=>holdHtml(rows,label),cls:'hold-td'},
     {key:'group',label:'Excel group',vals:r=>[r.group],html:r=>cell(r.group)},
     {key:'depth',label:'Height / Depth',vals:r=>[r.depth],html:r=>cell(r.depth)},
     {key:'width',label:'Width',vals:r=>[r.width],html:r=>cell(r.width)},
@@ -250,7 +257,12 @@ export function createElementDialog({api,getMode,formatDate,onOpenChat,canMove=(
     if(j!==was){if(j==='{}')delete view.filters[filtersKey];else view.filters[filtersKey]=JSON.parse(j);saveView();}}
    const k=viewKey(code,kind,category);if(k!==filtersKey){filtersKey=k;filters=JSON.parse(JSON.stringify(view.filters[k]||{}));}};
   const saveHidden=()=>{view.hidden=[...hidden];saveView();};
-  function rowTint(r){const s=r.zoho?elementStage(r.zoho).key:'none';return s!=='none'?s:r.pdf?pdfTint[r.pdf.status]||'none':'none';}
+  const onHold=r=>(r.keys||[]).some(k=>flags[k]?.hold?.on);
+  function stageTint(r){const s=r.zoho?elementStage(r.zoho).key:'none';return s!=='none'?s:r.pdf?pdfTint[r.pdf.status]||'none':'none';}
+  // On hold (the button of the row, or its PDF in an On hold folder) is red; otherwise the stage colour.
+  function rowTint(r){return onHold(r)?'hold':stageTint(r);}
+  // A group (type or mark) takes the colour of its furthest element, so a finished construction shows without opening it.
+  function groupTint(rows){if(rows.length&&rows.every(r=>rowTint(r)==='hold'))return 'hold';let best='none';for(const r of rows){const t=stageTint(r);if((tintRank[t]||0)>(tintRank[best]||0))best=t;}return best;}
   // Rows before the column filters: Zoho category, Zoho status and the search box.
   function baseRows(){const qq=query.toLowerCase().trim();
    return listRows().filter(r=>(!category||r.catId===category)&&(selectedMetric==='total'||(folderStages?stageByMark.get(keyOf(r.mark))?.[selectedMetric]:r.zoho?.[selectedMetric])===true)
@@ -301,7 +313,7 @@ export function createElementDialog({api,getMode,formatDate,onOpenChat,canMove=(
     // for all of it; its other cells stay empty. Groups start closed.
     const lead=Math.max(1,cols.findIndex(c=>c.group)<0?cols.length:cols.findIndex(c=>c.group));
     const groupRow=(g,level,kind,counts)=>{const on=openGroups.has(g.key),label=`${kind==='MARK'?'':kind==='TYPE'&&typeHead?'Type ':kind==='GROUP'?'':''}${g.name}`;
-     return `<tr class="tree-row tree-${level}"><td colspan="${lead}"><button type="button" class="tree-toggle" data-tree="${escape(g.key)}" aria-expanded="${on}"><span aria-hidden="true">${on?'▾':'▸'}</span> <small>${kind}</small> <b>${escape(g.name)}</b> <span class="muted">— ${counts}</span></button></td>${cols.slice(lead).map(c=>`<td${c.cls?` class="${c.cls}"`:''}>${c.group?c.group(g.rows,label):''}</td>`).join('')}</tr>`;};
+     return `<tr class="tree-row tree-${level} stage-${groupTint(g.rows)}"><td colspan="${lead}"><button type="button" class="tree-toggle" data-tree="${escape(g.key)}" aria-expanded="${on}"><span aria-hidden="true">${on?'▾':'▸'}</span> <small>${kind}</small> <b>${escape(g.name)}</b> <span class="muted">— ${counts}</span></button></td>${cols.slice(lead).map(c=>`<td${c.cls?` class="${c.cls}"`:''}>${c.group?c.group(g.rows,label):''}</td>`).join('')}</tr>`;};
     const markRows=(g,level)=>groupRow(g,level,'MARK',`${g.rows.length} control no.`)+(openGroups.has(g.key)?g.rows.slice(0,300).map(r=>rowHtml(r,' tree-leaf tree-leaf-'+level)).join('')+(g.rows.length>300?`<tr><td colspan="${cols.length}" class="muted">… ${g.rows.length-300} more — filter to see them</td></tr>`:''):'');
     const groups=treeGroups(items,groupMode==='type'?r=>(typeHead?r.type:r.group)||'—':null);
     bodyHtml=groups.map(g=>g.marks?groupRow(g,1,typeHead?'TYPE':'GROUP',`${g.marks.length} mark${g.marks.length===1?'':'s'} · ${g.rows.length} control no.`)+(openGroups.has(g.key)?g.marks.map(m=>markRows(m,2)).join(''):''):markRows(g,1)).join('');
@@ -500,6 +512,12 @@ export function createElementDialog({api,getMode,formatDate,onOpenChat,canMove=(
     area.onfocus=()=>{area.dataset.before=area.value;};
     area.onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();area.blur();}else if(e.key==='Escape'){e.preventDefault();e.stopPropagation();area.value=area.dataset.before??area.value;area.blur();}};
     area.onblur=()=>saveNote(area);});
+   table.querySelectorAll('[data-hold]').forEach(b=>b.onclick=async()=>{const t=targets[Number(b.dataset.hold)];if(!t?.hold)return;
+    const on=!t.keys.every(k=>flags[k]?.hold?.on);b.disabled=true;
+    try{const r=await api('/api/element-files/flags',{code,flag:'hold',on,label:t.label,items:t.keys.map(k=>({element:k,version:flags[k]?.hold?.version||0}))});
+     for(const x of r.items)(flags[x.element]??={}).hold=x;}
+    catch(e){alert(e.message);if(e.status===409)await reloadRegister();}
+    render();});
    table.querySelectorAll('[data-tick]').forEach(box=>box.onchange=async()=>{const m=box.dataset.tick,f=flags[m]?.ovv;box.disabled=true;
     try{const r=await api('/api/element-files/flag',{code,element:m,flag:'ovv',on:box.checked,version:f?.version||0});(flags[m]??={}).ovv=r;}
     catch(e){box.checked=!!f?.on;alert(e.message);if(e.status===409||/reload/i.test(e.message)){try{Object.assign(flags,(await api('/api/element-files/register?code='+q)).flags);}catch{}}}
