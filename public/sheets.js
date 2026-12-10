@@ -102,6 +102,9 @@ export function createSheetView({api,mount,sheet,getMode,onGone=()=>{},canEdit=t
    <tr class="sheet-filters"><th class="sheet-corner" title="Filters: words separated by spaces (any of them) · -word leaves it out · =word the whole cell">⏷</th>${Array.from({length:ncols},(_,c)=>`<th><input type="search" data-filter="${c}" value="${esc(filters[c]||'')}" placeholder="Filter" title="Words (any of them) · -word leaves it out · =Drawn the whole cell" aria-label="Filter column ${colName(c)}"></th>`).join('')}</tr>`;
   let h='';for(let r=0;r<rows;r++){h+=`<tr><th class="sheet-rownum" data-row="${r}">${r+1}</th>`;for(let c=0;c<ncols;c++)h+=`<td data-r="${r}" data-c="${c}" class="${cellClass(r,c)}">${cellHtml(r,c)}</td>`;h+='</tr>';}
   grid.tBodies[0].innerHTML=h;let w=46;for(let c=0;c<ncols;c++)w+=width(c);grid.style.width=w+'px';applyFilters();paint();}
+ // Many cells at once (a paste, a fill, Fill from Production): one redraw when some are outside the drawn grid, not one
+ // per cell (thousands of rows would freeze the page).
+ function updateMany(list){if(list.some(x=>!td(x.r,x.c))){draw();return;}for(const x of list)update(x.r,x.c);}
  function update(r,c){const el=td(r,c);if(!el){draw();return;}el.className=cellClass(r,c);el.innerHTML=cellHtml(r,c);if(filtered()){const tr=el.parentElement;tr.hidden=hiddenRow(r);}}
  const norm=s=>({r1:Math.min(s.r1,s.r2),r2:Math.max(s.r1,s.r2),c1:Math.min(s.c1,s.c2),c2:Math.max(s.c1,s.c2)});
  function paint(){const n=norm(sel);grid.querySelectorAll('td.sel,td.cur').forEach(el=>el.classList.remove('sel','cur'));
@@ -114,14 +117,14 @@ export function createSheetView({api,mount,sheet,getMode,onGone=()=>{},canEdit=t
  // Saving: the cells as they are shown now (with the version read) go in one request; refused = reload.
  async function save(list,what='Saved'){if(!list.length)return;if(!canEdit){say('You can only read this sheet',true);return;}
   const before=list.map(x=>({...x,old:cells.get(key(x.r,x.c))}));
-  for(const x of list){const o=cells.get(key(x.r,x.c))||{r:x.r,c:x.c,v:'',s:null,img:false,ver:0};const n={...o};if('v' in x)n.v=x.v;if('s' in x)n.s=x.s;if('img' in x)n.img=!!x.img;cells.set(key(x.r,x.c),n);update(x.r,x.c);}
+  for(const x of list){const o=cells.get(key(x.r,x.c))||{r:x.r,c:x.c,v:'',s:null,img:false,ver:0};const n={...o};if('v' in x)n.v=x.v;if('s' in x)n.s=x.s;if('img' in x)n.img=!!x.img;cells.set(key(x.r,x.c),n);}updateMany(list);
   say('Saving…');
   try{const r=await api('/api/sheets/set',{id,cells:before.map(({old,...x})=>({...x,version:old?.ver||0}))});
-   for(const c of r.cells)cells.set(key(c.r,c.c),c);if(r.rev>rev&&r.rev===rev+1)rev=r.rev;r.cells.forEach(c=>update(c.r,c.c));say(r.cells.length?what:'No change');}
+   for(const c of r.cells)cells.set(key(c.r,c.c),c);if(r.rev>rev&&r.rev===rev+1)rev=r.rev;updateMany(r.cells);say(r.cells.length?what:'No change');}
   catch(e){say(e.message,true);if(e.status===404){gone=true;onGone();return;}await reload();}}
  async function reload(){try{const r=await api(`/api/sheets/cells?id=${id}`);cells.clear();for(const c of r.cells)cells.set(key(c.r,c.c),c);rev=r.sheet.rev;cols={...r.sheet.cols};draw();}catch(e){if(e.status===404){gone=true;onGone();}else say(e.message,true);}}
  async function poll(){if(gone||document.hidden)return;try{const r=await api(`/api/sheets/cells?id=${id}&since=${rev}`);
-   for(const c of r.cells){if(editing&&editing.r===c.r&&editing.c===c.c)continue;cells.set(key(c.r,c.c),c);update(c.r,c.c);}
+   const got=r.cells.filter(c=>!(editing&&editing.r===c.r&&editing.c===c.c));for(const c of got)cells.set(key(c.r,c.c),c);updateMany(got);
    if(r.cells.length)say(`${r.cells.length} cell(s) changed by others`);rev=Math.max(rev,r.sheet.rev);
    if(JSON.stringify(r.sheet.cols)!==JSON.stringify(cols)){cols={...r.sheet.cols};draw();}}
   catch(e){if(e.status===404){gone=true;onGone();}}}

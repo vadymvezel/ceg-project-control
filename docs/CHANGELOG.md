@@ -2,6 +2,10 @@
 
 Newest first. Each entry says what changed for users, then technical notes.
 
+## 2026-12-10 — Sheets: Fill from Production of all categories no longer freezes the page
+- Filling a sheet with every control number (All categories, 3122 rows) froze the window: each new cell below the drawn rows redrew the whole sheet. Now a fill, a paste or others' changes redraw once; 3122 rows take about a second.
+- Technical: `updateMany` in `public/sheets.js`.
+
 ## 2026-12-10 — Element window: move columns; choose what Fill from Production fills; the dates file in the header; more names of the submittal column
 - **Fill from Production** asks which columns to fill: Mark, Control No (always: rows are found by it), Category, Type, Stage, Qty, the customer's date, Location, Product Code, Submittal, PDF. Each goes in its own column with its heading in row 1, in that order; your last choice is remembered in this browser. Pressed again, a column already in the sheet (same heading) is updated and a newly chosen one goes right of the used columns, so notes are never written over. A sheet with other headings in row 1 is filled only when it has a Control No column. Technical: `fillFromRows(valueOf, lastRow, lastCol, rows, fields)` in `public/sheets.js`.
 - **Move a column** in the Mark list or Plates: drag its heading left or right; a blue line shows where it goes. Mark stays first. The order is kept in your browser, for each list on its own; Columns ▾ → Default puts the usual order back (with the usual hidden columns). Technical: `orderColumns` in `public/element-columns.js`.
