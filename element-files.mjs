@@ -4,7 +4,7 @@
 // public/element-files.js. Every change is written to the events log.
 import {createHash} from 'node:crypto';
 import {readWorkbook} from './xlsx.mjs';
-import {parseElementWorkbook,summarizeRows,fileKinds,fileStatuses,maxFileBytes,isPlaceholderMark,markHistories,parseProjectFolders,scheduleDates} from './public/element-files.js';
+import {parseElementWorkbook,summarizeRows,fileKinds,fileStatuses,maxFileBytes,isPlaceholderMark,markHistories,parseProjectFolders,scheduleDates,scheduleExtraFields} from './public/element-files.js';
 import {drawingStages,markKey,productionFolder,scanDrawings,matchDrawings,safePdfPath,defaultProjectsRoot,projectRoots,listFolders,planMoves,moveDrawing,replaceDrawing,asidePath} from './drawings.mjs';
 import {randomUUID} from 'node:crypto';
 import {readFile,stat} from 'node:fs/promises';
@@ -46,6 +46,11 @@ export function createElementFiles(store,{projectsRoot=process.env.CEG_DRAWINGS_
  const shape=r=>({id:r.id,code:r.code,kind:r.kind,name:r.name,size:Number(r.size),rows:Number(r.row_count),status:r.status,uploadedBy:r.uploaded_by,uploadedAt:r.uploaded_at,version:Number(r.version),
   columns:JSON.parse(r.columns_json||'[]'),summary:JSON.parse(r.summary_json||'{}')});
  const log=(mode,code,message)=>store.log(mode,code,'element-files',message);
+  // A Schedule file read from its original ({rows, columns}), kept per file id; the stored rows if it cannot be read.
+  const schedules=new Map();
+  const scheduleFile=async id=>{if(!schedules.has(id)){const r=await db.get('SELECT data,rows_json,columns_json FROM element_files WHERE id=?',id);let p;
+   try{p=parseElementWorkbook(readWorkbook(Buffer.from(r.data,'base64')),'schedule');}catch{p={rows:JSON.parse(r.rows_json||'[]'),columns:JSON.parse(r.columns_json||'[]')};}schedules.set(id,p);}
+   return schedules.get(id);};
  const api={
   // Files of a project, newest first per kind.
   async list(mode,code){await known(mode,code);
@@ -105,10 +110,13 @@ export function createElementFiles(store,{projectsRoot=process.env.CEG_DRAWINGS_
   // The customer's dates by control number from the Active Schedule file: {file, label (its date heading, such as
   // "Shop Card to L/T"), dates:{CONTROL NO: {date, was}}}; was = the date in the file added before it, when it changed.
   // null when the project has no Schedule file (the column then does not show).
-  async schedule(code){const files=await db.all("SELECT id,name,status,rows_json,columns_json FROM element_files WHERE code=? AND kind='schedule' AND status<>'inactive' ORDER BY id",code);
-   const i=files.findIndex(f=>f.status==='active');if(i<0)return null;const f=files[i],prev=i>0?JSON.parse(files[i-1].rows_json):null;
-   const label=JSON.parse(f.columns_json||'[]').find(c=>c.field==='date')?.header||'Date';
-   return {file:{id:f.id,name:f.name},label,dates:scheduleDates(JSON.parse(f.rows_json),prev)};},
+  // extras: the other columns shown beside the date [{field, label}] (Location, Product Code). Each file is read again
+  // from its original (once per server start), so a file added before a column was known shows it too.
+  async schedule(code){const files=await db.all("SELECT id,name,status FROM element_files WHERE code=? AND kind='schedule' AND status<>'inactive' ORDER BY id",code);
+   const i=files.findIndex(f=>f.status==='active');if(i<0)return null;const f=await scheduleFile(files[i].id),prev=i>0?(await scheduleFile(files[i-1].id)).rows:null;
+   const label=f.columns.find(c=>c.field==='date')?.header||'Date',tail=h=>String(h).includes('.')?String(h).slice(String(h).lastIndexOf('.')+1):String(h);
+   const extras=scheduleExtraFields.map(([field])=>f.columns.find(c=>c.field===field)).filter(Boolean).map(c=>({field:c.field,label:tail(c.header).trim()||c.field}));
+   return {file:{id:files[i].id,name:files[i].name},label,extras,dates:scheduleDates(f.rows,prev)};},
   // The drawing PDFs of a project (cached for a minute). Read only: nothing is ever written to the share.
   async drawings(code){const hit=scans.get(code);if(hit&&Date.now()-hit.time<60000)return hit;
    const where=await roots();let dir=null;try{dir=await productionFolder(where,code);}catch{}

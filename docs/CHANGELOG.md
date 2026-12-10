@@ -2,6 +2,11 @@
 
 Newest first. Each entry says what changed for users, then technical notes.
 
+## 2026-12-10 — Mark list: Location and Product Code from the customer's schedule
+- The Schedule Excel (Samsung "Shop Card Schedule by PID") also gives each control number its **Location** (the plant: Lithko, Tindall-SC…) and **Product Code**. They are shown beside the Shop Card to L/T date, marked *Customer*; filter, sort and group by them like any column. A grouped mark lists its different values.
+- They come from the same file and change with it when a new Schedule is added. A Schedule added before this version shows them too (its original file is read again).
+- Technical: `scheduleExtraFields` in `public/element-files.js` (headings read by their last part, so `Content.Location` works); `register().schedule.extras`; `element-files.mjs` re-reads each Schedule from its stored original once per server start.
+
 ## 2026-12-10 — Production tab: choose a submittal (FAB SUB#1, SUE SUB#3…)
 - When the Production Excel has a **SUBMITTAL** column (one value per control number, as planned for Samsung), buttons appear above the Production table and the Mark list: **All submittals**, then each submittal of the file with its number of marks, and *No submittal* for control numbers without one.
 - A chosen submittal narrows the Production totals (Total, Drawn, Remaining, Checked, Ready, OVV checked, Submitted, Selected total) and the Mark list to its control numbers; a category opened from the table keeps it. All submittals shows everything again. The footer says which submittal is shown.

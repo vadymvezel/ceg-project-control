@@ -93,7 +93,8 @@ export function createElementDialog({api,getMode,formatDate,onOpenChat,canMove=(
   // Modellers: who draws each control number (anyone can assign; the person gets a message and a ticket).
   let assignments=reg?.assignments||{};
   // The customer's dates (Schedule Excel of this project, e.g. Shop Card to L/T) by control number; no file, no column.
-  const schedule=excel?reg.schedule||null:null,datesOf=list=>schedule?list.map(c=>schedule.dates[controlKey(c)]).filter(d=>d?.date):[];
+  const schedule=excel?reg.schedule||null:null,datesOf=list=>schedule?list.map(c=>schedule.dates[controlKey(c)]).filter(Boolean):[];
+  const withDate=list=>list.filter(d=>d.date),uniq=list=>[...new Set(list.filter(Boolean))];
   // How well the schedule fits the Production Excel: its control numbers the list does not have (another revision of the
   // numbering) and the list's numbers without a date. Shown under the list so a mismatch is not taken for "no date".
   const scheduleFit=schedule?(()=>{const ours=new Set(reg.rows.map(r=>controlKey(r.controlNo)).filter(Boolean));
@@ -124,7 +125,7 @@ export function createElementDialog({api,getMode,formatDate,onOpenChat,canMove=(
   // A date of the customer's schedule: the earliest one of the row (a grouped mark has several, +n more); ↻ when the
   // previous Schedule file had another date (the hint says which).
   const day=d=>d?new Date(d+'T12:00:00Z').toLocaleDateString('en-GB',{day:'2-digit',month:'short',year:'numeric'}):'none';
-  const dateHtml=list=>{if(!list.length)return '<span class="muted">—</span>';const s=[...list].sort((a,b)=>a.date.localeCompare(b.date)),moved=s.filter(d=>'was' in d);
+  const dateHtml=all=>{const list=withDate(all);if(!list.length)return '<span class="muted">—</span>';const s=[...list].sort((a,b)=>a.date.localeCompare(b.date)),moved=s.filter(d=>'was' in d);
    return `<span title="${escape(s.length>1?s.map(d=>day(d.date)).join(', '):'')}">${escape(day(s[0].date))}${s.length>1?` <span class="muted">+${s.length-1}</span>`:''}</span>${moved.length?` <span class="date-moved" title="${escape(moved.map(d=>`Was ${day(d.was)} in the previous schedule`).join('\n'))}">↻</span>`:''}`;};
   const tickMeta=f=>f?.on?`${f.by} · ${formatDate(f.at)}`:'';
   const tickHtml=m=>{const f=flags[m]?.ovv,k=escape(m);return `<label title="${escape(tickMeta(f)||'Not checked')}" data-tick-meta="${k}"><input type="checkbox" data-tick="${k}" aria-label="OVV checked ${k}" ${f?.on?'checked':''}></label>`;};
@@ -143,7 +144,9 @@ export function createElementDialog({api,getMode,formatDate,onOpenChat,canMove=(
    {key:'mark',label:excel?'Mark':'Element',vals:r=>[r.mark],html:r=>`<strong>${escape(r.mark)}</strong>`,fixed:true},
    ...(excel?[
     {key:'controlNo',label:'Control No',vals:r=>r.controlNos,html:r=>r.controlNos.length?escape(controlRanges(r.controlNos)):'<span class="muted">—</span>',cls:'control-nos'},
-    ...(schedule?[{key:'schedule',label:schedule.label,sub:'Customer',vals:r=>r.dates.map(d=>d.date).sort(),html:r=>dateHtml(r.dates),cls:'date-cell'}]:[]),
+    ...(schedule?[{key:'schedule',label:schedule.label,sub:'Customer',vals:r=>withDate(r.dates).map(d=>d.date).sort(),html:r=>dateHtml(r.dates),cls:'date-cell'},
+     // Location (plant) and Product Code from the same schedule.
+     ...(schedule.extras||[]).map(x=>({key:'sch:'+x.field,label:x.label,sub:'Customer',vals:r=>uniq(r.dates.map(d=>d[x.field])),html:r=>cell(uniq(r.dates.map(d=>d[x.field])).join(', ')||null)}))]:[]),
     {key:'qty',label:'Qty',vals:r=>[r.count],html:r=>cell(r.count)},
     {key:'modeller',label:'Modeller',vals:r=>{const m=modellersOf(r.keys||[],assignments);return m.names.length?m.names:[''];},html:r=>modellerHtml([r],r.controlNos.length===1?`${r.mark} · ${r.controlNos[0]}`:r.mark),
      group:(rows,label)=>modellerHtml(rows,label),cls:'modeller-td'},

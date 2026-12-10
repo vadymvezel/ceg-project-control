@@ -117,7 +117,7 @@ test('register: the Active Schedule gives each control number its date and the o
  const rows=[shopCards[0],['C48-1207GL','FAB-01-26-0359',359,'COLUMN',46350,'']];
  const first=await files.upload('live',{by:'you',code,kind:'schedule',name:'Shop Card Schedule 1.xlsx',data:b64(makeXlsx([{name:'PID List',rows}]))});
  assert.deepEqual([first.status,first.rows],['active',1]);
- assert.deepEqual((await files.register('live',code)).schedule,{file:{id:first.id,name:'Shop Card Schedule 1.xlsx'},label:'Shop Card to L/T',dates:{'FAB-01-26-0359':{date:'2026-11-24'}}});
+ assert.deepEqual((await files.register('live',code)).schedule,{file:{id:first.id,name:'Shop Card Schedule 1.xlsx'},label:'Shop Card to L/T',extras:[],dates:{'FAB-01-26-0359':{date:'2026-11-24'}}});
  await files.upload('live',{by:'you',code,kind:'schedule',name:'Shop Card Schedule 2.xlsx',data:b64(makeXlsx([{name:'PID List',rows:[rows[0],['C48-1207GL','FAB-01-26-0359',359,'COLUMN',46364,'']]}]))});
  const r=await files.register('live',code);
  assert.deepEqual(r.schedule.dates['FAB-01-26-0359'],{date:'2026-12-08',was:'2026-11-24'});assert.equal(r.file.name,'marks.xlsx','the Production file stays the element list');
@@ -310,4 +310,18 @@ test('ticket messages: the new modeller and whoever lost some, never the person 
  assert.deepEqual(ticketMessages({by:'pol',code:'1',to:'pol',changed}).map(x=>x.person),['kos','me'],'assigning yourself sends you nothing');
  assert.equal(ticketDone(null,false),false);assert.equal(ticketDone({status:'onhold'},false),false);assert.equal(ticketDone({status:'folder'},false),false);
  assert.equal(ticketDone({status:'drawn'},false),true);assert.equal(ticketDone(null,true),true);
+});
+
+test('Schedule: Location (plant) and Product Code beside the date, also for a file added before they were read',async t=>{
+ const rows=[['Content.CONTROL_MARK','Content.CONTROL_NUMBER','Shop Card to L/T','Content.Location','Product Code'],['C48-1001','FAB-01-29-0524',46332,'Lithko',999],['C48-1042','FAB-01-49-0562',46340,'',''],];
+ const p=parseElementWorkbook(readWorkbook(makeXlsx([{name:'PID List',rows}])),'schedule');
+ assert.deepEqual(p.rows[0],{category:'2026-11',mark:'C48-1001',controlNo:'FAB-01-29-0524',date:'2026-11-06',location:'Lithko',productCode:'999'});
+ assert.deepEqual(scheduleDates(p.rows,null),{'FAB-01-29-0524':{date:'2026-11-06',location:'Lithko',productCode:'999'},'FAB-01-49-0562':{date:'2026-11-14'}},'empty ones are left out');
+ const {files,code,s}=await setup();if(!code)return t.skip('no project in the fixture catalog');
+ const up=await files.upload('live',{by:'you',code,kind:'schedule',name:'Shop Card Schedule.xlsx',data:b64(makeXlsx([{name:'PID List',rows}]))});
+ // As a file stored by the version that read only the date.
+ await s.db.run('UPDATE element_files SET rows_json=?,columns_json=? WHERE id=?',JSON.stringify(p.rows.map(({location,productCode,...r})=>r)),'[]',up.id);
+ const sch=(await createElementFiles(s).register('live',code)).schedule;
+ assert.deepEqual(sch.extras,[{field:'location',label:'Location'},{field:'productCode',label:'Product Code'}]);
+ assert.equal(sch.dates['FAB-01-29-0524'].location,'Lithko');
 });

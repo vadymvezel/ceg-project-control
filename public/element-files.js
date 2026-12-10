@@ -54,6 +54,10 @@ export function parseElementSheet(sheet,kind='production'){
 // "Shop Card to L/T"). The file is sent again when dates move, so the dates follow the control number, not the row.
 // The date column is the first heading with one of these words (SHOP CARD first).
 const scheduleDateHeads=['SHOPCARD','DUEDATE','DEADLINE','DATE'];
+// Other columns of the schedule shown beside the date, by their heading (the part after a dot: Content.Location):
+// the plant (Location: Lithko, Tindall-TX…) and the Product Code.
+export const scheduleExtraFields=[['location','LOCATION'],['productCode','PRODUCTCODE']];
+const tailHeader=h=>normalizeHeader(String(h??'').includes('.')?String(h).slice(String(h).lastIndexOf('.')+1):h);
 const isoDay=(y,m,d)=>{const t=new Date(Date.UTC(y,m-1,d));return t.getUTCFullYear()===y&&t.getUTCMonth()===m-1&&t.getUTCDate()===d?t.toISOString().slice(0,10):'';};
 // An Excel day number (46332) or a written date (2026-11-06, or 11/6/2026 month first, as in US files) → 'YYYY-MM-DD';
 // '' when the cell is not a date.
@@ -67,24 +71,26 @@ export function excelDate(value){
 // The key a control number is matched by: trimmed, upper case (FAB-01-29-0524).
 export const controlKey=v=>String(v??'').trim().toUpperCase();
 // rows: the sheet. The heading row has a CONTROL NO. column and a date column. Returns {columns, rows:[{category, mark,
-// controlNo, date}]}: category is the date's month (YYYY-MM, or "No date") so the file's summary shows dates per month.
+// controlNo, date, location, productCode}]}: category is the date's month (YYYY-MM, or "No date") so the file's summary shows dates per month.
 export function parseScheduleSheet(sheet){
  const table=(sheet||[]).map(r=>(r||[]).map(c=>String(c??'').trim()));
  const dateIndex=head=>{for(const k of scheduleDateHeads){const i=head.findIndex(h=>normalizeHeader(h).includes(k));if(i>=0)return i;}return -1;};
  const at=table.slice(0,20).findIndex(r=>r.some(c=>canonicalHeader(c)==='controlNo')&&dateIndex(r)>=0);
  if(at<0)throw new Error(table.slice(0,20).some(r=>r.some(c=>canonicalHeader(c)==='controlNo'))?'This workbook has no date column. A schedule needs a CONTROL NO. column and a date column (Shop Card to L/T, Due date…).':'This workbook has no readable CONTROL NO. column. A schedule needs a CONTROL NO. column and a date column (Shop Card to L/T, Due date…).');
  const head=table[at],ci=head.findIndex(h=>canonicalHeader(h)==='controlNo'),di=dateIndex(head),mi=head.findIndex(h=>canonicalHeader(h)==='mark');
+ const extras=scheduleExtraFields.map(([field,name])=>({field,i:head.findIndex(h=>tailHeader(h)===name)})).filter(x=>x.i>=0);
  const rows=[];
  for(const r of table.slice(at+1)){const controlNo=r[ci]||'';if(!controlNo)continue;const date=excelDate(r[di]);
-  rows.push({category:date?date.slice(0,7):'No date',mark:mi>=0?r[mi]||'':'',controlNo,date});}
+  const row={category:date?date.slice(0,7):'No date',mark:mi>=0?r[mi]||'':'',controlNo,date};for(const x of extras)row[x.field]=r[x.i]||'';rows.push(row);}
  if(!rows.length)throw new Error('This workbook has no data rows under its heading row.');
- return {columns:[{header:head[ci],field:'controlNo'},{header:head[di],field:'date'},...(mi>=0?[{header:head[mi],field:'mark'}]:[])],rows};
+ return {columns:[{header:head[ci],field:'controlNo'},{header:head[di],field:'date'},...(mi>=0?[{header:head[mi],field:'mark'}]:[]),...extras.map(x=>({header:head[x.i],field:x.field}))],rows};
 }
 // The dates of the Active schedule by control number, and the date the file before it gave when that one was different:
-// {KEY: {date, was}} (was: only when the control number was in the previous file with another date).
+// {KEY: {date, was, location, productCode}} (was: only when the control number was in the previous file with another
+// date; location and productCode only when the file has them).
 export function scheduleDates(rows,previous=null){
  const before=new Map((previous||[]).map(r=>[controlKey(r.controlNo),r.date||'']));const out={};
- for(const r of rows||[]){const k=controlKey(r.controlNo);if(!k)continue;const d={date:r.date||''};if(before.has(k)&&before.get(k)!==d.date)d.was=before.get(k);out[k]=d;}
+ for(const r of rows||[]){const k=controlKey(r.controlNo);if(!k)continue;const d={date:r.date||''};for(const [f] of scheduleExtraFields)if(r[f])d[f]=r[f];if(before.has(k)&&before.get(k)!==d.date)d.was=before.get(k);out[k]=d;}
  return out;
 }
 
