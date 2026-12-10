@@ -14,7 +14,8 @@ test('a new person has Chat, and Project overview and Team to look at; the admin
  assert.deepEqual(DEFAULT_VIEW,['overview','team'],'Project overview and Team only to look at');
  await user(s,'w:new','New Person');await user(s,'w:boss','Boss');
  const fresh=await access.of('w:new');assert.equal(fresh.role,'Planner');assert.deepEqual(fresh.hiddenTabs,DEFAULT_HIDDEN);assert.deepEqual(fresh.readOnlyTabs,['overview','team']);
- const listed=await access.list();assert.deepEqual(listed.find(p=>p.id==='w:new').hiddenTabs,DEFAULT_HIDDEN);assert.deepEqual(listed.find(p=>p.id==='w:boss').hiddenTabs,[],'the administrator sees everything');
+ const listed=await access.list();assert.deepEqual(listed.find(p=>p.id==='w:new').hiddenTabs,DEFAULT_HIDDEN);
+ assert.deepEqual(listed.find(p=>p.id==='w:new').readOnlyTabs,DEFAULT_VIEW,'Users & access shows a new person as view only, not Open (saving the row would have opened it)');assert.deepEqual(listed.find(p=>p.id==='w:boss').hiddenTabs,[],'the administrator sees everything');
  await access.set('w:new',{role:'Planner',hiddenTabs:['activity'],version:0});
  assert.deepEqual(await access.of('w:new'),{role:'Planner',hiddenTabs:['activity'],readOnlyTabs:[],version:1},'opened tabs stay open, and fully open once saved');
  const log=JSON.parse((await s.db.get("SELECT message FROM events WHERE kind='access' ORDER BY id DESC")).message);

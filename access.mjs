@@ -33,7 +33,9 @@ const parseTabs=text=>{try{const t=JSON.parse(text||'[]');return Array.isArray(t
 export function createAccess(store,{isAdmin}){
  const {db}=store;
  const shape=(id,row)=>{const hiddenTabs=row?.hidden_tabs!=null?parseTabs(row.hidden_tabs):[...DEFAULT_HIDDEN];
-  const view=row?(row.readonly_tabs!=null?parseTabs(row.readonly_tabs):[]):[...DEFAULT_VIEW];
+  // No access row yet (row is missing, or the Users & access list's LEFT JOIN gave nulls): the defaults. A saved row
+  // always has hidden_tabs; its readonly_tabs is what the administrator chose.
+  const view=row?.hidden_tabs!=null?parseTabs(row.readonly_tabs):[...DEFAULT_VIEW];
   return {role:row?.role||DEFAULT_ROLE,hiddenTabs,readOnlyTabs:view.filter(k=>viewTabs.includes(k)&&!hiddenTabs.includes(k)),version:row?.version||0};};
  return {
   // Role and closed tabs of one account (auth_users id, e.g. "windows:ceg-ukr\\olena").

@@ -2,6 +2,11 @@
 
 Newest first. Each entry says what changed for users, then technical notes.
 
+## 2026-12-10 — Users & access: new people show as View only (they were shown as Open)
+- **Fix:** Users & access showed a person who had never been set up with Project overview and Team as **Open**, although CEG One treated them as **View only**. The first change the administrator made in that row (role, Chat, any tab) then saved Open for real. The screen now shows View only for them, and a change keeps it.
+- People already saved as Open this way stay Open: check the rows of recent people and set View only where it belongs.
+- Technical: `shape()` in `access.mjs` takes the defaults when there is no access row — `list()` joins `auth_users` to `access`, so the row given was never empty and `readonly_tabs` null read as "none".
+
 ## 2026-12-10 — the customer's schedule dates in the element list (Shop Card to L/T)
 - **Project window → Excel files → + Add Schedule Excel:** a third kind of file beside Production and Plates — the customer's schedule with a date for each control number (Samsung: "Taylor 1 FAB 2 – Shop Card Schedule by PID", column *Shop Card to L/T*). Its rows are not elements: the Production Excel stays the element list.
 - **Element list:** a project with a Schedule file gets a column after Control No, named like the file's date column ("Shop Card to L/T", *Customer*), with the date of each control number; sort and filter it like any column. Projects without a Schedule file show no such column. A mark grouped into one row shows its earliest date, +n for the others.
