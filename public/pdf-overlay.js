@@ -76,7 +76,7 @@ export function createPdfOverlay({formatDate=x=>x,api=null}={}){
    <label>Page <input type="number" min="1" value="1" data-ov-page></label><span data-ov-pages class="muted"></span>
    <label>View <select data-ov-mode><option value="diff">Overlay: red = only A, blue = only B</option><option value="fade">B over A (slider)</option><option value="a">Only A</option><option value="b">Only B</option></select></label>
    <label data-ov-fade-label hidden>B <input type="range" min="0" max="100" value="50" data-ov-fade></label>
-   <label>Zoom <select data-ov-zoom><option value="fit">Fit width</option><option value="1">100%</option><option value="2">200%</option><option value="3">300%</option></select></label>
+   <label>Zoom <select data-ov-zoom><option value="fit">Fit width</option><option value="1">100%</option><option value="2">200%</option><option value="3">300%</option><option value="custom" hidden>—</option></select></label>
    <label title="Move B to line it up with A (pixels)">Shift B <input type="number" value="0" step="1" data-ov-dx aria-label="Shift B right"> <input type="number" value="0" step="1" data-ov-dy aria-label="Shift B down"></label>
    ${api?'<button type="button" class="tool-button" data-mk-toggle aria-pressed="false">✎ Mark up</button>':''}</div>
   <div class="markup-bar" data-mk-bar hidden>
@@ -95,9 +95,10 @@ export function createPdfOverlay({formatDate=x=>x,api=null}={}){
     <button type="button" class="primary small" data-mk-send>Send to chat</button></div>
    <span class="muted" data-mk-status></span></div>
   <p class="overlay-legend" data-ov-legend><span class="ov-red">■ only in A</span> <span class="ov-blue">■ only in B</span> <span>■ in both</span> <span class="muted" data-ov-status></span></p>
-  <div class="overlay-view"><div class="overlay-stage"><canvas data-ov-canvas></canvas><canvas class="markup-layer" data-mk-layer></canvas></div></div>`;
+  <div class="overlay-view" title="Mouse wheel: zoom in and out at the pointer · drag (or middle button): move the drawing"><div class="overlay-stage"><canvas data-ov-canvas></canvas><canvas class="markup-layer" data-mk-layer></canvas></div></div>`;
  document.body.append(dialog);
  const $=s=>dialog.querySelector(s),canvas=$('[data-ov-canvas]'),layer=$('[data-mk-layer]'),view=$('.overlay-view'),status=$('[data-ov-status]'),mkStatus=$('[data-mk-status]'),text=$('[data-mk-text]');
+ let lastScale=1,customScale=null,pendingScale=null,zoomTimer=null;
  let files=[],docs=new Map(),turn=0,ctx0={mark:'',code:'',category:''},shapes=[],tool='',current=null,people=null;
  $('[data-ov-close]').onclick=()=>dialog.close();
  const doc=async href=>{if(!docs.has(href)){const lib=await loadPdfjs();docs.set(href,lib.getDocument({url:href,isEvalSupported:false,standardFontDataUrl:'/vendor/standard_fonts/'}).promise);}return docs.get(href);};
@@ -110,7 +111,8 @@ export function createPdfOverlay({formatDate=x=>x,api=null}={}){
   status.textContent='Drawing…';
   try{
    const number=Number($('[data-ov-page]').value)||1,zoom=$('[data-ov-zoom]').value,first=await doc(a.href),p1=await first.getPage(Math.min(number,first.numPages)),w1=p1.getViewport({scale:1}).width;
-   const scale=zoom==='fit'?Math.max(0.5,Math.min(4,(view.clientWidth-24)/w1)):Number(zoom)*1.5;
+   const scale=customScale??(zoom==='fit'?Math.max(0.5,Math.min(4,(view.clientWidth-24)/w1)):Number(zoom==='custom'?1:zoom)*1.5);lastScale=scale;
+   const zs=$('[data-ov-zoom]');if(customScale){zs.querySelector('[value="custom"]').textContent=Math.round(scale/1.5*100)+'%';zs.value='custom';}
    const mode=$('[data-ov-mode]').value,only=mode==='a'||mode==='b';
    const [pa,pb]=await Promise.all([pageCanvas(a.href,number,scale),only&&a===b?null:pageCanvas(b.href,number,scale)]);if(my!==turn)return;
    const B=pb||pa;
@@ -124,10 +126,24 @@ export function createPdfOverlay({formatDate=x=>x,api=null}={}){
    else ctx.putImageData(mode==='a'?plain(pa.canvas):plain(B.canvas,dx,dy),0,0);
    const sizes=Math.round(pa.base.width)!==Math.round(B.base.width)||Math.round(pa.base.height)!==Math.round(B.base.height);
    status.textContent=sizes?'The two pages have different sizes — they are lined up at the top left; use Shift B if needed.':'';
-   layer.width=width;layer.height=height;layer.style.width=width+'px';layer.style.height=height+'px';paint();
+   layer.width=width;layer.height=height;for(const c of [canvas,layer]){c.style.width=width+'px';c.style.height=height+'px';}paint();
   }catch(e){if(my===turn)status.textContent='Could not draw the PDFs: '+e.message;}
  }
  for(const s of ['[data-ov-a]','[data-ov-b]','[data-ov-page]','[data-ov-mode]','[data-ov-zoom]','[data-ov-dx]','[data-ov-dy]'])$(s).onchange=draw;
+ $('[data-ov-zoom]').onchange=()=>{customScale=null;pendingScale=null;draw();};
+ // Mouse wheel: zoom at the pointer. The page is stretched at once and drawn sharp at the new size when the wheel rests.
+ view.addEventListener('wheel',e=>{if(!canvas.width)return;e.preventDefault();
+  const target=Math.max(0.3,Math.min(12,(pendingScale??lastScale)*(e.deltaY<0?1.15:1/1.15)));pendingScale=target;
+  const rect=view.getBoundingClientRect(),ox=e.clientX-rect.left,oy=e.clientY-rect.top,oldW=canvas.getBoundingClientRect().width||canvas.width;
+  const w=canvas.width*target/lastScale,h=canvas.height*target/lastScale,k=w/oldW,cx=view.scrollLeft+ox,cy=view.scrollTop+oy;
+  for(const c of [canvas,layer]){c.style.width=w+'px';c.style.height=h+'px';}
+  view.scrollLeft=cx*k-ox;view.scrollTop=cy*k-oy;
+  clearTimeout(zoomTimer);zoomTimer=setTimeout(()=>{customScale=pendingScale;pendingScale=null;draw();},250);},{passive:false});
+ // Drag the drawing to move it (left button when no markup tool is on; the middle button always).
+ view.addEventListener('pointerdown',e=>{if(!(e.button===1||(e.button===0&&!tool)))return;if(e.target.closest('textarea,input,button,select'))return;
+  e.preventDefault();const sx=e.clientX,sy=e.clientY,l=view.scrollLeft,t=view.scrollTop;view.classList.add('panning');
+  const mv=ev=>{view.scrollLeft=l-(ev.clientX-sx);view.scrollTop=t-(ev.clientY-sy);},up=()=>{view.classList.remove('panning');window.removeEventListener('pointermove',mv);window.removeEventListener('pointerup',up);};
+  window.addEventListener('pointermove',mv);window.addEventListener('pointerup',up);});
  $('[data-ov-fade]').oninput=draw;
  $('[data-ov-mode]').addEventListener('change',()=>{$('[data-ov-legend]').hidden=$('[data-ov-mode]').value!=='diff'&&!status.textContent;});
 
@@ -249,6 +265,7 @@ export function createPdfOverlay({formatDate=x=>x,api=null}={}){
   $('[data-ov-a]').value=String(a);$('[data-ov-b]').value=String(b);$('[data-ov-page]').value='1';$('[data-ov-dx]').value='0';$('[data-ov-dy]').value='0';
   $('[data-ov-mode]').value=markup||files.length<2?'a':'diff';$('[data-ov-legend]').hidden=$('[data-ov-mode]').value!=='diff';$('[data-ov-fade-label]').hidden=true;
   showMarkup(markup);
+  customScale=null;pendingScale=null;if($('[data-ov-zoom]').value==='custom')$('[data-ov-zoom]').value='fit';
   if(!dialog.open)dialog.showModal();draw();
  };
 }

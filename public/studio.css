@@ -577,3 +577,11 @@ main>header .avatar,.profile-menu .avatar{width:36px;height:36px;border-radius:1
 /* Mark list: drag a heading to move its column; the blue line shows where it goes. */
 .element-list th[draggable="true"]{cursor:grab}.element-list th.dragging{opacity:.45}
 .element-list th.drop-left{box-shadow:inset 3px 0 0 #2f7fd0}.element-list th.drop-right{box-shadow:inset -3px 0 0 #2f7fd0}
+/* Production tab: the main table on the left, one table per group of control numbers (FAB, SUE, SUW…) on the right. */
+.register-table.with-groups{display:flex;align-items:flex-start;gap:24px;flex-wrap:wrap}
+.group-tables{display:flex;flex-direction:column;gap:16px;padding:8px 12px 16px 0;min-width:0}
+.group-table h4{margin:0 0 4px;font-size:13px;color:#173d63}.group-table h4 small{font-weight:400;color:#6b7f93;margin-left:6px}
+.register-table .category-table.compact{font-size:11px}
+.category-table.compact th,.category-table.compact td{padding:4px 9px!important}
+.category-table.compact td:nth-child(n+2),.category-table.compact th:nth-child(n+2){text-align:right;font-variant-numeric:tabular-nums}
+.overlay-view{cursor:grab}.overlay-view.panning{cursor:grabbing;user-select:none}

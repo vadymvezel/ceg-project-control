@@ -109,7 +109,7 @@ test('VOLUME belongs with the geometry columns',()=>{
 test('submittals: the SUBMITTAL column, each one with its marks and control numbers, natural order, none last',()=>{
  const rows=[{mark:'C48-1001',extra:{Submittal:'FAB SUB#10'}},{mark:'C48-1001',extra:{Submittal:'FAB SUB#2'}},{mark:'C48-1042',extra:{Submittal:'FAB SUB#2'}},{mark:'RLB-1',extra:{TYPE:'X'}}];
  assert.equal(submittalHeader(rows),'Submittal');assert.equal(submittalHeader([{extra:{'Submittals ':'x'}}]),'Submittals ');assert.equal(submittalHeader([{extra:{TYPE:'x'}}]),null);
- for(const h of ['Submittal #','SUBMITTAL NO.','Submittal Package','SUB','Sub #'])assert.equal(submittalHeader([{extra:{[h]:'x'}}]),h,h);
+ for(const h of ['Submittal #','SUBMITTAL NO.','Submittal Package','SUB','Sub #','SUB WORK'])assert.equal(submittalHeader([{extra:{[h]:'x'}}]),h,h);
  assert.equal(submittalHeader([{extra:{SUBTYPE:'x'}}]),null,'not every SUB…');assert.equal(submittalHeader([{extra:{Submitted:'x'}}]),null,'a Submitted date is not the submittal');
  assert.deepEqual(submittalList(rows,'Submittal'),[{value:'FAB SUB#2',rows:2,marks:2},{value:'FAB SUB#10',rows:1,marks:1},{value:'',rows:1,marks:1}]);
  assert.deepEqual(rowsOfSubmittal(rows,'Submittal','FAB SUB#2').map(r=>r.mark),['C48-1001','C48-1042']);
@@ -123,4 +123,12 @@ test('column order: yours first, new columns after, fixed ones (Mark) stay in pl
  assert.deepEqual(orderColumns(cols,['stage','controlNo']).map(c=>c.key),['mark','stage','controlNo','schedule','qty']);
  assert.deepEqual(orderColumns(cols,[]).map(c=>c.key),cols.map(c=>c.key));
  assert.deepEqual(orderColumns(cols,['mark','gone','qty']).map(c=>c.key),['mark','qty','controlNo','schedule','stage'],'a key no longer there is ignored');
+});
+
+test('groups of control numbers: their leading letters, in the order the Excel lists them',async()=>{
+ const {controlGroup,controlGroups}=await import('../public/element-columns.js');
+ assert.equal(controlGroup('FAB-01-29-0524'),'FAB');assert.equal(controlGroup(' sue-02a-10-1 '),'SUE');assert.equal(controlGroup('SUW04-12'),'SUW');
+ assert.equal(controlGroup('0524'),'');assert.equal(controlGroup(''),'');
+ const g=controlGroups([{controlNo:'SUE-01-1'},{controlNo:'FAB-01-2'},{controlNo:'SUE-02-3'},{controlNo:''}]);
+ assert.deepEqual(g.map(x=>[x.name,x.rows.length]),[['SUE',2],['FAB',1]]);
 });

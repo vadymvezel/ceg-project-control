@@ -99,6 +99,27 @@ export function modellersOf(keys,assignments){const names=new Set();let none=0;f
 
 // Submittals (Samsung: FAB SUB#1, SUE SUB#3…): the SUBMITTAL column of the Production Excel, one per control number.
 // The Production tab and the Mark list can be narrowed to one submittal; '' in a row is "no submittal".
+// Each person's own view of the element lists, kept on the server (setting elementList): hidden columns, the order of
+// the columns of each list, and the column filters of each project / list / category ("26545|production|excel:52x52").
+export const viewKey=(code,kind,category)=>`${code}|${kind}|${category||''}`;
+export function cleanElementView(v){
+ if(!v||typeof v!=='object'||Array.isArray(v))throw new Error('The element list settings must be an object.');
+ const str=(x,n=200)=>typeof x==='string'||typeof x==='number'?String(x).slice(0,n):null,list=(a,n=300)=>Array.isArray(a)?[...new Set(a.map(x=>str(x)).filter(x=>x!=null))].slice(0,n):[];
+ const out={order:{},filters:{}};if(v.hidden!=null)out.hidden=list(v.hidden);
+ for(const k of ['production','plates'])if(Array.isArray(v.order?.[k]))out.order[k]=list(v.order[k]);
+ for(const [key,cols] of Object.entries(v.filters||{}).slice(-200)){if(!cols||typeof cols!=='object')continue;const f={};
+  for(const [col,r] of Object.entries(cols).slice(0,60)){if(!r||typeof r!=='object')continue;const rule={contains:str(r.contains,500)||'',excludes:str(r.excludes,500)||''};
+   const also=list(r.also,20).map(x=>x.slice(0,500)).filter(x=>x.trim());if(also.length)rule.also=also;if(activeRule(rule))f[String(col).slice(0,200)]=rule;}
+  if(Object.keys(f).length)out.filters[String(key).slice(0,200)]=f;}
+ return out;
+}
+// The group of a control number: its leading letters (FAB-01-29-0524 → FAB, SUE-…, SUW-…). Groups in the order the
+// Excel first lists them, with their rows; none when the control numbers do not start with letters.
+export const controlGroup=controlNo=>String(controlNo??'').trim().toUpperCase().match(/^[A-Z]+(?=[-_ ]|\d)/)?.[0]||'';
+export function controlGroups(rows){
+ const by=new Map();for(const r of rows||[]){const g=controlGroup(r.controlNo);if(!g)continue;if(!by.has(g))by.set(g,[]);by.get(g).push(r);}
+ return [...by].map(([name,list])=>({name,rows:list}));
+}
 // Your own order of the columns (keys); fixed columns (Mark) stay where they are, the others follow the order and
 // columns not in it (new ones) keep their place after the ones you placed.
 export function orderColumns(cols,order){
@@ -106,8 +127,8 @@ export function orderColumns(cols,order){
  const movable=cols.filter(c=>!c.fixed),sorted=movable.map((c,i)=>({c,i})).sort((a,b)=>(at.has(a.c.key)?at.get(a.c.key):order.length+a.i)-(at.has(b.c.key)?at.get(b.c.key):order.length+b.i)).map(x=>x.c);
  let j=0;return cols.map(c=>c.fixed?c:sorted[j++]);
 }
-// Read by its letters: SUBMITTAL, Submittals, Submittal #, SUBMITTAL NO., Submittal package, SUB, SUB #.
-export const submittalHeader=rows=>extraHeaders(rows).find(h=>/^(SUBMITTAL|SUBS?$|SUBNO$)/.test(String(h).toUpperCase().replace(/[^A-Z]/g,'')))||null;
+// Read by its letters: SUBMITTAL, Submittals, Submittal #, SUBMITTAL NO., Submittal package, SUB, SUB #, SUB WORK.
+export const submittalHeader=rows=>extraHeaders(rows).find(h=>/^(SUBMITTAL|SUBS?$|SUBNO$|SUBWORKS?$)/.test(String(h).toUpperCase().replace(/[^A-Z]/g,'')))||null;
 const submittalOf=(r,head)=>String(r?.extra?.[head]??'').trim();
 // [{value, rows (control numbers), marks}] in natural order (SUB#2 before SUB#10); "no submittal" ('') last.
 export function submittalList(rows,head){

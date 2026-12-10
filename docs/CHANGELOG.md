@@ -2,9 +2,20 @@
 
 Newest first. Each entry says what changed for users, then technical notes.
 
+## 2026-12-10 — Production tab: a table per group (FAB, SUE, SUW); PDF viewer zooms with the mouse wheel
+- **Production tab**: beside the main table, one table per group of control numbers, **General — FAB / SUE / SUW** (the letters a control number starts with), each with its categories and a TOTAL row: Total, Drawn, Remain, Checked UKR, Ready, Checked USA, OVV checked, Submitted, counted like the main table. They follow the submittal chosen above and the search box. Shown when the Production Excel has two groups or more.
+- **PDF viewer (Mark up / Overlay)**: the **mouse wheel zooms** in and out at the pointer; the page is drawn sharp at the new size as soon as the wheel rests, and the Zoom box shows the percentage. **Drag** the drawing to move it (left button when no markup tool is on, the middle button always). Choosing Fit width, 100 %, 200 % or 300 % works as before; each new drawing opens at its usual size.
+- Technical: `controlGroup`, `controlGroups` in `public/element-columns.js`; `groupTables()` in `public/elements.js`; wheel and drag in `public/pdf-overlay.js`.
+
 ## 2026-12-10 — Sheets: Fill from Production of all categories no longer freezes the page
 - Filling a sheet with every control number (All categories, 3122 rows) froze the window: each new cell below the drawn rows redrew the whole sheet. Now a fill, a paste or others' changes redraw once; 3122 rows take about a second.
 - Technical: `updateMany` in `public/sheets.js`.
+
+## 2026-12-10 — Element window: filters of each category; your columns and filters follow you
+- **Column filters belong to the category** they were set in (and to the list: Mark list or Plates, and the project): a filter on 52x52 COLUMN no longer empties 48x48 COLUMN. Going back to a category shows its filters again.
+- **Your view is yours, on every computer**: hidden columns, the order of the columns and the filters of each category are kept on the server for each person (not in the browser any more). Colleagues keep their own. The first time, what this browser had kept is taken over. Columns ▾ → Default resets columns; ✕ Clear column filters clears the filters of the category shown.
+- The submittal buttons also come from a column named **SUB WORK** (the Samsung Production Excel).
+- Technical: setting `elementList` in `prefs.mjs` (up to 64 KB), checked by `cleanElementView` in `public/element-columns.js`; filters are kept by `viewKey(code, list, category)`.
 
 ## 2026-12-10 — Element window: move columns; choose what Fill from Production fills; the dates file in the header; more names of the submittal column
 - **Fill from Production** asks which columns to fill: Mark, Control No (always: rows are found by it), Category, Type, Stage, Qty, the customer's date, Location, Product Code, Submittal, PDF. Each goes in its own column with its heading in row 1, in that order; your last choice is remembered in this browser. Pressed again, a column already in the sheet (same heading) is updated and a newly chosen one goes right of the used columns, so notes are never written over. A sheet with other headings in row 1 is filled only when it has a Control No column. Technical: `fillFromRows(valueOf, lastRow, lastCol, rows, fields)` in `public/sheets.js`.

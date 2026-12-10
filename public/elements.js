@@ -3,7 +3,7 @@ import {createSheetView} from './sheets.js';
 import {withFolderStages} from './project-info-data.js';
 import {matchElementCategories,elementStage,elementReady,excelCategories} from './project-data.js';
 import {controlKey} from './element-files.js';
-import {filterByColumns,columnValues,activeRule,addTerm,sortRows,nextSort,folderLocations,isRedmark,categoryNav,extraHeaders,typeHeader,assignKey,treeGroups,modellersOf,geometryExtras,submittalHeader,submittalList,rowsOfSubmittal,orderColumns} from './element-columns.js';
+import {filterByColumns,columnValues,activeRule,addTerm,sortRows,nextSort,folderLocations,isRedmark,categoryNav,extraHeaders,typeHeader,assignKey,treeGroups,modellersOf,geometryExtras,submittalHeader,submittalList,rowsOfSubmittal,orderColumns,viewKey,controlGroups} from './element-columns.js';
 import {moveInOrder} from './chat-order.js';
 const isRedmarkPath=path=>isRedmark({dir:String(path||'').split('/').slice(0,-1).join('/')});
 const escape=value=>String(value??'').replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
@@ -25,6 +25,13 @@ const geometry=['depth','width','length','weight'],defaultHidden=['group',...geo
 const orderKey=k=>'ceg.elementColumns.order.'+k,loadOrder=k=>{try{const v=JSON.parse(localStorage.getItem(orderKey(k)));if(Array.isArray(v))return v.map(String);}catch{}return [];};
 const loadHidden=()=>{try{const v=JSON.parse(localStorage.getItem(hiddenKey));if(Array.isArray(v))return new Set(v);}catch{}return new Set(defaultHidden);};
 export function createElementDialog({api,getMode,formatDate,onOpenChat,canMove=()=>false,canEdit=()=>true,openOverlay=null}) {
+ // Your view (hidden and moved columns, filters of each category), kept on the server for you; read once. The first
+ // time it starts from what this browser kept before.
+ let view=null,viewTimer=null;
+ const loadView=async()=>{if(view)return view;let v=null;try{v=(await api('/api/prefs')).elementList||null;}catch{}
+  if(!v){v={order:{},filters:{}};try{const h=JSON.parse(localStorage.getItem(hiddenKey));if(Array.isArray(h))v.hidden=h;}catch{}for(const k of ['production','plates']){const o=loadOrder(k);if(o.length)v.order[k]=o;}}
+  v.order=v.order||{};v.filters=v.filters||{};return view=v;};
+ const saveView=()=>{clearTimeout(viewTimer);viewTimer=setTimeout(()=>api('/api/prefs',{key:'elementList',value:view}).catch(()=>{}),600);};
  const dialog=document.querySelector('#elementDialog'),body=document.querySelector('#elementBody'),source=document.querySelector('#elementSource'),footer=document.querySelector('#elementFooter');
  document.querySelector('#closeElements').onclick=()=>dialog.close();let sequence=0,sheetView=null;
  // An open sheet stops asking for changes when the window closes.
@@ -39,7 +46,7 @@ export function createElementDialog({api,getMode,formatDate,onOpenChat,canMove=(
   // Zoho (stages), the project's Production Excel with the drawing PDFs and ticks, comments (→ chat) and notes (stay here).
   let [data,reg,talk0]=await Promise.all([api('/api/elements?code='+q).catch(error=>({available:false,reason:error.message,items:[],categories:[]})),
    api('/api/element-files/register?code='+q).catch(()=>null),api('/api/chat/element-notes?code='+q).catch(()=>({notes:{},comments:{}}))]);
-  const [people,sheetList0]=await Promise.all([api('/api/dialogs/users').catch(()=>[]),api('/api/sheets?code='+q).catch(()=>[])]);let sheetList=sheetList0;
+  const [people,sheetList0]=await Promise.all([api('/api/dialogs/users').catch(()=>[]),api('/api/sheets?code='+q).catch(()=>[]),loadView()]);let sheetList=sheetList0;
   sheetView?.destroy();sheetView=null;
   let talk=talk0;
   if(turn!==sequence||!dialog.open)return;
@@ -71,7 +78,7 @@ export function createElementDialog({api,getMode,formatDate,onOpenChat,canMove=(
   if(search){query=search;tab='elements';}
   // Geometry of this list: the size columns and the Excel's VOLUME; hidden with them while all of them are hidden.
   const geometryCols=[...geometry,...(excel?geometryExtras(extraHeaders(reg.rows)):[])],defaults=[...defaultHidden,...geometryCols.filter(k=>!geometry.includes(k))];
-  let filters={},hidden=loadHidden(),popup=null,catSort={key:null,dir:'desc'},listSort={key:null,dir:'desc'};
+  let filters={},filtersKey=null,hidden=view.hidden?new Set(view.hidden):new Set(defaultHidden),popup=null,catSort={key:null,dir:'desc'},listSort={key:null,dir:'desc'};
   if(geometry.every(k=>hidden.has(k)))for(const k of geometryCols)hidden.add(k);
   const arrow=(sort,key)=>sort.key===key?(sort.dir==='desc'?' ▼':' ▲'):'';
   // One matching category opens its element list; several (Columns (FAB), Columns (SUE)…) are the ones ticked in the totals.
@@ -88,6 +95,7 @@ export function createElementDialog({api,getMode,formatDate,onOpenChat,canMove=(
   // Drawn has no "(remaining)" (the Remaining column shows it); OVV checked and Submitted keep it.
   const totals=rows=>({total:rows.length,drawn:sum(rows,'drawn'),remaining:sum(rows,'drawn')==null?null:rows.length-sum(rows,'drawn'),checkedUkr:sum(rows,'checkedUkr'),
    ready:rows.some(row=>row.checkedUkr==null)?null:rows.filter(elementReady).length,checkedUsa:sum(rows,'checkedUsa'),ovv:rows.filter(row=>flags[markOf(row)]?.ovv?.on).length,jobUse:sum(rows,'jobUse')});
+  const categoryLabels={total:'Total',drawn:'Drawn',remaining:'Remain',checkedUkr:'Checked UKR',ready:'Ready',checkedUsa:'Checked USA',ovv:'OVV checked',jobUse:'Submitted'};
   const categoryKeys=['total','drawn','remaining','checkedUkr','ready','checkedUsa','ovv','jobUse'],withRemaining=new Set(['checkedUkr','ovv','jobUse']);
   const cells=summary=>categoryKeys.map(key=>{const remaining=withRemaining.has(key)&&summary[key]!=null?summary.total-summary[key]:null;return `<td>${value(summary[key])}${remaining==null?'':` <span class="ticket-remaining" title="Remaining = total minus this count">(${remaining})</span>`}</td>`;}).join('');
   // The mark is the element name without the project number (26535_T-003 → T-003).
@@ -113,6 +121,15 @@ export function createElementDialog({api,getMode,formatDate,onOpenChat,canMove=(
      const o={mark:r.mark,controlNo:r.controlNo,category:r.category||'',type:typeHead?r.extra?.[typeHead]||'':'',stage:z?elementStage(z).label:'Not in Zoho',qty:r.count??'',
       date:d.date||'',submittal:sub?r.extra?.[sub]||'':'',pdf:r.pdf?.label||(drawings.available?'No PDF':'')};
      for(const x of sch?.extras||[])o['sch:'+x.field]=d[x.field]||'';return o;})};};
+  // Production tab, right side: one table per group of control numbers (FAB, SUE, SUW…), its categories and total, for
+  // the submittal chosen above; the same counting as the main table. Shown when the Excel has two groups or more.
+  function groupTables(){
+   if(!excel||kind!=='production')return '';const groups=controlGroups(prodRows());if(groups.length<2)return '';
+   const qq=query.toLowerCase().trim();
+   return `<div class="group-tables">${groups.map(g=>{const gc=excelCategories(g.rows,data.items,data.available);if(folderStages)gc.items=withFolderStages(gc.items,g.rows);
+    const items=gc.items.filter(item=>!qq||`${item.name} ${item.category} ${item.status}`.toLowerCase().includes(qq)),list=gc.categories.filter(c=>items.some(i=>i.categoryId===c.id));
+    return `<section class="group-table"><h4>General — ${escape(g.name)} <small>${g.rows.length} control no.</small></h4><table class="category-table compact"><thead><tr><th>Category</th>${categoryKeys.map(k=>`<th>${escape(categoryLabels[k]||k)}</th>`).join('')}</tr></thead>
+     <tbody>${list.map(c=>`<tr><td>${escape(c.name)}</td>${cells(totals(items.filter(i=>i.categoryId===c.id)))}</tr>`).join('')}</tbody><tfoot><tr><th>TOTAL</th>${cells(totals(items))}</tr></tfoot></table></section>`;}).join('')}</div>`;}
   function listRows(){
    // Plates: one row per plate of the Plates Excel (its TYPES is the category); keyed by mark (no control numbers).
    if(kind==='plates')return plateRows().map(r=>({mark:r.mark,controlNos:[],dates:[],keys:[assignKey(r.mark,'')],type:'',count:r.count,group:r.category,catId:'excel:'+(String(r.category||'').trim()||'—'),description:r.description,extra:r.extra||{},pdf:r.pdf,histories:[],zoho:zohoByKey.get(keyOf(r.mark))||null}));
@@ -195,19 +212,23 @@ export function createElementDialog({api,getMode,formatDate,onOpenChat,canMove=(
   let columns=buildColumns(),byKey={};const valuesOf=(r,k)=>byKey[k]?byKey[k].vals(r):[];
   const setColumns=()=>{columns=buildColumns();byKey=Object.fromEntries(columns.map(c=>[c.key,c]));};setColumns();
   // Mark list ⇄ Plates: each list has its own categories; filters, sorting, grouping and the category start fresh.
-  function setKind(k){if(k===kind)return;kind=k;cats=k==='plates'?plateCats:prodCats;category='';filters={};listSort={key:null,dir:'desc'};limit=500;groupMode='';grouped=false;openGroups=new Set();
+  function setKind(k){if(k===kind)return;kind=k;cats=k==='plates'?plateCats:prodCats;category='';listSort={key:null,dir:'desc'};limit=500;groupMode='';grouped=false;openGroups=new Set();
    body.querySelector('#elementGroup').value='';categorySelect.innerHTML=`<option value="">All categories</option>${cats.categories.map(item=>`<option value="${escape(item.id)}">${escape(item.name)}</option>`).join('')}`;setColumns();}
-  const shownColumns=()=>orderColumns(columns,loadOrder(kind)).filter(c=>c.fixed||!hidden.has(c.key));
-  const moveColumn=(from,to,after)=>{const keys=orderColumns(columns,loadOrder(kind)).filter(c=>!c.fixed).map(c=>c.key);
-   try{localStorage.setItem(orderKey(kind),JSON.stringify(moveInOrder(keys,from,to,after)));}catch{}render();};
-  const saveHidden=()=>{try{localStorage.setItem(hiddenKey,JSON.stringify([...hidden]));}catch{}};
+  const shownColumns=()=>orderColumns(columns,view.order[kind]).filter(c=>c.fixed||!hidden.has(c.key));
+  const moveColumn=(from,to,after)=>{const keys=orderColumns(columns,view.order[kind]).filter(c=>!c.fixed).map(c=>c.key);
+   view.order[kind]=moveInOrder(keys,from,to,after);saveView();render();};
+  // Column filters belong to one category of one list: switching category shows that category's own filters.
+  const syncFilters=()=>{if(filtersKey){const j=JSON.stringify(filters),was=JSON.stringify(view.filters[filtersKey]||{});
+    if(j!==was){if(j==='{}')delete view.filters[filtersKey];else view.filters[filtersKey]=JSON.parse(j);saveView();}}
+   const k=viewKey(code,kind,category);if(k!==filtersKey){filtersKey=k;filters=JSON.parse(JSON.stringify(view.filters[k]||{}));}};
+  const saveHidden=()=>{view.hidden=[...hidden];saveView();};
   function rowTint(r){const s=r.zoho?elementStage(r.zoho).key:'none';return s!=='none'?s:r.pdf?pdfTint[r.pdf.status]||'none':'none';}
   // Rows before the column filters: Zoho category, Zoho status and the search box.
   function baseRows(){const qq=query.toLowerCase().trim();
    return listRows().filter(r=>(!category||r.catId===category)&&(selectedMetric==='total'||(folderStages?stageByMark.get(keyOf(r.mark))?.[selectedMetric]:r.zoho?.[selectedMetric])===true)
     &&(!qq||`${r.mark} ${r.controlNos.join(' ')} ${r.group} ${r.description||''} ${r.zoho?.category||''} ${r.zoho?.status||''}`.toLowerCase().includes(qq)));}
   function render(){
-   closePopup();
+   closePopup();syncFilters();
    body.querySelectorAll('[data-register-tab]').forEach(button=>button.classList.toggle('selected',button.dataset.registerTab===(tab==='elements'&&kind==='plates'?'plates':tab)));
    const plates=kind==='plates';body.querySelector('#elementGroup').hidden=!excel||plates;geometryButton.hidden=!excel||plates;
    // A sheet tab: the grid instead of the list (its own toolbar; it saves and refreshes by itself).
@@ -228,7 +249,8 @@ export function createElementDialog({api,getMode,formatDate,onOpenChat,canMove=(
     const qq=query.toLowerCase().trim(),all=cats.items.filter(item=>(!qq||`${item.name} ${item.category} ${item.status}`.toLowerCase().includes(qq)));
     const catCols=[['name','Category'],['total','Total'],['drawn','Drawn'],['remaining','Remaining'],['checkedUkr','Checked UKR'],['ready','Ready'],['checkedUsa','Checked USA'],['ovv','OVV checked'],['jobUse','Submitted']];
     const categories=sortRows(cats.categories.filter(item=>all.some(element=>element.categoryId===item.id)).map(item=>({item,sum:totals(all.filter(element=>element.categoryId===item.id))})),catSort.key,catSort.dir,(c,k)=>k==='name'?c.item.name:c.sum[k]);
-    table.innerHTML=`<table class="category-table"><thead><tr><th><span class="sr-only">Include in total</span></th>${catCols.map(([k,l])=>`<th><button type="button" class="sort-head${catSort.key===k?' on':''}" data-sort-cat="${k}" title="Sort by ${l}: largest first, then smallest first">${l}${arrow(catSort,k)}</button></th>`).join('')}</tr></thead><tbody>${categories.map(({item,sum})=>`<tr><td><input type="checkbox" class="category-check" data-category-id="${escape(item.id)}" aria-label="Include ${escape(item.name)} in total" ${selected.has(item.id)?'checked':''}></td><td><button class="category-link" type="button" data-open-category="${escape(item.id)}">${escape(item.name)} ↗</button></td>${cells(sum)}</tr>`).join('')||'<tr><td colspan="9" class="empty">No matching categories</td></tr>'}</tbody><tfoot><tr><th colspan="2">SELECTED TOTAL</th>${cells(totals(all.filter(item=>selected.has(item.categoryId))))}</tr></tfoot></table>`;
+    table.innerHTML=`<table class="category-table"><thead><tr><th><span class="sr-only">Include in total</span></th>${catCols.map(([k,l])=>`<th><button type="button" class="sort-head${catSort.key===k?' on':''}" data-sort-cat="${k}" title="Sort by ${l}: largest first, then smallest first">${l}${arrow(catSort,k)}</button></th>`).join('')}</tr></thead><tbody>${categories.map(({item,sum})=>`<tr><td><input type="checkbox" class="category-check" data-category-id="${escape(item.id)}" aria-label="Include ${escape(item.name)} in total" ${selected.has(item.id)?'checked':''}></td><td><button class="category-link" type="button" data-open-category="${escape(item.id)}">${escape(item.name)} ↗</button></td>${cells(sum)}</tr>`).join('')||'<tr><td colspan="9" class="empty">No matching categories</td></tr>'}</tbody><tfoot><tr><th colspan="2">SELECTED TOTAL</th>${cells(totals(all.filter(item=>selected.has(item.categoryId))))}</tr></tfoot></table>${groupTables()}`;
+    table.classList.toggle('with-groups',!!table.querySelector('.group-tables'));
     table.querySelectorAll('[data-sort-cat]').forEach(b=>b.onclick=()=>{catSort=nextSort(catSort,b.dataset.sortCat);render();});
     table.querySelectorAll('[data-category-id]').forEach(box=>box.onchange=()=>{box.checked?selected.add(box.dataset.categoryId):selected.delete(box.dataset.categoryId);render();});
     table.querySelectorAll('[data-open-category]').forEach(button=>button.onclick=()=>{category=button.dataset.openCategory;categorySelect.value=category;tab='elements';selectedMetric='total';metricSelect.value='total';render();});
@@ -324,7 +346,7 @@ export function createElementDialog({api,getMode,formatDate,onOpenChat,canMove=(
    popup.innerHTML=`<h4>Show / hide columns</h4>${columns.filter(c=>!c.fixed).map(c=>`<label class="columns-item"><input type="checkbox" data-show-col="${c.key}" ${hidden.has(c.key)?'':'checked'}> ${escape(c.label)}${c.sub?` <small>${escape(c.sub)}</small>`:''}</label>`).join('')}<div class="colfilter-buttons"><button type="button" class="tool-button" data-cols-default>Default</button><button type="button" class="primary small" data-cols-close>Close</button></div>`;
    dialog.append(popup);
    popup.querySelectorAll('[data-show-col]').forEach(box=>box.onchange=()=>{box.checked?hidden.delete(box.dataset.showCol):hidden.add(box.dataset.showCol);saveHidden();const keep=popup;popup=null;render();popup=keep;dialog.append(keep);});
-   popup.querySelector('[data-cols-default]').onclick=()=>{hidden=new Set(defaults);saveHidden();try{localStorage.removeItem(orderKey(kind));}catch{}render();};popup.querySelector('[data-cols-close]').onclick=closePopup;
+   popup.querySelector('[data-cols-default]').onclick=()=>{hidden=new Set(defaults);saveHidden();delete view.order[kind];saveView();render();};popup.querySelector('[data-cols-close]').onclick=closePopup;
    popup.onkeydown=e=>{if(e.key==='Escape'){e.preventDefault();e.stopPropagation();closePopup();}};
    place(popup,anchor);
   }

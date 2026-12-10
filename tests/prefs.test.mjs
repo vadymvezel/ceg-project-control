@@ -40,3 +40,13 @@ test('channel order: kept per person, checked, applied with new channels after t
  assert.deepEqual(moveInOrder(['3','5','7','9'],'3','7',true),['5','7','3','9'],'dropped after the target');
  assert.deepEqual(moveInOrder(['3','5'],'3','3'),['3','5'],'onto itself: unchanged');
 });
+
+test('element list view: hidden and moved columns and the filters of each category, per person, checked',async()=>{
+ const {viewKey}=await import('../public/element-columns.js');
+ const s=await newStore(),prefs=createPrefs(s),k48=viewKey('26545','production','excel:48x48 COLUMN'),k52=viewKey('26545','production','excel:52x52 COLUMN');
+ assert.equal(k48,'26545|production|excel:48x48 COLUMN');
+ await prefs.set('w:olena','elementList',{hidden:['group','depth'],order:{production:['stage','controlNo'],other:['x']},filters:{[k48]:{'x:SUB WORK':{contains:'FAB SUB1',excludes:''}},[k52]:{qty:{contains:'',excludes:''}}},junk:1});
+ assert.deepEqual((await prefs.get('w:olena')).elementList,{hidden:['group','depth'],order:{production:['stage','controlNo']},filters:{[k48]:{'x:SUB WORK':{contains:'FAB SUB1',excludes:''}}}},'empty filters and unknown parts dropped');
+ assert.deepEqual(await prefs.get('w:ivan'),{},'another person has their own');
+ await assert.rejects(prefs.set('w:olena','elementList',['x']),e=>e.status===400);
+});
