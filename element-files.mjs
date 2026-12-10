@@ -4,7 +4,7 @@
 // public/element-files.js. Every change is written to the events log.
 import {createHash} from 'node:crypto';
 import {readWorkbook} from './xlsx.mjs';
-import {parseElementWorkbook,summarizeRows,fileKinds,fileStatuses,maxFileBytes,isPlaceholderMark,markHistories,parseProjectFolders} from './public/element-files.js';
+import {parseElementWorkbook,summarizeRows,fileKinds,fileStatuses,maxFileBytes,isPlaceholderMark,markHistories,parseProjectFolders,scheduleDates} from './public/element-files.js';
 import {drawingStages,markKey,productionFolder,scanDrawings,matchDrawings,safePdfPath,defaultProjectsRoot,projectRoots,listFolders,planMoves,moveDrawing,replaceDrawing,asidePath} from './drawings.mjs';
 import {randomUUID} from 'node:crypto';
 import {readFile,stat} from 'node:fs/promises';
@@ -50,7 +50,7 @@ export function createElementFiles(store,{projectsRoot=process.env.CEG_DRAWINGS_
    const rows=await db.all('SELECT id,code,kind,name,size,sha256,row_count,columns_json,summary_json,status,uploaded_by,uploaded_at,version FROM element_files WHERE code=? ORDER BY kind,uploaded_at DESC,id DESC',code);
    return {files:rows.map(shape),kinds:fileKinds};},
   // data: the file as base64. The rows are read now; a file that cannot be read is refused with the reason.
-  async upload(mode,{by,code,kind,name,data}){await known(mode,code);if(!fileKinds[kind])throw bad('Choose Production or Plates');
+  async upload(mode,{by,code,kind,name,data}){await known(mode,code);if(!fileKinds[kind])throw bad('Choose Production, Plates or Schedule');
    const raw=String(data??'').replace(/^data:[^,]*;base64,/,'');if(!raw||!/^[A-Za-z0-9+/]+={0,2}$/.test(raw))throw bad('The file could not be read');
    const buf=Buffer.from(raw,'base64');if(buf.length>maxFileBytes)throw bad('The Excel file must be under 15 MB');
    const file=cleanName(name);if(!/\.(xlsx|xlsm)$/i.test(file))throw bad(/\.xls$/i.test(file)?'This is an old .xls workbook. Save it as .xlsx in Excel and add it again.':'Choose an Excel file (.xlsx or .xlsm)');
@@ -88,15 +88,22 @@ export function createElementFiles(store,{projectsRoot=process.env.CEG_DRAWINGS_
    const files=await db.all("SELECT id,name,status,rows_json FROM element_files WHERE code=? AND kind='production' AND status<>'inactive' ORDER BY id",code);
    const active=files.find(f=>f.status==='active');
    const flags={};for(const r of await db.all('SELECT element,flag,value,updated_by,updated_at,version FROM element_flags WHERE code=? ORDER BY element,flag',code))(flags[r.element]??={})[r.flag]={on:!!Number(r.value),by:r.updated_by,at:r.updated_at,version:Number(r.version)};
-   const assignments=await api.assignments(code);
-   if(!active)return {file:null,rows:[],flags,assignments,flagNames:elementFlags,drawings:{available:false,reason:'Add the Production Excel (from Revit) to see the element list with control numbers and mark history.'}};
+   const assignments=await api.assignments(code),schedule=await api.schedule(code);
+   if(!active)return {file:null,rows:[],flags,assignments,schedule,flagNames:elementFlags,drawings:{available:false,reason:'Add the Production Excel (from Revit) to see the element list with control numbers and mark history.'}};
    const rows=JSON.parse(active.rows_json),history=markHistories(files.map(f=>JSON.parse(f.rows_json)));
    const last=files.length>1?JSON.parse(files[files.length-2].rows_json):[];
    const now=new Set(rows.map(r=>r.controlNo).filter(Boolean)),removed=files[files.length-1]===active?last.filter(r=>r.controlNo&&!now.has(r.controlNo)&&!isPlaceholderMark(r.mark)).length:0;
    const drawings=await api.drawings(code);
    const pdf=drawings.available?matchDrawings(rows.map(r=>r.mark),drawings.files):{};
-   return {file:{id:active.id,name:active.name},removed,rows:rows.map(r=>({...r,history:r.controlNo?history[r.controlNo]||[]:[],pdf:pdf[r.mark]||null})),flags,assignments,flagNames:elementFlags,
+   return {file:{id:active.id,name:active.name},removed,schedule,rows:rows.map(r=>({...r,history:r.controlNo?history[r.controlNo]||[]:[],pdf:pdf[r.mark]||null})),flags,assignments,flagNames:elementFlags,
     drawings:{available:drawings.available,reason:drawings.reason||'',folder:drawings.dir||'',files:drawings.files?.length||0,scannedAt:drawings.at||null}};},
+  // The customer's dates by control number from the Active Schedule file: {file, label (its date heading, such as
+  // "Shop Card to L/T"), dates:{CONTROL NO: {date, was}}}; was = the date in the file added before it, when it changed.
+  // null when the project has no Schedule file (the column then does not show).
+  async schedule(code){const files=await db.all("SELECT id,name,status,rows_json,columns_json FROM element_files WHERE code=? AND kind='schedule' AND status<>'inactive' ORDER BY id",code);
+   const i=files.findIndex(f=>f.status==='active');if(i<0)return null;const f=files[i],prev=i>0?JSON.parse(files[i-1].rows_json):null;
+   const label=JSON.parse(f.columns_json||'[]').find(c=>c.field==='date')?.header||'Date';
+   return {file:{id:f.id,name:f.name},label,dates:scheduleDates(JSON.parse(f.rows_json),prev)};},
   // The drawing PDFs of a project (cached for a minute). Read only: nothing is ever written to the share.
   async drawings(code){const hit=scans.get(code);if(hit&&Date.now()-hit.time<60000)return hit;
    const where=await roots();let dir=null;try{dir=await productionFolder(where,code);}catch{}

@@ -20,12 +20,12 @@ export async function loadProjectRegisters({project,api,container,formatMinutes,
  ]);
 }
 
-// Excel files of the element register (Production from Revit, Plates), like Product Schedule's "Data — Files":
+// Excel files of the element register (Production from Revit, Plates, the customer's Schedule of dates), like Product Schedule's "Data — Files":
 // add a file, see which one is Active, set older ones Outdated / Inactive, download the original, remove it.
 const fileStatusLabel={active:'Active',outdated:'Outdated',inactive:'Inactive'};
 const fileSize=n=>n<1024?n+' B':n<1048576?(n/1024).toFixed(1)+' KB':(n/1048576).toFixed(1)+' MB';
 export function elementFilesHtml(result,{canEdit=true,formatDate=x=>x}={}){
- const kinds=result.kinds||{production:'Production',plates:'Plates'};
+ const kinds=result.kinds||{production:'Production',plates:'Plates',schedule:'Schedule'};
  return Object.entries(kinds).map(([kind,label])=>{const files=(result.files||[]).filter(f=>f.kind===kind),active=files.find(f=>f.status==='active');
   const top=(active?.summary?.categories||[]).slice(0,8).map(c=>`${escape(c.name)} ${c.count}`).join(' · ');
   return `<div class="xl-group" data-xl-kind="${kind}"><div class="xl-head"><h4>${escape(label)}</h4>${active?`<small>Active: ${count(active.rows)} rows · ${count(active.summary?.marks)} marks${top?` · ${top}`:''}</small>`:'<small>No file yet</small>'}

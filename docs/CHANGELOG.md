@@ -2,6 +2,14 @@
 
 Newest first. Each entry says what changed for users, then technical notes.
 
+## 2026-12-10 — the customer's schedule dates in the element list (Shop Card to L/T)
+- **Project window → Excel files → + Add Schedule Excel:** a third kind of file beside Production and Plates — the customer's schedule with a date for each control number (Samsung: "Taylor 1 FAB 2 – Shop Card Schedule by PID", column *Shop Card to L/T*). Its rows are not elements: the Production Excel stays the element list.
+- **Element list:** a project with a Schedule file gets a column after Control No, named like the file's date column ("Shop Card to L/T", *Customer*), with the date of each control number; sort and filter it like any column. Projects without a Schedule file show no such column. A mark grouped into one row shows its earliest date, +n for the others.
+- **Sent again with new dates?** Add the new file: it becomes Active, the old one Outdated, and the dates follow the control number, whatever the row order. A date that moved since the previous file has an orange **↻**; its hint says the old date.
+- Dates are matched by the exact control number. The line under the list says how many control numbers have no date and how many of the schedule's are not in the Production Excel — when the customer's numbering is newer (Samsung: 03 → 03A), add the matching Production Excel.
+- Headings such as `Content.CONTROL_NUMBER` are now read by their last part (CONTROL_NUMBER), in every kind of file.
+- Technical: `fileKinds.schedule`, `parseScheduleSheet`, `excelDate`, `scheduleDates`, `controlKey` in `public/element-files.js`; `schedule(code)` in `element-files.mjs`, returned as `register().schedule` `{file, label, dates:{CONTROL NO:{date, was}}}`. Stored in `element_files` like the other kinds — no migration.
+
 ## 2026-12-10 — profile photos fill their circle in the chat list, bigger avatars
 - **Fix:** in the list of chats a profile photo was drawn a few pixels wide inside a coloured circle (the small avatars there have padding). Photos now fill the whole avatar everywhere, in its own shape. Avatars are also a little bigger: 34 px in the chat list and beside messages (was 26), 36 px in the header.
 - Technical: `.av-img` is placed over the whole avatar (`position:absolute; inset:0`) in `public/style.css`.

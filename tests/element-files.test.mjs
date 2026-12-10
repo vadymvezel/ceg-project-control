@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import {crc32,deflateRawSync} from 'node:zlib';
 import {newStore,seedPeople} from './fixtures.mjs';
 import {readWorkbook,unzip} from '../xlsx.mjs';
-import {parseElementSheet,parseElementWorkbook,canonicalHeader,summarizeRows} from '../public/element-files.js';
+import {parseElementSheet,parseElementWorkbook,canonicalHeader,summarizeRows,excelDate,scheduleDates} from '../public/element-files.js';
 import {createElementFiles,ticketMessages,ticketDone,assignmentKey} from '../element-files.mjs';
 import {createPeople} from '../people.mjs';
 import {elementFilesHtml} from '../public/project-detail.js';
@@ -93,6 +93,35 @@ test('statuses: making a file Active outdates the current one; the Active file c
  await assert.rejects(files.remove('live',{by:'you',id:a.id,version:aNow.version}),/active file/);
  const bLast=(await files.list('live',code)).files.find(f=>f.id===b.id);await files.remove('live',{by:'you',id:b.id,version:bLast.version});
  await files.remove('live',{by:'you',id:a.id,version:aNow.version});assert.equal((await files.list('live',code)).files.length,0,'the last file can go');
+});
+
+// The customer's schedule (Samsung "Shop Card Schedule by PID"): Content.* headings, Excel day numbers, a date by control number.
+const shopCards=[['Content.CONTROL_MARK','Content.CONTROL_NUMBER','PID','Content.Family','Shop Card to L/T','STATUS'],['C48-1001','FAB-01-29-0524',524,'COLUMN',46332,'ISSUED'],['C48-1001','FAB-01-28-0522',522,'COLUMN','11/13/2026',''],['C48-1042','fab-01-49-0562 ',562,'COLUMN','',''],['','','','','','']];
+
+test('Schedule: dates by control number from Excel day numbers or written dates; Content.* headings read by their last part',()=>{
+ for(const [v,d] of [[46332,'2026-11-06'],['46332.5','2026-11-06'],['11/13/2026','2026-11-13'],['2027-06-11','2027-06-11'],['2/30/2027',''],['TBD',''],['',''],[12,'']])assert.equal(excelDate(v),d,String(v));
+ assert.equal(canonicalHeader('Content.CONTROL_NUMBER'),'controlNo');assert.equal(canonicalHeader('Content.CONTROL_MARK'),'mark');assert.equal(canonicalHeader('CONTROL NO.'),'controlNo');
+ const p=parseElementWorkbook(readWorkbook(makeXlsx([{name:'PID List',rows:shopCards}])),'schedule');
+ assert.deepEqual(p.rows,[{category:'2026-11',mark:'C48-1001',controlNo:'FAB-01-29-0524',date:'2026-11-06'},{category:'2026-11',mark:'C48-1001',controlNo:'FAB-01-28-0522',date:'2026-11-13'},{category:'No date',mark:'C48-1042',controlNo:'fab-01-49-0562',date:''}]);
+ assert.deepEqual(p.columns.find(c=>c.field==='date'),{header:'Shop Card to L/T',field:'date'});
+ assert.throws(()=>parseElementSheet([['MARK','Shop Card to L/T'],['A',46332]],'schedule'),/no readable CONTROL NO/);
+ assert.throws(()=>parseElementSheet([['CONTROL NO.','STATUS'],['A','x']],'schedule'),/no date column/);
+ const was=scheduleDates([{controlNo:'A',date:'2026-12-01'},{controlNo:'b',date:'2026-12-05'},{controlNo:'C',date:'2027-01-01'}],[{controlNo:'A',date:'2026-11-20'},{controlNo:'B',date:'2026-12-05'}]);
+ assert.deepEqual(was,{A:{date:'2026-12-01',was:'2026-11-20'},B:{date:'2026-12-05'},C:{date:'2027-01-01'}},'was only when the date moved; a new control number has none');
+});
+
+test('register: the Active Schedule gives each control number its date and the one before when it moved; no Schedule, no dates',async t=>{
+ const {files,code}=await setup();if(!code)return t.skip('no project in the fixture catalog');
+ await files.upload('live',{by:'you',code,kind:'production',name:'marks.xlsx',data:b64(makeXlsx([{name:'S',rows:markList}]))});
+ assert.equal((await files.register('live',code)).schedule,null);
+ const rows=[shopCards[0],['C48-1207GL','FAB-01-26-0359',359,'COLUMN',46350,'']];
+ const first=await files.upload('live',{by:'you',code,kind:'schedule',name:'Shop Card Schedule 1.xlsx',data:b64(makeXlsx([{name:'PID List',rows}]))});
+ assert.deepEqual([first.status,first.rows],['active',1]);
+ assert.deepEqual((await files.register('live',code)).schedule,{file:{id:first.id,name:'Shop Card Schedule 1.xlsx'},label:'Shop Card to L/T',dates:{'FAB-01-26-0359':{date:'2026-11-24'}}});
+ await files.upload('live',{by:'you',code,kind:'schedule',name:'Shop Card Schedule 2.xlsx',data:b64(makeXlsx([{name:'PID List',rows:[rows[0],['C48-1207GL','FAB-01-26-0359',359,'COLUMN',46364,'']]}]))});
+ const r=await files.register('live',code);
+ assert.deepEqual(r.schedule.dates['FAB-01-26-0359'],{date:'2026-12-08',was:'2026-11-24'});assert.equal(r.file.name,'marks.xlsx','the Production file stays the element list');
+ await assert.rejects(files.upload('live',{by:'you',code,kind:'schedule',name:'marks.xlsx',data:b64(makeXlsx([{name:'S',rows:revit}]))}),/no date column/);
 });
 
 test('the files block lists both kinds; Viewers see no add / status / remove controls; names are escaped',()=>{

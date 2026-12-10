@@ -2,6 +2,7 @@ import {attachMentions,mentionPeople} from './mention.js';
 import {createSheetView} from './sheets.js';
 import {withFolderStages} from './project-info-data.js';
 import {matchElementCategories,elementStage,elementReady,excelCategories} from './project-data.js';
+import {controlKey} from './element-files.js';
 import {filterByColumns,columnValues,activeRule,addTerm,sortRows,nextSort,folderLocations,isRedmark,categoryNav,extraHeaders,typeHeader,assignKey,treeGroups,modellersOf} from './element-columns.js';
 const isRedmarkPath=path=>isRedmark({dir:String(path||'').split('/').slice(0,-1).join('/')});
 const escape=value=>String(value??'').replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
@@ -75,14 +76,20 @@ export function createElementDialog({api,getMode,formatDate,onOpenChat,canMove=(
   const zohoByKey=new Map(data.items.map(item=>[keyOf(markOf(item)),item]));
   // Modellers: who draws each control number (anyone can assign; the person gets a message and a ticket).
   let assignments=reg?.assignments||{};
+  // The customer's dates (Schedule Excel of this project, e.g. Shop Card to L/T) by control number; no file, no column.
+  const schedule=excel?reg.schedule||null:null,datesOf=list=>schedule?list.map(c=>schedule.dates[controlKey(c)]).filter(d=>d?.date):[];
+  // How well the schedule fits the Production Excel: its control numbers the list does not have (another revision of the
+  // numbering) and the list's numbers without a date. Shown under the list so a mismatch is not taken for "no date".
+  const scheduleFit=schedule?(()=>{const ours=new Set(reg.rows.map(r=>controlKey(r.controlNo)).filter(Boolean));
+   return {notInList:Object.keys(schedule.dates).filter(k=>!ours.has(k)).length,noDate:[...ours].filter(k=>!schedule.dates[k]?.date).length};})():null;
   // Rows of the list: one per control number of the Excel (or per mark when grouped), else one per Zoho element.
   function listRows(){
    if(!excel)return data.items.map(item=>({mark:markOf(item),controlNos:[],group:item.category,catId:item.categoryId,zoho:item,pdf:null,histories:[]}));
-   const rows=reg.rows.map(r=>({mark:r.mark,controlNos:r.controlNo?[r.controlNo]:[],keys:[assignKey(r.mark,r.controlNo)],type:typeHead?r.extra?.[typeHead]||'':'',count:r.count,group:r.category,catId:'excel:'+(String(r.category||'').trim()||'—'),depth:r.depth,width:r.width,length:r.length,weight:r.weight,extra:r.extra||{},pdf:r.pdf,histories:r.history?.length?[r.history]:[],zoho:zohoByKey.get(keyOf(r.mark))||null}));
+   const rows=reg.rows.map(r=>({mark:r.mark,controlNos:r.controlNo?[r.controlNo]:[],dates:datesOf(r.controlNo?[r.controlNo]:[]),keys:[assignKey(r.mark,r.controlNo)],type:typeHead?r.extra?.[typeHead]||'':'',count:r.count,group:r.category,catId:'excel:'+(String(r.category||'').trim()||'—'),depth:r.depth,width:r.width,length:r.length,weight:r.weight,extra:r.extra||{},pdf:r.pdf,histories:r.history?.length?[r.history]:[],zoho:zohoByKey.get(keyOf(r.mark))||null}));
    if(!grouped)return rows;
    const byMark=new Map();
-   for(const r of rows){const g=byMark.get(r.mark);if(!g){byMark.set(r.mark,{...r,controlNos:[...r.controlNos],keys:[...r.keys],histories:[...r.histories],pieces:1});continue;}
-    g.controlNos.push(...r.controlNos);g.keys.push(...r.keys);g.pieces++;g.count=g.count==null||r.count==null?null:g.count+r.count;
+   for(const r of rows){const g=byMark.get(r.mark);if(!g){byMark.set(r.mark,{...r,controlNos:[...r.controlNos],dates:[...r.dates],keys:[...r.keys],histories:[...r.histories],pieces:1});continue;}
+    g.controlNos.push(...r.controlNos);g.dates.push(...r.dates);g.keys.push(...r.keys);g.pieces++;g.count=g.count==null||r.count==null?null:g.count+r.count;
     for(const h of r.histories)if(!g.histories.some(x=>x.join()===h.join()))g.histories.push(h);}
    return [...byMark.values()].map(g=>({...g,count:g.count??g.pieces}));
   }
@@ -96,6 +103,11 @@ export function createElementDialog({api,getMode,formatDate,onOpenChat,canMove=(
   // A folder opens its newest PDF; the hint shows the full path, the date and how many PDFs the folder has.
   function locationHtml(p){const list=p?folderLocations(p.locations):[];if(!list.length)return `<span class="muted">${p?'Only redmarks':'—'}</span>`;
    return (mover?`<button type="button" class="cell-tool" data-move-mark="${escape(p.mark||'')}" title="Move the PDFs of this mark to another folder" aria-label="Move PDFs">⇄</button>`:'')+(openOverlay&&p.locations.length?`<button type="button" class="cell-tool" data-markup-mark="${escape(p.mark||'')}" title="Open the drawing, mark it up and send it to the chat with @someone" aria-label="Mark up the PDF">✎</button>`:'')+(openOverlay&&p.locations.length>1?`<button type="button" class="cell-tool" data-overlay-mark="${escape(p.mark||'')}" title="Lay two PDFs of this mark over each other" aria-label="Overlay PDFs">⧉</button>`:'')+list.map((f,i)=>`<a class="pdf-folder${i===0?' freshest':''}" href="${pdfHref(f.file)}" target="_blank" rel="noopener" title="${escape(f.file.path)}${f.file.modified?' · '+escape(formatDate(f.file.modified)):''}${f.count>1?` · ${f.count} PDFs in this folder`:''}">${escape(f.folder)}</a>`).join('');}
+  // A date of the customer's schedule: the earliest one of the row (a grouped mark has several, +n more); ↻ when the
+  // previous Schedule file had another date (the hint says which).
+  const day=d=>d?new Date(d+'T12:00:00Z').toLocaleDateString('en-GB',{day:'2-digit',month:'short',year:'numeric'}):'none';
+  const dateHtml=list=>{if(!list.length)return '<span class="muted">—</span>';const s=[...list].sort((a,b)=>a.date.localeCompare(b.date)),moved=s.filter(d=>'was' in d);
+   return `<span title="${escape(s.length>1?s.map(d=>day(d.date)).join(', '):'')}">${escape(day(s[0].date))}${s.length>1?` <span class="muted">+${s.length-1}</span>`:''}</span>${moved.length?` <span class="date-moved" title="${escape(moved.map(d=>`Was ${day(d.was)} in the previous schedule`).join('\n'))}">↻</span>`:''}`;};
   const tickMeta=f=>f?.on?`${f.by} · ${formatDate(f.at)}`:'';
   const tickHtml=m=>{const f=flags[m]?.ovv,k=escape(m);return `<label title="${escape(tickMeta(f)||'Not checked')}" data-tick-meta="${k}"><input type="checkbox" data-tick="${k}" aria-label="OVV checked ${k}" ${f?.on?'checked':''}></label>`;};
   const commentsHtml=m=>{const list=talk.comments[m]||[],k=escape(m);
@@ -113,6 +125,7 @@ export function createElementDialog({api,getMode,formatDate,onOpenChat,canMove=(
    {key:'mark',label:excel?'Mark':'Element',vals:r=>[r.mark],html:r=>`<strong>${escape(r.mark)}</strong>`,fixed:true},
    ...(excel?[
     {key:'controlNo',label:'Control No',vals:r=>r.controlNos,html:r=>r.controlNos.length?escape(controlRanges(r.controlNos)):'<span class="muted">—</span>',cls:'control-nos'},
+    ...(schedule?[{key:'schedule',label:schedule.label,sub:'Customer',vals:r=>r.dates.map(d=>d.date).sort(),html:r=>dateHtml(r.dates),cls:'date-cell'}]:[]),
     {key:'qty',label:'Qty',vals:r=>[r.count],html:r=>cell(r.count)},
     {key:'modeller',label:'Modeller',vals:r=>{const m=modellersOf(r.keys||[],assignments);return m.names.length?m.names:[''];},html:r=>modellerHtml([r],r.controlNos.length===1?`${r.mark} · ${r.controlNos[0]}`:r.mark),
      group:(rows,label)=>modellerHtml(rows,label),cls:'modeller-td'},
@@ -189,6 +202,7 @@ export function createElementDialog({api,getMode,formatDate,onOpenChat,canMove=(
    table.scrollTop=scroll;table.scrollLeft=scrollLeft;
    const dups=items.filter(r=>r.pdf?.duplicate).length,all=listRows().length;
    footer.textContent=[`Showing ${items.length} of ${all} ${excel?(grouped?'unique marks':'control numbers'):'elements'}${items.length<all?' (filtered)':''}${groupMode==='type'||groupMode==='marks'?` · ${new Set(items.map(r=>r.mark)).size} marks`:''}`,excel&&dups?`${dups} with duplicate PDFs`:'',reg?.removed?`${reg.removed} control numbers dropped since the previous Excel`:'',
+    scheduleFit?`${schedule.label} from “${schedule.file.name}”${scheduleFit.noDate?`: ${scheduleFit.noDate} control numbers have no date`:''}${scheduleFit.notInList?`${scheduleFit.noDate?',':':'} ${scheduleFit.notInList} of the schedule's control numbers are not in the Production Excel (another numbering?)`:''}`:'',
     excel?'Stage and the Drawn / Checked / Submitted columns come from Zoho by mark; PDF from the ~Production folders (read only).':'Counts use root elements and their linked Drawing / Check tasks.','Click ⏷ in a heading to filter it; right-click a heading to show or hide columns.'].filter(Boolean).join(' · ');
    wire();
   }

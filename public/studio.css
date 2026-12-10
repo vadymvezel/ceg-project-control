@@ -335,6 +335,9 @@ html[data-theme="dark"] dialog::backdrop{background:rgba(2,10,20,.62)}
 .element-source{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center}
 .element-list td{padding:8px 10px}
 .element-list td.control-nos{min-width:120px;max-width:220px;white-space:normal;overflow-wrap:anywhere}
+/* The customer's date (Schedule Excel); ↻ = it moved since the previous schedule. */
+.element-list td.date-cell{white-space:nowrap}
+.date-moved{color:#b45309;font-weight:700;cursor:help}
 .register-table table.element-list{width:max-content;min-width:100%}
 .element-list td.pdf-cell{min-width:260px;max-width:380px}
 .pdf-link{display:block;white-space:normal;font-size:11px;margin-top:3px;overflow-wrap:anywhere;color:#2f5f8f}

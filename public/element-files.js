@@ -1,8 +1,8 @@
 // Excel files of a project's element register: Production (the constructions list exported from Revit / the model)
-// and Plates (embeds). Shared by the server and the browser so both apply the same rules.
+// and Plates (embeds), and the customer's Schedule (a date for each control number, such as "Shop Card to L/T"). Shared by the server and the browser so both apply the same rules.
 // Column headings are recognised by their usual spellings (MARK / CONTROL_MARK / PIECE MARK, CONTROL NO. / ACN…),
 // the same way Product Schedule reads them.
-export const fileKinds={production:'Production',plates:'Plates'};
+export const fileKinds={production:'Production',plates:'Plates',schedule:'Schedule'};
 export const fileStatuses=['active','outdated','inactive'];
 export const maxFileBytes=15*1024*1024;
 
@@ -21,12 +21,14 @@ const aliases={
 const categoryHeads=['FAMILY','NAME','CATEGORY','TYPES','TYPE','GROUP'];
 export const normalizeHeader=text=>String(text??'').toUpperCase().replace(/[^A-Z0-9]+/g,'');
 const byAlias=new Map(Object.entries(aliases).flatMap(([field,list])=>list.map(a=>[a,field])));
-export const canonicalHeader=text=>byAlias.get(normalizeHeader(text))||null;
+// A heading with a prefix before a dot (Content.CONTROL_NUMBER, from a Revit / Power Query export) is read by its last part.
+export const canonicalHeader=text=>{const t=String(text??''),tail=t.includes('.')?t.slice(t.lastIndexOf('.')+1):'';return byAlias.get(normalizeHeader(t))||(normalizeHeader(tail)&&byAlias.get(normalizeHeader(tail)))||null;};
 
 // rows: the sheet as an array of rows (arrays of cell text). Finds the heading row (the first one, within the first 20,
 // with a MARK column) and returns {columns, rows:[{category, mark, controlNo, count, …, extra}]}, or throws a plain message.
 export function parseElementSheet(sheet,kind='production'){
- if(!fileKinds[kind])throw new Error('Choose Production or Plates');
+ if(!fileKinds[kind])throw new Error('Choose Production, Plates or Schedule');
+ if(kind==='schedule')return parseScheduleSheet(sheet);
  const table=(sheet||[]).map(r=>(r||[]).map(c=>String(c??'').trim()));
  const at=table.slice(0,20).findIndex(r=>r.some(c=>canonicalHeader(c)==='mark'));
  if(at<0)throw new Error(kind==='plates'?'This workbook has no readable MARK column. A plates file needs a MARK column and a Description column.':'This workbook has no readable MARK column. Every production file needs a mark column (MARK, CONTROL_MARK or PIECE MARK).');
@@ -48,7 +50,45 @@ export function parseElementSheet(sheet,kind='production'){
  return {columns:columns.map(({header,field})=>({header,field})),rows};
 }
 
-// Workbook (all sheets) → the first sheet with a MARK heading. sheets: [{name, rows}].
+// ── Schedule: the customer's dates by control number (Samsung: "Taylor 1 FAB 2 - Shop Card Schedule by PID", column
+// "Shop Card to L/T"). The file is sent again when dates move, so the dates follow the control number, not the row.
+// The date column is the first heading with one of these words (SHOP CARD first).
+const scheduleDateHeads=['SHOPCARD','DUEDATE','DEADLINE','DATE'];
+const isoDay=(y,m,d)=>{const t=new Date(Date.UTC(y,m-1,d));return t.getUTCFullYear()===y&&t.getUTCMonth()===m-1&&t.getUTCDate()===d?t.toISOString().slice(0,10):'';};
+// An Excel day number (46332) or a written date (2026-11-06, or 11/6/2026 month first, as in US files) → 'YYYY-MM-DD';
+// '' when the cell is not a date.
+export function excelDate(value){
+ const s=String(value??'').trim();if(!s)return '';
+ if(/^\d+(\.\d+)?$/.test(s)){const n=Math.floor(Number(s));return n>=20000&&n<=80000?new Date(Date.UTC(1899,11,30)+n*864e5).toISOString().slice(0,10):'';}
+ let m=/^(\d{4})-(\d{1,2})-(\d{1,2})(?:$|T|\s)/.exec(s);if(m)return isoDay(+m[1],+m[2],+m[3]);
+ m=/^(\d{1,2})\/(\d{1,2})\/(\d{2}|\d{4})$/.exec(s);if(m)return isoDay(m[3].length===2?2000+Number(m[3]):Number(m[3]),+m[1],+m[2]);
+ return '';
+}
+// The key a control number is matched by: trimmed, upper case (FAB-01-29-0524).
+export const controlKey=v=>String(v??'').trim().toUpperCase();
+// rows: the sheet. The heading row has a CONTROL NO. column and a date column. Returns {columns, rows:[{category, mark,
+// controlNo, date}]}: category is the date's month (YYYY-MM, or "No date") so the file's summary shows dates per month.
+export function parseScheduleSheet(sheet){
+ const table=(sheet||[]).map(r=>(r||[]).map(c=>String(c??'').trim()));
+ const dateIndex=head=>{for(const k of scheduleDateHeads){const i=head.findIndex(h=>normalizeHeader(h).includes(k));if(i>=0)return i;}return -1;};
+ const at=table.slice(0,20).findIndex(r=>r.some(c=>canonicalHeader(c)==='controlNo')&&dateIndex(r)>=0);
+ if(at<0)throw new Error(table.slice(0,20).some(r=>r.some(c=>canonicalHeader(c)==='controlNo'))?'This workbook has no date column. A schedule needs a CONTROL NO. column and a date column (Shop Card to L/T, Due date…).':'This workbook has no readable CONTROL NO. column. A schedule needs a CONTROL NO. column and a date column (Shop Card to L/T, Due date…).');
+ const head=table[at],ci=head.findIndex(h=>canonicalHeader(h)==='controlNo'),di=dateIndex(head),mi=head.findIndex(h=>canonicalHeader(h)==='mark');
+ const rows=[];
+ for(const r of table.slice(at+1)){const controlNo=r[ci]||'';if(!controlNo)continue;const date=excelDate(r[di]);
+  rows.push({category:date?date.slice(0,7):'No date',mark:mi>=0?r[mi]||'':'',controlNo,date});}
+ if(!rows.length)throw new Error('This workbook has no data rows under its heading row.');
+ return {columns:[{header:head[ci],field:'controlNo'},{header:head[di],field:'date'},...(mi>=0?[{header:head[mi],field:'mark'}]:[])],rows};
+}
+// The dates of the Active schedule by control number, and the date the file before it gave when that one was different:
+// {KEY: {date, was}} (was: only when the control number was in the previous file with another date).
+export function scheduleDates(rows,previous=null){
+ const before=new Map((previous||[]).map(r=>[controlKey(r.controlNo),r.date||'']));const out={};
+ for(const r of rows||[]){const k=controlKey(r.controlNo);if(!k)continue;const d={date:r.date||''};if(before.has(k)&&before.get(k)!==d.date)d.was=before.get(k);out[k]=d;}
+ return out;
+}
+
+// Workbook (all sheets) → the first sheet with a MARK heading (a schedule: with CONTROL NO. and a date). sheets: [{name, rows}].
 export function parseElementWorkbook(sheets,kind){
  let first;for(const s of sheets||[]){try{return {sheet:s.name,...parseElementSheet(s.rows,kind)};}catch(e){first??=e;}}
  throw first||new Error('This workbook has no sheets.');
