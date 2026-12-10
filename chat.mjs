@@ -349,7 +349,9 @@ export async function createChat(store,people=createPeople(store)){
    if(!mark)throw bad('Choose an element');if(!text&&!img)throw bad('Write a comment first');const group=await groupOf(c);if(!group||!c)throw bad('This project has no chat yet',404);await access(by,group);
    const prod=(await db.all("SELECT * FROM chat_channels WHERE kind='channel' AND parent_id=? AND production=1 ORDER BY id",group.id))[0];
    const subs=prod?await db.all("SELECT * FROM chat_channels WHERE kind='channel' AND parent_id=? ORDER BY id",prod.id):[];
-   const hit=matchElementCategories(subs.map(s=>({id:s.id,name:s.name})),category)[0],target=subs.find(s=>s.id===hit)||prod||group;
+   // Plates go to the project's Plates channel (beside Production), when it has one.
+   const platesCh=/^plates?$/i.test(String(category??'').trim())?(await db.all("SELECT * FROM chat_channels WHERE kind='channel' AND parent_id=? ORDER BY id",group.id)).find(s=>/^plates?$/i.test(String(s.name).trim())):null;
+   const hit=matchElementCategories(subs.map(s=>({id:s.id,name:s.name})),category)[0],target=platesCh||subs.find(s=>s.id===hit)||prod||group;
    const found=[];for(const m of text.matchAll(taskRe))found.push([m[1],await resolveUser(m[1])]);
    touch(by);const r=await db.tx(async()=>{const body=`[${title}] ${text||'(markup)'}`,id=await db.insert('INSERT INTO chat_messages(channel_id,author,body,created_at,element,image) VALUES(?,?,?,?,?,?)',target.id,by,body,now(),mark,img);await markRead(by,target.id);
     return {id,...await makeTasks(by,target,id,body,found)};});

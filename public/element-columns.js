@@ -1,6 +1,8 @@
 // Column filters of the element list, the way Product Schedule has them: on every column "Contains" and
 // "Doesn't contain" terms (separated by spaces, "quoted phrase" for a phrase), and a list of the column's values.
 // A row shows if its cell contains any "Contains" term and none of the "Doesn't contain" terms. (Blanks) is an empty cell.
+// More "Contains" lines (+ More: rule.also, a list) must all hold too: terms in one line are OR, the lines are AND
+// (SUE-03 SUW-03 and then -66- -67- = level 03 of SUE or SUW, on grid 66 or 67).
 // Shared by the browser and the tests.
 export const blanks='(blanks)';
 export function parseTerms(text){
@@ -10,12 +12,14 @@ export function parseTerms(text){
 }
 const hit=(values,term)=>term===blanks?!values.length:values.some(v=>v.includes(term));
 // values: the cell's values (a mark has one, a grouped mark several control numbers…).
+// The Contains lines of a rule that have terms: the first field and every + More line.
+export const containsLines=rule=>[rule?.contains,...(Array.isArray(rule?.also)?rule.also:[])].map(parseTerms).filter(t=>t.length);
 export function matchesRule(values,rule={}){
- const list=(values||[]).map(v=>String(v??'').trim().toLowerCase()).filter(Boolean),inc=parseTerms(rule.contains),exc=parseTerms(rule.excludes);
- if(inc.length&&!inc.some(t=>hit(list,t)))return false;
+ const list=(values||[]).map(v=>String(v??'').trim().toLowerCase()).filter(Boolean),exc=parseTerms(rule.excludes);
+ if(!containsLines(rule).every(inc=>inc.some(t=>hit(list,t))))return false;
  return !exc.some(t=>hit(list,t));
 }
-export const activeRule=rule=>!!(parseTerms(rule?.contains).length||parseTerms(rule?.excludes).length);
+export const activeRule=rule=>!!(containsLines(rule).length||parseTerms(rule?.excludes).length);
 // valuesOf(row, key) → the cell's values. except: a column whose own filter is left out (for its values list).
 export function filterByColumns(rows,filters,valuesOf,except=null){
  const rules=Object.entries(filters||{}).filter(([k,r])=>k!==except&&activeRule(r));
@@ -74,6 +78,9 @@ export function extraHeaders(rows){
  return [...seen];
 }
 
+// Excel columns that belong with the geometry (Show geometry shows and hides them with Height, Width, Length, Weight):
+// VOLUME. Returned as column keys ("x:VOLUME").
+export const geometryExtras=headers=>(headers||[]).filter(h=>/^VOL(UME)?$/.test(String(h).toUpperCase().replace(/[^A-Z]/g,''))).map(h=>'x:'+h);
 // The TYPE column of the Excel, when it is not the category (Samsung: Family is the category, TYPE an extra column).
 export const typeHeader=rows=>extraHeaders(rows).find(h=>/^TYPES?$/i.test(String(h).replace(/[^A-Za-z]/g,'')))||null;
 // The key of a row for its modeller: its control number, or "mark:<mark>" (same as assignmentKey in element-files.mjs).
@@ -89,3 +96,16 @@ export function treeGroups(rows,top){
 }
 // Who has these control numbers: {names:[…unique], none:count without a modeller}.
 export function modellersOf(keys,assignments){const names=new Set();let none=0;for(const k of keys){const a=assignments?.[k];if(a)names.add(a.toName||a.to);else none++;}return {names:[...names].sort(),none};}
+
+// Submittals (Samsung: FAB SUB#1, SUE SUB#3…): the SUBMITTAL column of the Production Excel, one per control number.
+// The Production tab and the Mark list can be narrowed to one submittal; '' in a row is "no submittal".
+export const submittalHeader=rows=>extraHeaders(rows).find(h=>/^SUBMITTALS?$/.test(String(h).toUpperCase().replace(/[^A-Z]/g,'')))||null;
+const submittalOf=(r,head)=>String(r?.extra?.[head]??'').trim();
+// [{value, rows (control numbers), marks}] in natural order (SUB#2 before SUB#10); "no submittal" ('') last.
+export function submittalList(rows,head){
+ if(!head)return [];const by=new Map();
+ for(const r of rows||[]){const v=submittalOf(r,head);if(!by.has(v))by.set(v,{value:v,rows:0,marks:new Set()});const e=by.get(v);e.rows++;if(r.mark)e.marks.add(r.mark);}
+ return [...by.values()].sort((a,b)=>(a.value?0:1)-(b.value?0:1)||natural.compare(a.value,b.value)).map(e=>({value:e.value,rows:e.rows,marks:e.marks.size}));
+}
+// The rows of one submittal (null = all of them).
+export const rowsOfSubmittal=(rows,head,value)=>!head||value==null?rows||[]:(rows||[]).filter(r=>submittalOf(r,head)===value);

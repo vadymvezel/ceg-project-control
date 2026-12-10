@@ -11,6 +11,8 @@ import {readFile,stat} from 'node:fs/promises';
 import {basename} from 'node:path';
 export const elementFlags={ovv:'OVV checked'};
 
+// The PDFs of the plates: those in a top folder of ~Production named like Plates (~Plates, Plates, 10-Plates).
+export const platesOnly=files=>(files||[]).filter(f=>/plates?$/i.test(String(f.category||'').replace(/[^A-Za-z]+$/,'')));
 const bad=(message,status=400)=>Object.assign(new Error(message),{status});
 const cleanName=v=>String(v??'').replace(/[\u0000-\u001f\u007f<>:"/\\|?*]+/g,'_').replace(/^[.\s]+/,'').trim().slice(0,160)||'workbook.xlsx';
 
@@ -88,14 +90,17 @@ export function createElementFiles(store,{projectsRoot=process.env.CEG_DRAWINGS_
    const files=await db.all("SELECT id,name,status,rows_json FROM element_files WHERE code=? AND kind='production' AND status<>'inactive' ORDER BY id",code);
    const active=files.find(f=>f.status==='active');
    const flags={};for(const r of await db.all('SELECT element,flag,value,updated_by,updated_at,version FROM element_flags WHERE code=? ORDER BY element,flag',code))(flags[r.element]??={})[r.flag]={on:!!Number(r.value),by:r.updated_by,at:r.updated_at,version:Number(r.version)};
-   const assignments=await api.assignments(code),schedule=await api.schedule(code);
-   if(!active)return {file:null,rows:[],flags,assignments,schedule,flagNames:elementFlags,drawings:{available:false,reason:'Add the Production Excel (from Revit) to see the element list with control numbers and mark history.'}};
+   const assignments=await api.assignments(code),schedule=await api.schedule(code),plateFile=await api.activeRows(code,'plates');
+   if(!active)return {file:null,rows:[],flags,assignments,schedule,plates:null,flagNames:elementFlags,drawings:{available:false,reason:'Add the Production Excel (from Revit) to see the element list with control numbers and mark history.'}};
    const rows=JSON.parse(active.rows_json),history=markHistories(files.map(f=>JSON.parse(f.rows_json)));
    const last=files.length>1?JSON.parse(files[files.length-2].rows_json):[];
    const now=new Set(rows.map(r=>r.controlNo).filter(Boolean)),removed=files[files.length-1]===active?last.filter(r=>r.controlNo&&!now.has(r.controlNo)&&!isPlaceholderMark(r.mark)).length:0;
    const drawings=await api.drawings(code);
    const pdf=drawings.available?matchDrawings(rows.map(r=>r.mark),drawings.files):{};
-   return {file:{id:active.id,name:active.name},removed,schedule,rows:rows.map(r=>({...r,history:r.controlNo?history[r.controlNo]||[]:[],pdf:pdf[r.mark]||null})),flags,assignments,flagNames:elementFlags,
+   // Plates (embeds): the Active Plates Excel, each mark with its PDFs from the plates folder of ~Production (~Plates).
+   const plateFiles=drawings.available?platesOnly(drawings.files):[],platePdf=plateFile&&plateFiles.length?matchDrawings(plateFile.rows.map(r=>r.mark),plateFiles):{};
+   const plates=plateFile?{file:{id:plateFile.id,name:plateFile.name},folder:plateFiles[0]?.category||'',rows:plateFile.rows.map(r=>({...r,pdf:platePdf[r.mark]||null}))}:null;
+   return {file:{id:active.id,name:active.name},removed,schedule,plates,rows:rows.map(r=>({...r,history:r.controlNo?history[r.controlNo]||[]:[],pdf:pdf[r.mark]||null})),flags,assignments,flagNames:elementFlags,
     drawings:{available:drawings.available,reason:drawings.reason||'',folder:drawings.dir||'',files:drawings.files?.length||0,scannedAt:drawings.at||null}};},
   // The customer's dates by control number from the Active Schedule file: {file, label (its date heading, such as
   // "Shop Card to L/T"), dates:{CONTROL NO: {date, was}}}; was = the date in the file added before it, when it changed.

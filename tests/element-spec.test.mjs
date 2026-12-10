@@ -47,6 +47,13 @@ test('a comment on a mark goes to its category channel (else Tickets); all comme
  await assert.rejects(chat.elementComment({user:'you',code:'00000',element:'T-003',body:'x'}),e=>e.status===404);
 });
 
+test('a comment on a plate goes to the Plates channel of the project, beside Tickets; without one, to Tickets',async t=>{
+ const ctx=await project();if(!ctx)return t.skip('no project in the fixture catalog');const {chat,code,tickets}=ctx;
+ assert.equal((await chat.elementComment({user:'master',code,element:'SPP300',category:'Plates',body:'Hole size?'})).channelId,tickets.id,'no Plates channel yet');
+ const {created}=await chat.create({by:'you',code,names:['Plates']});
+ const r=await chat.elementComment({user:'master',code,element:'SPP301',category:'Plates',body:'Hole size?'});assert.equal(r.channelId,created[0]);assert.equal(r.channel,'Plates');
+});
+
 test('a markup from the PDF viewer comes with its picture and the drawing it was made on; @mentions stay in the text',async t=>{
  const ctx=await project();if(!ctx)return t.skip('no project in the fixture catalog');const {chat,code,tickets}=ctx,dts=tickets.children.find(c=>c.name==="DT's");
  const png='data:image/png;base64,iVBORw0KGgo=';

@@ -6,7 +6,7 @@ import {crc32,deflateRawSync} from 'node:zlib';
 import {newStore,seedPeople} from './fixtures.mjs';
 import {readWorkbook,unzip} from '../xlsx.mjs';
 import {parseElementSheet,parseElementWorkbook,canonicalHeader,summarizeRows,excelDate,scheduleDates} from '../public/element-files.js';
-import {createElementFiles,ticketMessages,ticketDone,assignmentKey} from '../element-files.mjs';
+import {createElementFiles,ticketMessages,ticketDone,assignmentKey,platesOnly} from '../element-files.mjs';
 import {createPeople} from '../people.mjs';
 import {elementFilesHtml} from '../public/project-detail.js';
 
@@ -157,6 +157,27 @@ test('register: Excel rows with mark history, PDFs from ~Production and OVV tick
   assert.equal((await files.register('live',code)).flags['T-001'].ovv.on,false);
   const log=(await s.db.all("SELECT message FROM events WHERE kind='element-files' ORDER BY id")).map(x=>x.message).join('\n');
   assert.match(log,/master ticked OVV checked on T-001/);assert.match(log,/you cleared OVV checked on T-001/);
+ }finally{await rm(root,{recursive:true,force:true});}
+});
+
+test('register: plates come from the Active Plates Excel, their PDFs only from the plates folder of ~Production',async t=>{
+ const {mkdtemp,mkdir,writeFile,rm}=await import('node:fs/promises'),{tmpdir}=await import('node:os'),{join}=await import('node:path');
+ assert.deepEqual(platesOnly([{category:'~Plates'},{category:'10-Plates'},{category:'Plate'},{category:'2-Beams PLB'},{category:'TEE'}]).map(f=>f.category),['~Plates','10-Plates','Plate']);
+ const s=await seedPeople(await newStore()),code=(await s.catalog('live'))[0]?.[0];if(!code)return t.skip('no project in the fixture catalog');
+ const root=await mkdtemp(join(tmpdir(),'ceg-plates-'));
+ try{const prod=join(root,code+' Test','~Production');
+  await mkdir(join(prod,'~Plates','JU Plates'),{recursive:true});await mkdir(join(prod,'~Plates','Drawn','FOR ERECTION'),{recursive:true});await mkdir(join(prod,'TEE','Drawn'),{recursive:true});
+  await writeFile(join(prod,'~Plates','JU Plates','SFX600.pdf'),'%PDF');await writeFile(join(prod,'~Plates','Drawn','FOR ERECTION','SFX600.pdf'),'%PDF');await writeFile(join(prod,'TEE','Drawn','INX057 T-001.pdf'),'%PDF');
+  const files=createElementFiles(s,{projectsRoot:root});
+  await files.upload('live',{by:'you',code,kind:'production',name:'a.xlsx',data:b64(makeXlsx([{name:'S',rows:revit}]))});
+  assert.equal((await files.register('live',code)).plates,null,'no Plates Excel, no plates');
+  await files.upload('live',{by:'you',code,kind:'plates',name:'PLATES.xlsx',data:b64(makeXlsx([{name:'ALL PLATES',rows:plates}]))});
+  const r=await files.register('live',code);
+  assert.deepEqual([r.plates.file.name,r.plates.folder,r.plates.rows.length],['PLATES.xlsx','~Plates',2]);
+  const sfx=r.plates.rows.find(x=>x.mark==='SFX600'),inx=r.plates.rows.find(x=>x.mark==='INX057');
+  assert.equal(sfx.pdf.status,'jobuse');assert.deepEqual(sfx.pdf.locations.map(l=>l.path).sort(),['~Plates/Drawn/FOR ERECTION/SFX600.pdf','~Plates/JU Plates/SFX600.pdf']);
+  assert.deepEqual([sfx.description,sfx.category,sfx.extra.Checked],['PL 1/2"x2\'-7 7/8" & bent','Formliner','JAO']);
+  assert.equal(inx.pdf,null,'a construction drawing that names the plate is not its PDF');
  }finally{await rm(root,{recursive:true,force:true});}
 });
 

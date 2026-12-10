@@ -3,7 +3,7 @@ import {createSheetView} from './sheets.js';
 import {withFolderStages} from './project-info-data.js';
 import {matchElementCategories,elementStage,elementReady,excelCategories} from './project-data.js';
 import {controlKey} from './element-files.js';
-import {filterByColumns,columnValues,activeRule,addTerm,sortRows,nextSort,folderLocations,isRedmark,categoryNav,extraHeaders,typeHeader,assignKey,treeGroups,modellersOf} from './element-columns.js';
+import {filterByColumns,columnValues,activeRule,addTerm,sortRows,nextSort,folderLocations,isRedmark,categoryNav,extraHeaders,typeHeader,assignKey,treeGroups,modellersOf,geometryExtras,submittalHeader,submittalList,rowsOfSubmittal} from './element-columns.js';
 const isRedmarkPath=path=>isRedmark({dir:String(path||'').split('/').slice(0,-1).join('/')});
 const escape=value=>String(value??'').replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
 const value=x=>x==null?'—':escape(x);
@@ -43,26 +43,42 @@ export function createElementDialog({api,getMode,formatDate,onOpenChat,canMove=(
   const excel=!!reg?.file;const typeHead=excel?typeHeader(reg.rows):null;
   // Categories: the Production Excel's own (FAMILY / CATEGORY column, one element per mark, stages from Zoho by mark);
   // without an Excel, the Zoho task lists. A Zoho category asked for from outside opens the Excel one with that name.
-  const cats=excel?excelCategories(reg.rows,data.items,data.available):{categories:data.categories,items:data.items};
+  // Submittal chosen above the Production table (null = all): the Production totals and the Mark list count only its
+  // control numbers. Only when the Production Excel has a SUBMITTAL column.
+  const subHead=excel?submittalHeader(reg.rows):null;let submittal=null;
+  const prodRows=()=>excel?rowsOfSubmittal(reg.rows,subHead,submittal):[];
+  let prodCats=excel?excelCategories(reg.rows,data.items,data.available):{categories:data.categories,items:data.items};
+  // Plates (embeds): the Plates tab, from the project's Plates Excel, its PDFs in ~Production/~Plates. Its categories are
+  // the TYPES of the file (Embed Plate, Formliner, PVC…). kind: which list the Element list shows (production / plates).
+  const plateRows=()=>reg?.plates?.rows||[],hasPlates=excel&&plateRows().length>0;
+  const plateCats=hasPlates?excelCategories(plateRows(),data.items,data.available):{categories:[],items:[]};
+  let kind='production',cats=prodCats;
   // With the PDF folders read, a mark counts as far as Zoho or its PDF folder says, as in the project window.
-  const folderStages=excel&&!!reg.drawings?.available;if(folderStages)cats.items=withFolderStages(cats.items,reg.rows);
-  const stageByMark=new Map(folderStages?cats.items.map(i=>[keyOf(i.name),i]):[]);
+  const folderStages=excel&&!!reg.drawings?.available;if(folderStages){prodCats.items=withFolderStages(prodCats.items,reg.rows);if(hasPlates)plateCats.items=withFolderStages(plateCats.items,plateRows());}
+  const setSubmittal=v=>{submittal=v;prodCats=excelCategories(prodRows(),data.items,data.available);if(folderStages)prodCats.items=withFolderStages(prodCats.items,prodRows());if(kind==='production')cats=prodCats;limit=500;};
+  const stageByMark=new Map(folderStages?[...plateCats.items,...prodCats.items].map(i=>[keyOf(i.name),i]):[]);
   if(excel&&initialCategory&&!initialCategory.startsWith('excel:'))initialCategory=matchElementCategories(cats.categories,data.categories.find(c=>c.id===initialCategory)?.name||'')[0]||'';
   if(!data.available&&!excel){body.innerHTML=`<div class="register-empty"><h3>No element list yet</h3><p>${escape(data.reason||'Import this project or connect Zoho to inspect its elements.')}</p><p>Or add the Production Excel (from Revit) in the project window.</p></div>`;return;}
   const flags=reg?.flags||{},drawings=reg?.drawings||{available:false},mover=excel&&drawings.available&&canMove();
-  if(excel)for(const r of reg.rows)if(r.pdf)r.pdf.mark=r.mark;
+  if(excel)for(const r of [...reg.rows,...plateRows()])if(r.pdf)r.pdf.mark=r.mark;
   source.innerHTML=[data.available?`<span class="badge live">${data.sourceKind==='chatgpt-zoho-import'?'VERIFIED ZOHO SNAPSHOT':'ZOHO / READ ONLY'}</span><span>${data.items.length} Zoho elements · ${data.sourceKind==='chatgpt-zoho-import'?'Imported':'Updated'} ${formatDate(data.updatedAt)}</span>`:'<span class="badge">NO ZOHO DATA</span>',
-   excel?`<span class="badge">EXCEL</span><span title="The Active Production file">${escape(reg.file.name)} · ${reg.rows.length} rows</span>`:'<span class="muted">No Production Excel — add it in the project window for control numbers and mark history</span>',
+   excel?`<span class="badge">EXCEL</span><span title="The Active Production file">${escape(reg.file.name)} · ${reg.rows.length} rows</span>${hasPlates?`<span title="The Active Plates file">· ${escape(reg.plates.file.name)} · ${plateRows().length} plates</span>`:''}`:'<span class="muted">No Production Excel — add it in the project window for control numbers and mark history</span>',
    excel?(drawings.available?`<span class="badge">PDF</span><span title="${escape(drawings.folder)}">${drawings.files} drawings in ~Production · read ${formatDate(drawings.scannedAt)}</span>`:`<span class="muted" title="${escape(drawings.reason)}">PDF folder not found</span>`):''].join('');
   let tab=initialCategory||!(data.available||excel)?'elements':'categories',selectedMetric=metric,query='',category=initialCategory,selected=new Set(cats.categories.map(item=>item.id)),grouped=false,limit=500,groupMode='',openGroups=new Set(),targets=[];
   if(search){query=search;tab='elements';}
+  // Geometry of this list: the size columns and the Excel's VOLUME; hidden with them while all of them are hidden.
+  const geometryCols=[...geometry,...(excel?geometryExtras(extraHeaders(reg.rows)):[])],defaults=[...defaultHidden,...geometryCols.filter(k=>!geometry.includes(k))];
   let filters={},hidden=loadHidden(),popup=null,catSort={key:null,dir:'desc'},listSort={key:null,dir:'desc'};
+  if(geometry.every(k=>hidden.has(k)))for(const k of geometryCols)hidden.add(k);
   const arrow=(sort,key)=>sort.key===key?(sort.dir==='desc'?' ▼':' ▲'):'';
   // One matching category opens its element list; several (Columns (FAB), Columns (SUE)…) are the ones ticked in the totals.
-  const matched=channelName?matchElementCategories(cats.categories,channelName):[];
-  if(matched.length===1){tab='elements';category=matched[0];}else if(matched.length>1)selected=new Set(matched);
+  // The Plates chat (or a Plates category asked for) opens the Plates tab.
+  const platesAsked=hasPlates&&/^plates?$/i.test(String(channelName||data.categories.find(c=>c.id===initialCategory)?.name||'').replace(/\s*\(.*\)\s*$/,'').trim());
+  const matched=channelName&&!platesAsked?matchElementCategories(cats.categories,channelName):[];
+  if(platesAsked){tab='elements';kind='plates';cats=plateCats;category='';}
+  else if(matched.length===1){tab='elements';category=matched[0];}else if(matched.length>1)selected=new Set(matched);
   const metrics=[['total','All elements'],['drawn','Drawn'],['checked','Checked'],['jobUse','Submitted']];
-  body.innerHTML=`<div class="register-tabs"><button type="button" data-register-tab="categories" ${data.available||excel?'':'hidden'}>By category</button><button type="button" data-register-tab="elements">Element list</button><span id="sheetTabs" class="sheet-tabs"></span><button type="button" class="sheet-add" id="sheetAdd" title="Add a sheet — an Excel-like table everyone in the project can edit">＋ Sheet</button></div><div class="register-toolbar"><label class="search"><span>⌕</span><input id="elementSearch" aria-label="Search elements" placeholder="Search mark, control number or category…"></label><select id="elementCategory" aria-label="Category" ${data.available||excel?'':'hidden'}><option value="">${excel?'All categories':'All Zoho categories'}</option>${cats.categories.map(item=>`<option value="${escape(item.id)}">${escape(item.name)}</option>`).join('')}</select><select id="elementMetric" aria-label="Element status">${metrics.map(([key,label])=>`<option value="${key}">${label}</option>`).join('')}</select><span class="list-tools"><select id="elementGroup" aria-label="Group the list" ${excel?'':'hidden'}><option value="">No grouping</option><option value="mark">One row per mark</option><option value="marks">Mark → control no.</option>${excel?`<option value="type">${typeHead?'Type':'Group'} → Mark → control no.</option>`:''}</select><button type="button" class="tool-button" id="elementGeometry" ${excel?'':'hidden'}>Show geometry</button><button type="button" class="tool-button" id="elementColumns">Columns ▾</button><button type="button" class="tool-button" id="elementMove" hidden title="Move the PDFs of the marks shown to another folder (Admin)">⇄ Move PDFs</button><button type="button" class="tool-button clear-filters" id="elementClearFilters" hidden></button></span></div><div class="register-main"><nav id="registerCats" class="register-cats" aria-label="Categories" hidden></nav><div id="registerTable" class="register-table"></div><div id="registerSheet" class="register-sheet" hidden></div></div>`;
+  body.innerHTML=`<div class="register-tabs"><button type="button" data-register-tab="plates" ${hasPlates?'':'hidden'} title="Plates (embeds) from the Plates Excel, with their PDFs in ~Production / ~Plates">Plates</button><button type="button" data-register-tab="categories" ${data.available||excel?'':'hidden'} title="Totals by category">Production</button><button type="button" data-register-tab="elements" title="Every mark and control number">Mark list</button><span id="sheetTabs" class="sheet-tabs"></span><button type="button" class="sheet-add" id="sheetAdd" title="Add a sheet — an Excel-like table everyone in the project can edit">＋ Sheet</button></div><div class="register-toolbar"><label class="search"><span>⌕</span><input id="elementSearch" aria-label="Search elements" placeholder="Search mark, control number or category…"></label><select id="elementCategory" aria-label="Category" ${data.available||excel?'':'hidden'}><option value="">${excel?'All categories':'All Zoho categories'}</option>${cats.categories.map(item=>`<option value="${escape(item.id)}">${escape(item.name)}</option>`).join('')}</select><select id="elementMetric" aria-label="Element status">${metrics.map(([key,label])=>`<option value="${key}">${label}</option>`).join('')}</select><span class="list-tools"><select id="elementGroup" aria-label="Group the list" ${excel?'':'hidden'}><option value="">No grouping</option><option value="mark">One row per mark</option><option value="marks">Mark → control no.</option>${excel?`<option value="type">${typeHead?'Type':'Group'} → Mark → control no.</option>`:''}</select><button type="button" class="tool-button" id="elementGeometry" ${excel?'':'hidden'}>Show geometry</button><button type="button" class="tool-button" id="elementColumns">Columns ▾</button><button type="button" class="tool-button" id="elementMove" hidden title="Move the PDFs of the marks shown to another folder (Admin)">⇄ Move PDFs</button><button type="button" class="tool-button clear-filters" id="elementClearFilters" hidden></button></span></div><div id="submittalBar" class="submittal-bar" role="group" aria-label="Submittal" hidden></div><div class="register-main"><nav id="registerCats" class="register-cats" aria-label="Categories" hidden></nav><div id="registerTable" class="register-table"></div><div id="registerSheet" class="register-sheet" hidden></div></div>`;
   const catsNav=body.querySelector('#registerCats'),table=body.querySelector('#registerTable'),categorySelect=body.querySelector('#elementCategory'),metricSelect=body.querySelector('#elementMetric'),tools=body.querySelector('.list-tools'),clearButton=body.querySelector('#elementClearFilters'),geometryButton=body.querySelector('#elementGeometry');metricSelect.value=selectedMetric;categorySelect.value=category;
   const sum=(rows,key)=>rows.some(row=>row[key]==null)?null:rows.reduce((n,row)=>n+Number(row[key]),0);
   // By category: Ready = checked in UKR but not yet sent to the USA (Zoho); OVV checked = the manual ticks of the list.
@@ -84,8 +100,10 @@ export function createElementDialog({api,getMode,formatDate,onOpenChat,canMove=(
    return {notInList:Object.keys(schedule.dates).filter(k=>!ours.has(k)).length,noDate:[...ours].filter(k=>!schedule.dates[k]?.date).length};})():null;
   // Rows of the list: one per control number of the Excel (or per mark when grouped), else one per Zoho element.
   function listRows(){
+   // Plates: one row per plate of the Plates Excel (its TYPES is the category); keyed by mark (no control numbers).
+   if(kind==='plates')return plateRows().map(r=>({mark:r.mark,controlNos:[],dates:[],keys:[assignKey(r.mark,'')],type:'',count:r.count,group:r.category,catId:'excel:'+(String(r.category||'').trim()||'—'),description:r.description,extra:r.extra||{},pdf:r.pdf,histories:[],zoho:zohoByKey.get(keyOf(r.mark))||null}));
    if(!excel)return data.items.map(item=>({mark:markOf(item),controlNos:[],group:item.category,catId:item.categoryId,zoho:item,pdf:null,histories:[]}));
-   const rows=reg.rows.map(r=>({mark:r.mark,controlNos:r.controlNo?[r.controlNo]:[],dates:datesOf(r.controlNo?[r.controlNo]:[]),keys:[assignKey(r.mark,r.controlNo)],type:typeHead?r.extra?.[typeHead]||'':'',count:r.count,group:r.category,catId:'excel:'+(String(r.category||'').trim()||'—'),depth:r.depth,width:r.width,length:r.length,weight:r.weight,extra:r.extra||{},pdf:r.pdf,histories:r.history?.length?[r.history]:[],zoho:zohoByKey.get(keyOf(r.mark))||null}));
+   const rows=prodRows().map(r=>({mark:r.mark,controlNos:r.controlNo?[r.controlNo]:[],dates:datesOf(r.controlNo?[r.controlNo]:[]),keys:[assignKey(r.mark,r.controlNo)],type:typeHead?r.extra?.[typeHead]||'':'',count:r.count,group:r.category,catId:'excel:'+(String(r.category||'').trim()||'—'),depth:r.depth,width:r.width,length:r.length,weight:r.weight,extra:r.extra||{},pdf:r.pdf,histories:r.history?.length?[r.history]:[],zoho:zohoByKey.get(keyOf(r.mark))||null}));
    if(!grouped)return rows;
    const byMark=new Map();
    for(const r of rows){const g=byMark.get(r.mark);if(!g){byMark.set(r.mark,{...r,controlNos:[...r.controlNos],dates:[...r.dates],keys:[...r.keys],histories:[...r.histories],pieces:1});continue;}
@@ -121,7 +139,7 @@ export function createElementDialog({api,getMode,formatDate,onOpenChat,canMove=(
    const text=!m.names.length?'<span class="muted">+ Assign</span>':m.names.length===1&&!m.none?escape(m.names[0]):`Mixed · ${escape(m.names.join(', '))}${m.none?` · ${m.none} free`:''}`;
    return `<button type="button" class="modeller-cell${m.names.length?' set':''}" data-assign="${i}" title="Modeller of ${escape(label)} (${keys.length} control no.) — click to choose">${text}</button>`;};
   const zohoCol=(key,label,flag,word)=>({key,label,sub:'Zoho',vals:r=>[yesNo(r.zoho?.[flag])],html:r=>mark(r.zoho?r.zoho[flag]:null,word)});
-  const columns=[
+  function buildColumns(){const all=[
    {key:'mark',label:excel?'Mark':'Element',vals:r=>[r.mark],html:r=>`<strong>${escape(r.mark)}</strong>`,fixed:true},
    ...(excel?[
     {key:'controlNo',label:'Control No',vals:r=>r.controlNos,html:r=>r.controlNos.length?escape(controlRanges(r.controlNos)):'<span class="muted">—</span>',cls:'control-nos'},
@@ -149,20 +167,39 @@ export function createElementDialog({api,getMode,formatDate,onOpenChat,canMove=(
     group:(rows,label)=>{const marks=new Set(rows.map(r=>r.mark)).size;return `<button type="button" class="talk-add wide" data-group-comment="${target(rows,label)}" title="One comment on all ${marks} mark(s) of ${escape(label)} — it goes to the chat; Task@name makes a task">＋ all ${marks}</button>`;}},
    {key:'note',label:'Note',sub:'stays here',vals:r=>[talk.notes[r.mark]?.note],html:r=>noteHtml(r.mark),cls:'talk note-cell'},
   ];
-  const byKey=Object.fromEntries(columns.map(c=>[c.key,c])),valuesOf=(r,k)=>byKey[k]?byKey[k].vals(r):[];
+   if(kind!=='plates')return all;
+   // Plates: the same tools as the Mark list (modeller, PDF status, checker, File location with move / mark up / overlay,
+   // OVV checked, comments to the Plates chat, notes) with the Plates Excel's own columns (Description, TYPES, Checked…).
+   const pick=k=>all.find(c=>c.key===k);
+   return [pick('mark'),{key:'description',label:'Description',sub:'Excel',vals:r=>[r.description],html:r=>cell(r.description),cls:'plate-desc'},
+    {key:'ptype',label:'Type',sub:'Excel',vals:r=>[r.group],html:r=>cell(r.group)},pick('qty'),pick('modeller'),
+    ...extraHeaders(plateRows()).map(h=>({key:'x:'+h,label:h,sub:'Excel',vals:r=>[r.extra?.[h]],html:r=>cell(r.extra?.[h])})),
+    ...['stage','drawn','checkedUkr','checkedUsa','jobUse','pdf','checker','location','ovv','comments','note'].map(pick)].filter(Boolean);
+  }
+  let columns=buildColumns(),byKey={};const valuesOf=(r,k)=>byKey[k]?byKey[k].vals(r):[];
+  const setColumns=()=>{columns=buildColumns();byKey=Object.fromEntries(columns.map(c=>[c.key,c]));};setColumns();
+  // Mark list ⇄ Plates: each list has its own categories; filters, sorting, grouping and the category start fresh.
+  function setKind(k){if(k===kind)return;kind=k;cats=k==='plates'?plateCats:prodCats;category='';filters={};listSort={key:null,dir:'desc'};limit=500;groupMode='';grouped=false;openGroups=new Set();
+   body.querySelector('#elementGroup').value='';categorySelect.innerHTML=`<option value="">All categories</option>${cats.categories.map(item=>`<option value="${escape(item.id)}">${escape(item.name)}</option>`).join('')}`;setColumns();}
   const shownColumns=()=>columns.filter(c=>c.fixed||!hidden.has(c.key));
   const saveHidden=()=>{try{localStorage.setItem(hiddenKey,JSON.stringify([...hidden]));}catch{}};
   function rowTint(r){const s=r.zoho?elementStage(r.zoho).key:'none';return s!=='none'?s:r.pdf?pdfTint[r.pdf.status]||'none':'none';}
   // Rows before the column filters: Zoho category, Zoho status and the search box.
   function baseRows(){const qq=query.toLowerCase().trim();
    return listRows().filter(r=>(!category||r.catId===category)&&(selectedMetric==='total'||(folderStages?stageByMark.get(keyOf(r.mark))?.[selectedMetric]:r.zoho?.[selectedMetric])===true)
-    &&(!qq||`${r.mark} ${r.controlNos.join(' ')} ${r.group} ${r.zoho?.category||''} ${r.zoho?.status||''}`.toLowerCase().includes(qq)));}
+    &&(!qq||`${r.mark} ${r.controlNos.join(' ')} ${r.group} ${r.description||''} ${r.zoho?.category||''} ${r.zoho?.status||''}`.toLowerCase().includes(qq)));}
   function render(){
    closePopup();
-   body.querySelectorAll('[data-register-tab]').forEach(button=>button.classList.toggle('selected',button.dataset.registerTab===tab));
+   body.querySelectorAll('[data-register-tab]').forEach(button=>button.classList.toggle('selected',button.dataset.registerTab===(tab==='elements'&&kind==='plates'?'plates':tab)));
+   const plates=kind==='plates';body.querySelector('#elementGroup').hidden=!excel||plates;geometryButton.hidden=!excel||plates;
    // A sheet tab: the grid instead of the list (its own toolbar; it saves and refreshes by itself).
    const sheetOn=tab.startsWith('sheet:'),sheetMount=body.querySelector('#registerSheet');
    body.querySelector('.register-toolbar').hidden=sheetOn;table.hidden=sheetOn;sheetMount.hidden=!sheetOn;
+   // Submittals above the Production table and the Mark list: All, then each one of the Excel (marks in it).
+   const bar=body.querySelector('#submittalBar');bar.hidden=sheetOn||!subHead||plates;
+   if(!bar.hidden){const chips=[{value:null,label:'All submittals',marks:new Set(reg.rows.map(r=>r.mark)).size,rows:reg.rows.length},...submittalList(reg.rows,subHead).map(x=>({...x,label:x.value||'No submittal'}))];
+    bar.innerHTML=chips.map(x=>`<button type="button" class="submittal-chip${x.value===submittal?' on':''}" data-submittal="${x.value==null?'*':escape(x.value)}" aria-pressed="${x.value===submittal}" title="${x.marks} marks · ${x.rows} control numbers">${escape(x.label)} <small>${x.marks}</small></button>`).join('');
+    bar.querySelectorAll('[data-submittal]').forEach(b=>b.onclick=()=>{const v=b.dataset.submittal;setSubmittal(v==='*'?null:v);render();});}
    if(sheetOn){catsNav.hidden=true;const sid=Number(tab.slice(6)),sh=sheetList.find(s=>s.id===sid);if(!sh){tab='elements';render();return;}
     if(sheetView?.id!==sid){sheetView?.destroy();sheetView=createSheetView({api,mount:sheetMount,sheet:sh,getMode,canEdit:canEdit(),onGone:async()=>{alert(`Sheet “${sh.name}” was deleted by someone else.`);await reloadSheets();tab='elements';render();}});}
     footer.textContent=`Sheet “${sh.name}” — saved for everyone in ${code} as you type; others' changes come in every 15 seconds. Double-click its tab to rename it; right-click for Delete.`;return;}
@@ -177,13 +214,13 @@ export function createElementDialog({api,getMode,formatDate,onOpenChat,canMove=(
     table.querySelectorAll('[data-sort-cat]').forEach(b=>b.onclick=()=>{catSort=nextSort(catSort,b.dataset.sortCat);render();});
     table.querySelectorAll('[data-category-id]').forEach(box=>box.onchange=()=>{box.checked?selected.add(box.dataset.categoryId):selected.delete(box.dataset.categoryId);render();});
     table.querySelectorAll('[data-open-category]').forEach(button=>button.onclick=()=>{category=button.dataset.openCategory;categorySelect.value=category;tab='elements';selectedMetric='total';metricSelect.value='total';render();});
-    footer.textContent=(excel?`Categories from the Production Excel (${reg.file.name}), one element per mark; Drawn, Checked and Submitted from Zoho by mark${folderStages?' or from its PDF folder in ~Production, whichever is further (as in the project window)':' (a mark Zoho does not have counts as not drawn)'}. `:'')+'Select categories to compare totals; project data stays unchanged. Checked UKR / USA reflect current CHECK task statuses, not approval history. Click a category to inspect its elements.';
+    footer.textContent=(submittal!=null?`Submittal ${submittal||'(none)'} only. `:'')+(excel?`Categories from the Production Excel (${reg.file.name}), one element per mark; Drawn, Checked and Submitted from Zoho by mark${folderStages?' or from its PDF folder in ~Production, whichever is further (as in the project window)':' (a mark Zoho does not have counts as not drawn)'}. `:'')+'Select categories to compare totals; project data stays unchanged. Checked UKR / USA reflect current CHECK task statuses, not approval history. Click a category to inspect its elements.';
     return;
    }
    const base=baseRows(),items=shownItems=sortRows(filterByColumns(base,filters,valuesOf),listSort.key,listSort.dir,(r,k)=>valuesOf(r,k)[0]),cols=shownColumns(),shown=items.slice(0,limit);
    const active=Object.entries(filters).filter(([,r])=>activeRule(r)).map(([k])=>k);
    clearButton.hidden=!active.length;clearButton.textContent=`✕ Clear ${active.length} column filter${active.length===1?'':'s'}`;
-   const geometryShown=geometry.every(k=>!hidden.has(k));geometryButton.textContent=geometryShown?'Hide geometry':'Show geometry';geometryButton.classList.toggle('on',geometryShown);
+   const geometryShown=geometryCols.every(k=>!hidden.has(k));geometryButton.textContent=geometryShown?'Hide geometry':'Show geometry';geometryButton.classList.toggle('on',geometryShown);
    const hiddenCount=columns.filter(c=>!c.fixed&&hidden.has(c.key)).length;body.querySelector('#elementColumns').textContent=hiddenCount?`Columns (${hiddenCount} hidden) ▾`:'Columns ▾';
    const head=cols.map(c=>`<th data-col="${c.key}"><button type="button" class="sort-head th-label${listSort.key===c.key?' on':''}" data-sort-col="${c.key}" title="Sort by ${escape(c.label)}: largest first, then smallest first">${escape(c.label)}${c.sub?` <small>${escape(c.sub)}</small>`:''}${arrow(listSort,c.key)}</button><button type="button" class="col-filter${active.includes(c.key)?' on':''}" data-filter-col="${c.key}" aria-label="Filter ${escape(c.label)}" title="Filter ${escape(c.label)}">${funnel}</button></th>`).join('');
    targets=[];const rowHtml=(r,cls='')=>`<tr class="stage-${rowTint(r)}${cls}">${cols.map(c=>`<td${c.cls?` class="${c.cls}"`:''}>${c.html(r)}</td>`).join('')}</tr>`;
@@ -201,7 +238,9 @@ export function createElementDialog({api,getMode,formatDate,onOpenChat,canMove=(
    table.innerHTML=`<table class="element-list${tree?' tree':''}"><thead><tr>${head}</tr></thead><tbody>${bodyHtml||`<tr><td colspan="${cols.length}" class="empty">No elements match these filters</td></tr>`}</tbody></table>${!tree&&items.length>shown.length?`<div class="register-more"><button type="button" class="tool-button" data-show-more>Show ${Math.min(500,items.length-shown.length)} more of ${items.length-shown.length}</button></div>`:''}`;
    table.scrollTop=scroll;table.scrollLeft=scrollLeft;
    const dups=items.filter(r=>r.pdf?.duplicate).length,all=listRows().length;
-   footer.textContent=[`Showing ${items.length} of ${all} ${excel?(grouped?'unique marks':'control numbers'):'elements'}${items.length<all?' (filtered)':''}${groupMode==='type'||groupMode==='marks'?` · ${new Set(items.map(r=>r.mark)).size} marks`:''}`,excel&&dups?`${dups} with duplicate PDFs`:'',reg?.removed?`${reg.removed} control numbers dropped since the previous Excel`:'',
+   if(kind==='plates'){footer.textContent=[`Showing ${items.length} of ${all} plates${items.length<all?' (filtered)':''} from “${reg.plates.file.name}”`,dups?`${dups} with duplicate PDFs`:'',
+    drawings.available?`PDF from ~Production / ${reg.plates.folder||'~Plates'} (read only)${reg.plates.folder?'':' — no plates folder found'}`:'','Comments go to the Plates chat.','Click ⏷ in a heading to filter it; right-click a heading to show or hide columns.'].filter(Boolean).join(' · ');wire();return;}
+   footer.textContent=[`Showing ${items.length} of ${all} ${excel?(grouped?'unique marks':'control numbers'):'elements'}${items.length<all?' (filtered)':''}${submittal!=null?` of submittal ${submittal||'(none)'}`:''}${groupMode==='type'||groupMode==='marks'?` · ${new Set(items.map(r=>r.mark)).size} marks`:''}`,excel&&dups?`${dups} with duplicate PDFs`:'',reg?.removed?`${reg.removed} control numbers dropped since the previous Excel`:'',
     scheduleFit?`${schedule.label} from “${schedule.file.name}”${scheduleFit.noDate?`: ${scheduleFit.noDate} control numbers have no date`:''}${scheduleFit.notInList?`${scheduleFit.noDate?',':':'} ${scheduleFit.notInList} of the schedule's control numbers are not in the Production Excel (another numbering?)`:''}`:'',
     excel?'Stage and the Drawn / Checked / Submitted columns come from Zoho by mark; PDF from the ~Production folders (read only).':'Counts use root elements and their linked Drawing / Check tasks.','Click ⏷ in a heading to filter it; right-click a heading to show or hide columns.'].filter(Boolean).join(' · ');
    wire();
@@ -234,24 +273,32 @@ export function createElementDialog({api,getMode,formatDate,onOpenChat,canMove=(
   // The filter of one column: Contains / Doesn't contain and its values (+ adds to Contains, − to Doesn't contain).
   function closePopup(){popup?.remove();popup=null;}
   function place(el,anchor){const d=dialog.getBoundingClientRect(),a=anchor.getBoundingClientRect();el.style.left=Math.max(8,Math.min(a.left-d.left,d.width-el.offsetWidth-8))+'px';el.style.top=Math.min(a.bottom-d.top+4,d.height-el.offsetHeight-8)+'px';}
+  // + More adds another Contains line: terms in one line are OR, the lines are AND (element-columns.js).
   function openFilter(key,anchor){
-   closePopup();const col=byKey[key],rows=filterByColumns(baseRows(),filters,valuesOf,key);let draft={contains:filters[key]?.contains||'',excludes:filters[key]?.excludes||''};
+   closePopup();const col=byKey[key],rows=filterByColumns(baseRows(),filters,valuesOf,key),had=filters[key]||{};
+   const draft={contains:had.contains||'',also:[...(had.also||[])],excludes:had.excludes||''};
    popup=document.createElement('div');popup.className='colfilter-pop';popup.setAttribute('role','dialog');popup.setAttribute('aria-label','Filter '+col.label);
-   popup.innerHTML=`<h4>${escape(col.label)}</h4><label>Contains:<input data-f="contains" autocomplete="off"></label><label>Doesn't contain:<input data-f="excludes" autocomplete="off"></label><p class="colfilter-help">Separate terms with spaces. A row shows if it contains any "Contains" term and none of the "Doesn't contain" terms. Click a value to add it to the field you were in, or use + / − on it; dimmed values are filtered out.</p><p class="colfilter-count"></p><div class="colfilter-values"></div><div class="colfilter-buttons"><button type="button" class="tool-button" data-f-clear>Clear</button><button type="button" class="tool-button" data-f-cancel>Cancel</button><button type="button" class="primary small" data-f-ok>OK</button></div>`;
+   popup.innerHTML=`<h4>${escape(col.label)}</h4><label>Contains:<input data-f="contains" autocomplete="off"></label><div class="colfilter-also"></div><button type="button" class="linkbutton colfilter-more" data-f-more title="Another line that must hold too (AND)">+ More (and contains)</button><label>Doesn't contain:<input data-f="excludes" autocomplete="off"></label><p class="colfilter-help">Separate terms with spaces. A row shows if it contains any term of each "Contains" line and none of the "Doesn't contain" terms (+ More: another line that must hold too). Click a value to add it to the field you were in, or use + / − on it; dimmed values are filtered out.</p><p class="colfilter-count"></p><div class="colfilter-values"></div><div class="colfilter-buttons"><button type="button" class="tool-button" data-f-clear>Clear</button><button type="button" class="tool-button" data-f-cancel>Cancel</button><button type="button" class="primary small" data-f-ok>OK</button></div>`;
    dialog.append(popup);
-   const inputs={contains:popup.querySelector('[data-f=contains]'),excludes:popup.querySelector('[data-f=excludes]')};let field='contains';
-   inputs.contains.value=draft.contains;inputs.excludes.value=draft.excludes;
+   // A field: 'contains', 'excludes' or 'also:<n>' (the n-th + More line).
+   let field='contains';const get=f=>f.startsWith('also:')?draft.also[Number(f.slice(5))]??'':draft[f],set=(f,v)=>{if(f.startsWith('also:'))draft.also[Number(f.slice(5))]=v;else draft[f]=v;};
+   const inputOf=f=>popup.querySelector(`[data-f="${f}"]`),alsoBox=popup.querySelector('.colfilter-also');
+   const wireInput=input=>{const f=input.dataset.f;input.value=get(f);input.onfocus=()=>{field=f;};input.oninput=()=>{set(f,input.value);fill();};input.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();apply();}};};
+   function drawAlso(){alsoBox.innerHTML=draft.also.map((_,i)=>`<label class="colfilter-and"><span>and contains:</span><input data-f="also:${i}" autocomplete="off"><button type="button" class="colfilter-x" data-f-drop="${i}" title="Remove this line" aria-label="Remove this line">×</button></label>`).join('');
+    alsoBox.querySelectorAll('input').forEach(wireInput);
+    alsoBox.querySelectorAll('[data-f-drop]').forEach(b=>b.onclick=()=>{draft.also.splice(Number(b.dataset.fDrop),1);if(field.startsWith('also:'))field='contains';drawAlso();fill();});}
    const list=popup.querySelector('.colfilter-values'),count=popup.querySelector('.colfilter-count');
    function fill(){const values=columnValues(rows,key,valuesOf,draft),matching=values.filter(v=>v.isMatch).length,shownValues=values.slice(0,200);
     count.textContent=`${matching} of ${values.length} value(s) match${values.length>200?', showing first 200':''}`;
-    list.innerHTML=shownValues.map((v,i)=>`<div class="colfilter-value${v.isMatch?'':' dim'}"><button type="button" class="colfilter-pick" data-i="${i}" title="Add to the field you were in">${escape(v.blank?'(Blanks)':v.value)}</button><small>${v.count}</small><button type="button" class="colfilter-plus" data-i="${i}" title="Add to Contains" aria-label="Add ${escape(v.value)} to Contains">+</button><button type="button" class="colfilter-minus" data-i="${i}" title="Add to Doesn't contain" aria-label="Add ${escape(v.value)} to Doesn't contain">−</button></div>`).join('')||'<p class="muted">No values</p>';
-    const add=(f,i)=>{draft[f]=addTerm(draft[f],shownValues[Number(i)].value);inputs[f].value=draft[f];fill();};
-    list.querySelectorAll('.colfilter-pick').forEach(b=>b.onclick=()=>add(field,b.dataset.i));list.querySelectorAll('.colfilter-plus').forEach(b=>b.onclick=()=>add('contains',b.dataset.i));list.querySelectorAll('.colfilter-minus').forEach(b=>b.onclick=()=>add('excludes',b.dataset.i));}
-   for(const [f,input] of Object.entries(inputs)){input.onfocus=()=>{field=f;};input.oninput=()=>{draft[f]=input.value;fill();};input.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();apply();}};}
-   const apply=()=>{if(activeRule(draft))filters[key]={...draft};else delete filters[key];limit=500;render();};
+    list.innerHTML=shownValues.map((v,i)=>`<div class="colfilter-value${v.isMatch?'':' dim'}"><button type="button" class="colfilter-pick" data-i="${i}" title="Add to the field you were in">${escape(v.blank?'(Blanks)':v.value)}</button><small>${v.count}</small><button type="button" class="colfilter-plus" data-i="${i}" title="Add to the Contains line you were in" aria-label="Add ${escape(v.value)} to Contains">+</button><button type="button" class="colfilter-minus" data-i="${i}" title="Add to Doesn't contain" aria-label="Add ${escape(v.value)} to Doesn't contain">−</button></div>`).join('')||'<p class="muted">No values</p>';
+    const add=(f,i)=>{set(f,addTerm(get(f),shownValues[Number(i)].value));inputOf(f).value=get(f);fill();};
+    list.querySelectorAll('.colfilter-pick').forEach(b=>b.onclick=()=>add(field,b.dataset.i));list.querySelectorAll('.colfilter-plus').forEach(b=>b.onclick=()=>add(field==='excludes'?'contains':field,b.dataset.i));list.querySelectorAll('.colfilter-minus').forEach(b=>b.onclick=()=>add('excludes',b.dataset.i));}
+   wireInput(inputOf('contains'));wireInput(inputOf('excludes'));drawAlso();
+   popup.querySelector('[data-f-more]').onclick=()=>{draft.also.push('');drawAlso();field='also:'+(draft.also.length-1);inputOf(field).focus();};
+   const apply=()=>{const also=draft.also.filter(t=>String(t).trim()),rule={contains:draft.contains,excludes:draft.excludes,...(also.length?{also}:{})};if(activeRule(rule))filters[key]=rule;else delete filters[key];limit=500;render();};
    popup.querySelector('[data-f-ok]').onclick=apply;popup.querySelector('[data-f-cancel]').onclick=closePopup;popup.querySelector('[data-f-clear]').onclick=()=>{delete filters[key];render();};
    popup.onkeydown=e=>{if(e.key==='Escape'){e.preventDefault();e.stopPropagation();closePopup();}};
-   fill();place(popup,anchor);inputs.contains.focus();
+   fill();place(popup,anchor);inputOf('contains').focus();
   }
   // Show or hide columns (the Mark column always stays).
   function openColumns(anchor){
@@ -259,13 +306,13 @@ export function createElementDialog({api,getMode,formatDate,onOpenChat,canMove=(
    popup.innerHTML=`<h4>Show / hide columns</h4>${columns.filter(c=>!c.fixed).map(c=>`<label class="columns-item"><input type="checkbox" data-show-col="${c.key}" ${hidden.has(c.key)?'':'checked'}> ${escape(c.label)}${c.sub?` <small>${escape(c.sub)}</small>`:''}</label>`).join('')}<div class="colfilter-buttons"><button type="button" class="tool-button" data-cols-default>Default</button><button type="button" class="primary small" data-cols-close>Close</button></div>`;
    dialog.append(popup);
    popup.querySelectorAll('[data-show-col]').forEach(box=>box.onchange=()=>{box.checked?hidden.delete(box.dataset.showCol):hidden.add(box.dataset.showCol);saveHidden();const keep=popup;popup=null;render();popup=keep;dialog.append(keep);});
-   popup.querySelector('[data-cols-default]').onclick=()=>{hidden=new Set(defaultHidden);saveHidden();render();};popup.querySelector('[data-cols-close]').onclick=closePopup;
+   popup.querySelector('[data-cols-default]').onclick=()=>{hidden=new Set(defaults);saveHidden();render();};popup.querySelector('[data-cols-close]').onclick=closePopup;
    popup.onkeydown=e=>{if(e.key==='Escape'){e.preventDefault();e.stopPropagation();closePopup();}};
    place(popup,anchor);
   }
   // ── Moving PDFs (Admin): pick the PDFs, the folder, see what would happen, then move; recent moves can be moved back ──
   let shownItems=[];
-  async function reloadRegister(){try{const r=await api('/api/element-files/register?code='+q);reg=r;Object.assign(flags,r.flags||{});Object.assign(drawings,r.drawings||{});for(const x of reg.rows)if(x.pdf)x.pdf.mark=x.mark;}catch{}render();}
+  async function reloadRegister(){try{const r=await api('/api/element-files/register?code='+q);reg=r;Object.assign(flags,r.flags||{});Object.assign(drawings,r.drawings||{});for(const x of [...reg.rows,...plateRows()])if(x.pdf)x.pdf.mark=x.mark;}catch{}render();}
   // The status switch of each PDF (Drawn | Ready | In USA | Job use): choosing another status moves the PDF to that
   // folder of its element folder. A PDF of the same name already there is shown under the row with both files' time and
   // size, a compare (overlay) button and Replace; the old one then goes to the Void folder. Moves can be moved back.
@@ -340,7 +387,7 @@ export function createElementDialog({api,getMode,formatDate,onOpenChat,canMove=(
    popup.querySelector('[data-assign-close]').onclick=closePopup;popup.onkeydown=e=>{if(e.key==='Escape'){e.preventDefault();e.stopPropagation();closePopup();}};
    place(popup,anchor);popup.querySelector('[data-assign-find]').focus();
   }
-  function categoryOf(m){return data.items.find(item=>markOf(item)===m)?.category||reg?.rows.find(r=>r.mark===m)?.category||'';}
+  function categoryOf(m){if(kind==='plates')return 'Plates';return data.items.find(item=>markOf(item)===m)?.category||reg?.rows.find(r=>r.mark===m)?.category||'';}
   function editor(td,{placeholder,label,save,mentions=false}){
    td.innerHTML=`<form class="talk-form"><textarea rows="2" maxlength="2000" aria-label="${escape(label)}" placeholder="${escape(placeholder)}"></textarea><span><button type="submit" class="primary small">${escape(label)}</button><button type="button" class="linkbutton" data-talk-cancel>Cancel</button></span><p class="talk-error" role="alert"></p></form>`;
    const form=td.querySelector('form'),area=form.querySelector('textarea');area.focus();if(mentions)attachMentions(area,{people:mentionPeople(api),channel:()=>true});
@@ -380,11 +427,12 @@ export function createElementDialog({api,getMode,formatDate,onOpenChat,canMove=(
     catch(e){box.checked=!!f?.on;alert(e.message);if(e.status===409||/reload/i.test(e.message)){try{Object.assign(flags,(await api('/api/element-files/register?code='+q)).flags);}catch{}}}
     box.disabled=false;const now=flags[m]?.ovv;for(const el of same('data-tick',m))el.checked=!!now?.on;for(const el of same('data-tick-meta',m))el.title=tickMeta(now)||'Not checked';});
   }
-  body.querySelectorAll('[data-register-tab]').forEach(button=>button.onclick=()=>{tab=button.dataset.registerTab;render();});
+  body.querySelectorAll('[data-register-tab]').forEach(button=>button.onclick=()=>{const t=button.dataset.registerTab;
+   if(t==='plates'){setKind('plates');tab='elements';}else{if(t==='elements'||t==='categories')setKind('production');tab=t;}render();});
   body.querySelector('#elementSearch').oninput=event=>{query=event.target.value;limit=500;render();};categorySelect.onchange=()=>{category=categorySelect.value;limit=500;render();};metricSelect.onchange=()=>{selectedMetric=metricSelect.value;render();};
   body.querySelector('#elementGroup').onchange=e=>{groupMode=e.target.value;grouped=groupMode==='mark';limit=500;render();};
   if(search)body.querySelector('#elementSearch').value=search;
-  geometryButton.onclick=()=>{const on=geometry.every(k=>!hidden.has(k));for(const k of geometry)on?hidden.add(k):hidden.delete(k);saveHidden();render();};
+  geometryButton.onclick=()=>{const on=geometryCols.every(k=>!hidden.has(k));for(const k of geometryCols)on?hidden.add(k):hidden.delete(k);saveHidden();render();};
   const moveButton=body.querySelector('#elementMove');moveButton.hidden=!mover;moveButton.onclick=()=>openMove(shownItems);
   body.querySelector('#elementColumns').onclick=e=>{const open=popup?.isConnected&&popup.classList.contains('columns-pop');closePopup();if(!open)openColumns(e.currentTarget);};
   clearButton.onclick=()=>{filters={};limit=500;render();};

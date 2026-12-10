@@ -2,7 +2,7 @@
 // the values list of a column with counts, and adding a value as a term.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {parseTerms,matchesRule,filterByColumns,columnValues,addTerm,activeRule,blanks} from '../public/element-columns.js';
+import {parseTerms,matchesRule,filterByColumns,columnValues,addTerm,activeRule,blanks,containsLines,geometryExtras,submittalHeader,submittalList,rowsOfSubmittal} from '../public/element-columns.js';
 
 test('terms are split by spaces, "quoted" phrases stay whole, case is ignored',()=>{
  assert.deepEqual(parseTerms('T-0 dt  "UKR checked" t-0'),['t-0','dt','ukr checked']);
@@ -89,4 +89,28 @@ test('Type → Mark tree: groups in natural order with their control numbers; mo
  assert.deepEqual(modellersOf(['C-1','C-2','C-3'],as),{names:['Kostiantyn','Polina'],none:1});assert.deepEqual(modellersOf([],as),{names:[],none:0});
  assert.equal(typeHeader([{extra:{VOLUME:'1',TYPE:'PCC48-B'}}]),'TYPE');assert.equal(typeHeader([{extra:{VOLUME:'1'}}]),null);
  assert.equal(assignKey('RG-1','C-9'),'C-9');assert.equal(assignKey('RG-1',''),'mark:RG-1');
+});
+
+test('+ More: Contains lines are AND, terms in one line OR; empty lines are ignored',()=>{
+ const rule={contains:'SUE-03 SUW-03',also:['-66- -67-',' '],excludes:'0750'};
+ assert.deepEqual(containsLines(rule),[['sue-03','suw-03'],['-66-','-67-']]);
+ assert.equal(matchesRule(['SUE-03-66-0747'],rule),true);assert.equal(matchesRule(['SUW-03-67-0101'],rule),true);
+ assert.equal(matchesRule(['SUE-03-70-0800'],rule),false,'second line not met');assert.equal(matchesRule(['SUE-04-66-0747'],rule),false,'first line not met');
+ assert.equal(matchesRule(['SUE-03-66-0750'],rule),false,"Doesn't contain still wins");
+ assert.equal(activeRule({also:['x']}),true);assert.equal(activeRule({also:['  ']}),false);
+ const rows=[{c:'FAB-01-28-1'},{c:'FAB-02-28-2'},{c:'FAB-01-30-3'}],valuesOf=(r)=>[r.c];
+ assert.deepEqual(filterByColumns(rows,{c:{contains:'FAB-01',also:['-28-']}},valuesOf).map(r=>r.c),['FAB-01-28-1']);
+});
+
+test('VOLUME belongs with the geometry columns',()=>{
+ assert.deepEqual(geometryExtras(['TYPE','VOLUME','Volume (cu yd)','vol','PID']),['x:VOLUME','x:vol']);
+});
+
+test('submittals: the SUBMITTAL column, each one with its marks and control numbers, natural order, none last',()=>{
+ const rows=[{mark:'C48-1001',extra:{Submittal:'FAB SUB#10'}},{mark:'C48-1001',extra:{Submittal:'FAB SUB#2'}},{mark:'C48-1042',extra:{Submittal:'FAB SUB#2'}},{mark:'RLB-1',extra:{TYPE:'X'}}];
+ assert.equal(submittalHeader(rows),'Submittal');assert.equal(submittalHeader([{extra:{'Submittals ':'x'}}]),'Submittals ');assert.equal(submittalHeader([{extra:{TYPE:'x'}}]),null);
+ assert.deepEqual(submittalList(rows,'Submittal'),[{value:'FAB SUB#2',rows:2,marks:2},{value:'FAB SUB#10',rows:1,marks:1},{value:'',rows:1,marks:1}]);
+ assert.deepEqual(rowsOfSubmittal(rows,'Submittal','FAB SUB#2').map(r=>r.mark),['C48-1001','C48-1042']);
+ assert.deepEqual(rowsOfSubmittal(rows,'Submittal','').map(r=>r.mark),['RLB-1'],'no submittal');
+ assert.equal(rowsOfSubmittal(rows,'Submittal',null).length,4,'all');
 });

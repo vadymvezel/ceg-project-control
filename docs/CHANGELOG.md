@@ -2,6 +2,12 @@
 
 Newest first. Each entry says what changed for users, then technical notes.
 
+## 2026-12-10 — Production tab: choose a submittal (FAB SUB#1, SUE SUB#3…)
+- When the Production Excel has a **SUBMITTAL** column (one value per control number, as planned for Samsung), buttons appear above the Production table and the Mark list: **All submittals**, then each submittal of the file with its number of marks, and *No submittal* for control numbers without one.
+- A chosen submittal narrows the Production totals (Total, Drawn, Remaining, Checked, Ready, OVV checked, Submitted, Selected total) and the Mark list to its control numbers; a category opened from the table keeps it. All submittals shows everything again. The footer says which submittal is shown.
+- The column is also shown in the Mark list as it is in the file (filter and sort it there too).
+- Technical: `submittalHeader`, `submittalList`, `rowsOfSubmittal` in `public/element-columns.js`; `setSubmittal` re-counts the Production categories in `public/elements.js`.
+
 ## 2026-12-10 — Chat → Channels: your own order and pinned channels at the top
 - **Drag** a project (or CEG-UKRAINE) up or down among the projects, a channel among the channels of its project, an element channel (DT's, Walls…) among its own. A blue line shows where it goes. The order is **yours only**: others keep theirs. It is kept on the server, so it is the same on every computer. New channels appear after the ones you placed.
 - **📌 on a channel** (shows when you point at it) pins it: pinned channels are listed under **Pinned** at the top of the Channels tab (and in Pins, as before); drag them into your order there too. 📌 again, or right-click → Unpin, takes it off.
@@ -11,6 +17,17 @@ Newest first. Each entry says what changed for users, then technical notes.
 - **Fix:** Users & access showed a person who had never been set up with Project overview and Team as **Open**, although CEG One treated them as **View only**. The first change the administrator made in that row (role, Chat, any tab) then saved Open for real. The screen now shows View only for them, and a change keeps it.
 - People already saved as Open this way stay Open: check the rows of recent people and set View only where it belongs.
 - Technical: `shape()` in `access.mjs` takes the defaults when there is no access row — `list()` joins `auth_users` to `access`, so the row given was never empty and `readonly_tabs` null read as "none".
+
+## 2026-12-10 — Plates tab; tabs renamed Production and Mark list
+- **Element window → Plates** (first tab, when the project has a Plates Excel): the plates of the Active Plates Excel with the tools of the Mark list — Description, Type (TYPES), Qty, Modeller, the file's own columns (Checked, Job use, Version), Zoho stage, **PDF** status, Checker and **File location** from `~Production\~Plates` (Drawn, Ready, In USA, JU Plates…), ⇄ move (status switch, replace, move back), ✎ mark up, ⧉ overlay, OVV checked, Comments and Note; filters (with + More), sorting, Columns, and the plate types on the left.
+- Comments on a plate go to the project's **Plates** chat (Tickets when there is none). **The element list button of the Plates chat opens the Plates tab.**
+- Tabs renamed: **By category → Production**, **Element list → Mark list**.
+- Technical: `register().plates` `{file, folder, rows:[…, pdf]}` and `platesOnly` (PDFs of a top folder named like Plates) in `element-files.mjs`; Plates channel routing in `chat.elementComment`; `kind` (production / plates) and `setKind`, `buildColumns` in `public/elements.js`.
+
+## 2026-12-10 — column filters with several Contains lines; VOLUME with the geometry
+- **Element list → ⏷ filter of a column → + More (and contains):** adds another Contains line. Terms in one line are OR, the lines are AND: `SUE-03 SUW-03` and then `-66- -67-` = level 03 of SUE or SUW, on grid 66 or 67. × removes a line; Doesn't contain works as before. Values clicked or + go to the line you were in.
+- **Show / Hide geometry** now shows and hides the Excel's **VOLUME** column too, with Height / Depth, Width, Length and Weight (hidden at first, like them).
+- Technical: rule `{contains, also:[…], excludes}`; `containsLines`, `matchesRule`, `activeRule` and `geometryExtras` in `public/element-columns.js`; the filter popup in `public/elements.js`.
 
 ## 2026-12-10 — the customer's schedule dates in the element list (Shop Card to L/T)
 - **Project window → Excel files → + Add Schedule Excel:** a third kind of file beside Production and Plates — the customer's schedule with a date for each control number (Samsung: "Taylor 1 FAB 2 – Shop Card Schedule by PID", column *Shop Card to L/T*). Its rows are not elements: the Production Excel stays the element list.
