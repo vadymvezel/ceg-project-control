@@ -595,3 +595,18 @@ main>header .avatar,.profile-menu .avatar{width:36px;height:36px;border-radius:1
 .category-table.compact th:first-child,.category-table.compact td:first-child{width:170px}
 .category-table.compact th:nth-child(n+2),.category-table.compact td:nth-child(n+2){width:72px}
 .group-subs{max-width:746px}.group-tables{padding-right:4px}
+/* Element window: the sources line opens from the ⓘ Sources button as a panel under the head. */
+.element-dialog{position:relative}
+.element-head-tools{display:flex;align-items:center;gap:10px;margin-left:auto}
+.source-toggle.on{background:#173d63;color:#fff;border-color:#173d63}
+.element-source.source-pop{position:absolute;right:16px;top:64px;z-index:20;max-width:min(900px,calc(100% - 32px));border:1px solid #dae3ed;border-radius:8px;box-shadow:0 8px 24px rgba(20,40,70,.18);padding:10px 14px}
+.element-source.source-pop[hidden]{display:none}
+/* Element window, compact: lower head, toolbar and submittal buttons; the text stays 12px. */
+.element-dialog .dialoghead{padding:12px 20px}
+.register-toolbar{padding:8px 16px!important;gap:6px!important}
+.register-toolbar .search,.register-toolbar select,.register-toolbar .tool-button,.register-toolbar button{height:30px;min-height:30px;font-size:12px}
+.register-toolbar select{padding:4px 6px}.register-toolbar .tool-button,.register-toolbar button{padding:0 10px}
+.register-toolbar .search input{height:28px}
+#submittalBar.submittal-bar{padding:0 16px 6px;gap:4px}
+#submittalBar .submittal-chip{padding:2px 9px;font-size:11.5px;line-height:1.4}
+.submittal-chip small{font-size:10px}

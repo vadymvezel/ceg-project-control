@@ -32,7 +32,12 @@ export function createElementDialog({api,getMode,formatDate,onOpenChat,canMove=(
   if(!v){v={order:{},filters:{}};try{const h=JSON.parse(localStorage.getItem(hiddenKey));if(Array.isArray(h))v.hidden=h;}catch{}for(const k of ['production','plates']){const o=loadOrder(k);if(o.length)v.order[k]=o;}}
   v.order=v.order||{};v.filters=v.filters||{};return view=v;};
  const saveView=()=>{clearTimeout(viewTimer);viewTimer=setTimeout(()=>api('/api/prefs',{key:'elementList',value:view}).catch(()=>{}),600);};
- const dialog=document.querySelector('#elementDialog'),body=document.querySelector('#elementBody'),source=document.querySelector('#elementSource'),footer=document.querySelector('#elementFooter');
+ const dialog=document.querySelector('#elementDialog'),body=document.querySelector('#elementBody'),source=document.querySelector('#elementSource'),sourceToggle=document.querySelector('#elementSourceToggle'),footer=document.querySelector('#elementFooter');
+ // The sources (Zoho, Excel files, PDF folders) open from a button in the head, so the head stays low.
+ const showSource=on=>{source.hidden=!on;sourceToggle?.setAttribute('aria-expanded',String(on));sourceToggle?.classList.toggle('on',on);};
+ if(sourceToggle)sourceToggle.onclick=e=>{e.stopPropagation();showSource(source.hidden);};
+ dialog.addEventListener('click',e=>{if(!source.hidden&&!source.contains(e.target)&&e.target!==sourceToggle)showSource(false);});
+ dialog.addEventListener('keydown',e=>{if(e.key==='Escape'&&!source.hidden){e.preventDefault();showSource(false);}});
  document.querySelector('#closeElements').onclick=()=>dialog.close();let sequence=0,sheetView=null;
  // An open sheet stops asking for changes when the window closes.
  dialog.addEventListener('close',()=>{sheetView?.destroy();sheetView=null;});
@@ -42,7 +47,7 @@ export function createElementDialog({api,getMode,formatDate,onOpenChat,canMove=(
  // search: text for the search box (a ticket opens the list on its mark).
  return async function open(project,metric='total',initialCategory='',channelName='',{search=''}={}){
   const turn=++sequence,code=project.code,q=encodeURIComponent(code);document.querySelector('#elementCode').textContent=code+' / ELEMENTS';document.querySelector('#elementTitle').textContent=project.name;
-  body.innerHTML='<div class="empty">Loading the element register…</div>';source.textContent='';footer.textContent='';if(!dialog.open)dialog.showModal();
+  body.innerHTML='<div class="empty">Loading the element register…</div>';source.textContent='';showSource(false);footer.textContent='';if(!dialog.open)dialog.showModal();
   // Zoho (stages), the project's Production Excel with the drawing PDFs and ticks, comments (→ chat) and notes (stay here).
   let [data,reg,talk0]=await Promise.all([api('/api/elements?code='+q).catch(error=>({available:false,reason:error.message,items:[],categories:[]})),
    api('/api/element-files/register?code='+q).catch(()=>null),api('/api/chat/element-notes?code='+q).catch(()=>({notes:{},comments:{}}))]);

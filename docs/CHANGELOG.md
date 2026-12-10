@@ -2,6 +2,10 @@
 
 Newest first. Each entry says what changed for users, then technical notes.
 
+## 2026-12-10 — Element window: the sources line moves behind a button; a more compact head
+- The line with ZOHO / READ ONLY, the Excel files, the dates file and the PDF folders is now behind the **ⓘ Sources** button at the top right, beside ×; the head is lower and the tables get more room. Click again, click elsewhere or press Esc to close it.
+- The head, the search and filter bar and the submittal buttons are more compact (smaller padding, 30 px controls); the text stays the same size.
+
 ## 2026-12-10 — Production tab: choose several submittals together; group tables line up
 - Click several submittal buttons (FAB SUB#1, FAB SUB#2, SUE SUB#3…) to see them together: each click adds or takes one away; **All submittals** clears the choice. The totals, the group tables and the Mark list count the chosen ones.
 - The General — FAB / SUE / SUW tables have the same column widths, so their columns line up.
