@@ -111,6 +111,14 @@ export function cleanElementView(v){
   for(const [col,r] of Object.entries(cols).slice(0,60)){if(!r||typeof r!=='object')continue;const rule={contains:str(r.contains,500)||'',excludes:str(r.excludes,500)||''};
    const also=list(r.also,20).map(x=>x.slice(0,500)).filter(x=>x.trim());if(also.length)rule.also=also;if(activeRule(rule))f[String(col).slice(0,200)]=rule;}
   if(Object.keys(f).length)out.filters[String(key).slice(0,200)]=f;}
+ // The grouping of the list (No grouping, one row per mark, Mark → control no., Type → Mark → control no.).
+ if(['','mark','type','marks'].includes(v.group))out.group=v.group;
+ // User format (a view of its own over all categories): hidden columns, their order, grouping and sort.
+ const u=v.user;if(u&&typeof u==='object'&&!Array.isArray(u)){const user={order:{}};if(u.hidden!=null)user.hidden=list(u.hidden);
+  for(const k of ['production','plates'])if(Array.isArray(u.order?.[k]))user.order[k]=list(u.order[k]);
+  if(['','mark','type','marks'].includes(u.group))user.group=u.group;
+  if(u.sort&&typeof u.sort==='object'&&(u.sort.key==null||str(u.sort.key))&&['asc','desc'].includes(u.sort.dir))user.sort={key:u.sort.key==null?null:str(u.sort.key),dir:u.sort.dir};
+  out.user=user;}
  return out;
 }
 // The group of a control number: its leading letters (FAB-01-29-0524 → FAB, SUE-…, SUW-…). Groups in the order the

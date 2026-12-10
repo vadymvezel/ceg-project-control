@@ -18,6 +18,7 @@ test('roles: Viewer reads and talks, Planner edits, Admin manages Zoho',()=>{
  assert.equal(requiredRole('GET','/api/state'),'Viewer');assert.equal(requiredRole('GET','/api/connection'),'Admin');
  assert.equal(requiredRole('POST','/api/comments'),'Viewer');
  assert.equal(requiredRole('POST','/api/element-files/assign'),'Viewer','anyone who sees the project may assign a modeller');
+ assert.equal(requiredRole('POST','/api/element-files/hold'),'Viewer','everyone may set On hold');assert.equal(requiredRole('POST','/api/element-files/flags'),'Planner');
  assert.equal(requiredRole('POST','/api/chat/element-comment'),'Viewer','a markup or comment from the table is talking');assert.equal(requiredRole('POST','/api/chat/element-note'),'Viewer');
  assert.equal(requiredRole('POST','/api/element-files/assigned'),'Planner');assert.equal(requiredRole('POST','/api/element-files/upload'),'Planner');assert.equal(requiredRole('POST','/api/chat/message'),'Viewer');
  assert.equal(requiredRole('POST','/api/team/assignment'),'Planner');assert.equal(requiredRole('POST','/api/manual'),'Planner');assert.equal(requiredRole('POST','/api/sync'),'Planner');

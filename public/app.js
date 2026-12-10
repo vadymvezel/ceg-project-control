@@ -389,6 +389,16 @@ var projectView=createProjectView({api,toast,canEdit:()=>canWrite('overview'),fo
  openElements:(p,metric,category)=>Promise.resolve(openElements(p,metric,category)).catch(e=>toast(e.message)),openMembers:(p,scope)=>Promise.resolve(openMembers(p,scope)).catch(e=>toast(e.message)),
  mountMessages:code=>mountProjectMessages(code),onEdit:()=>openProject(current.code,true)});
 $('#detail').addEventListener('close',()=>{if(data&&page==='overview')rows();});
+// Minimise the project window (from Project overview, Calendar schedule or Team), as the element window does: it waits as
+// it is (tab, scroll, typed edits) in a bar at the bottom while the pages are free to use; a click brings it back.
+{const detail=$('#detail'),dock=document.createElement('div');dock.className='window-dock window-dock-project';dock.hidden=true;dock.setAttribute('role','region');dock.setAttribute('aria-label','Minimised project window');
+ dock.innerHTML='<button type="button" class="window-dock-open" title="Open the project window again, as you left it"><span class="window-dock-icon" aria-hidden="true">▢</span><span data-dock-text></span></button><button type="button" class="window-dock-close" aria-label="Close the project window" title="Close">×</button>';
+ document.body.append(dock);
+ $('#minimizeDetail').onclick=()=>{if(!detail.open)return;dock.querySelector('[data-dock-text]').textContent=[$('#detailCode').textContent,$('#detailTitle').textContent].filter(Boolean).join(' · ');detail.close();dock.hidden=false;};
+ dock.querySelector('.window-dock-open').onclick=()=>{dock.hidden=true;if(!detail.open)detail.showModal();};
+ dock.querySelector('.window-dock-close').onclick=()=>{dock.hidden=true;};
+ // Opening any project window (another project too) takes the bar away.
+ new MutationObserver(()=>{if(detail.open)dock.hidden=true;}).observe(detail,{attributes:true,attributeFilter:['open']});}
 $('#editProject').onclick=()=>openProject(current.code,true);
 const eventGroups={changes:'manual,comment,status-comment,category-status,forecast,assignment,timeoff,holiday,backup,import,error',updates:'sync,sync-summary',all:''};let eventGroup='changes',eventItems=[];
 const eventText=e=>{if(e.kind==='manual')return `<details><summary>Before and after values</summary><pre>${esc(JSON.stringify(JSON.parse(e.message),null,2))}</pre></details>`;if(['assignment','timeoff','holiday'].includes(e.kind)){try{const m=JSON.parse(e.message),x=m.after||m.before||{},what=e.kind==='holiday'?`Holiday ${x.day} · ${x.name}`:e.kind==='timeoff'?`Time off · ${x.person} · ${x.kind} ${x.start} → ${x.end}`:`Assignment · ${x.person} · ${x.code} ${x.workKey} · ${x.start} → ${x.end} · ${x.load}%`;return `<span>${esc(m.action)}: ${esc(what)}</span>`;}catch{}}if(e.kind==='forecast'){try{const f=JSON.parse(e.message),p=x=>x?x.start+' → '+x.end:'not set';return `<span>${esc(f.section)} forecast: ${esc(p(f.before))} → ${esc(p(f.after))}</span>`;}catch{}}return `<span>${esc(e.message.replace(/^Додано примітку #/,'Added note #'))}</span>`;};

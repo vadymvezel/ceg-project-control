@@ -211,6 +211,8 @@ async function route(req,res,u,mode,user){
     if(route==='/delete')return send(res,200,elementFiles.remove(mode,{...b,by}));
     if(route==='/flag')return send(res,200,elementFiles.setFlag(mode,{...b,by}));
     if(route==='/flags')return send(res,200,elementFiles.setFlags(mode,{...b,by}));
+    // On hold only: open to every role (auth.mjs), so it cannot set any other tick.
+    if(route==='/hold')return send(res,200,elementFiles.setFlags(mode,{...b,flag:'hold',by}));
     // Modeller of control numbers: anyone can assign; the people concerned get a direct message from whoever did it.
     if(route==='/assign'){const r=await elementFiles.assign(mode,{...b,by}),project=(await knownProject(mode,b.code))[1];
      for(const m of ticketMessages({by,code:b.code,project,label:String(b.label||'').slice(0,80),to:r.to,changed:r.changed}))

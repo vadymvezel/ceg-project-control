@@ -636,3 +636,7 @@ main>header .avatar,.profile-menu .avatar{width:36px;height:36px;border-radius:1
 .element-list.tree .tree-row.stage-usa td{background:#E3EEFA}
 .element-list.tree .tree-row.stage-jobuse td{background:#EAF6EE}
 .element-list.tree .tree-row.stage-hold td{background:#F9DEDB}
+
+/* A minimised project window waits above a minimised element window when both are down */
+.window-dock.window-dock-project{bottom:14px}
+.window-dock:not(.window-dock-project):not([hidden])~.window-dock-project{bottom:62px}

@@ -13,3 +13,10 @@ test('element window: minimise button, a bar to bring it back, the sheet kept wh
  assert.match(js,/under=\[\.\.\.document\.querySelectorAll\('dialog\[open\]'\)\]/,'the windows under it go along');
  assert.match(js,/data-talk-open[^\n]*minimize\(\)/,'opening a comment in Chat minimises instead of closing');
 });
+
+test('project window: minimise button and a bar to bring it back, as the element window',()=>{
+ const app=readFileSync(new URL('../public/app.js',import.meta.url),'utf8');
+ assert.match(html,/id="detail"[\s\S]*id="minimizeDetail"[^>]*aria-label="Minimise the project window"[^>]*>–<\/button><button type="button" id="closeDetail"/);
+ assert.match(app,/\$\('#minimizeDetail'\)\.onclick=\(\)=>\{if\(!detail\.open\)return;[^\n]*detail\.close\(\);dock\.hidden=false;\}/,'minimise keeps the window and shows the bar');
+ assert.match(app,/window-dock-open'\)\.onclick=\(\)=>\{dock\.hidden=true;if\(!detail\.open\)detail\.showModal\(\);\}/,'a click brings it back');
+});

@@ -18,9 +18,9 @@ const keyOf=m=>String(m||'').toUpperCase().replace(/[^A-Z0-9А-ЯІЇЄҐ]+/g,''
 export function controlRanges(list){const out=[];let a=null,b=null;const flush=()=>{if(a!=null)out.push(a===b?String(a):b===a+1?`${a}, ${b}`:`${a}–${b}`);a=b=null;};
  for(const x of list){const n=/^\d+$/.test(String(x))?Number(x):null;if(n!=null&&b!=null&&n===b+1){b=n;continue;}flush();if(n!=null){a=b=n;}else out.push(String(x));}flush();return out.join(', ');}
 // PDF folder status → the colour of the same stage in Zoho.
+// User format: all categories, with a view of its own (columns, their order, filters, grouping, sort) kept for you.
+const USER_FORMAT='@user';
 const pdfTint={drawn:'drawn',ukr:'ukr',ready:'ukr',redmarks:'usa',inusa:'usa',jobuse:'jobuse',onhold:'hold',folder:'none'};
-// How far a row has come, for colouring a group by its furthest element (Hold is shown only when the whole group is on hold).
-const tintRank={none:0,drawn:1,ukr:2,usa:3,jobuse:4};
 // Columns hidden until shown (Show geometry, or the Columns menu). Kept in this browser, like Product Schedule's column-visibility.json.
 const geometry=['depth','width','length','weight'],defaultHidden=['group',...geometry],hiddenKey='ceg.elementColumns.hidden';
 // Column order (drag a heading left or right), per list (Mark list / Plates), kept in this browser like hidden columns.
@@ -100,7 +100,7 @@ export function createElementDialog({api,getMode,formatDate,onOpenChat,canMove=(
   source.innerHTML=[data.available?`<span class="badge live">${data.sourceKind==='chatgpt-zoho-import'?'VERIFIED ZOHO SNAPSHOT':'ZOHO / READ ONLY'}</span><span>${data.items.length} Zoho elements · ${data.sourceKind==='chatgpt-zoho-import'?'Imported':'Updated'} ${formatDate(data.updatedAt)}</span>`:'<span class="badge">NO ZOHO DATA</span>',
    excel?`<span class="badge">EXCEL</span><span title="The Active Production file">${escape(reg.file.name)} · ${reg.rows.length} rows</span>${hasPlates?`<span title="The Active Plates file">· ${escape(reg.plates.file.name)} · ${plateRows().length} plates</span>`:''}${reg.schedule?`<span title="The Active Schedule file: its dates are in the Mark list, after Control No">· Dates: ${escape(reg.schedule.file.name)}</span>`:''}`:'<span class="muted">No Production Excel — add it in the project window for control numbers and mark history</span>',
    excel?(drawings.available?`<span class="badge">PDF</span><span title="${escape(drawings.folder)}">${drawings.files} drawings in ~Production · read ${formatDate(drawings.scannedAt)}</span>`:`<span class="muted" title="${escape(drawings.reason)}">PDF folder not found</span>`):''].join('');
-  let tab=initialCategory||!(data.available||excel)?'elements':'categories',selectedMetric=metric,query='',category=initialCategory,selected=new Set(cats.categories.map(item=>item.id)),grouped=false,limit=500,groupMode='',openGroups=new Set(),targets=[];
+  let tab=initialCategory||!(data.available||excel)?'elements':'categories',selectedMetric=metric,query='',category=initialCategory,selected=new Set(cats.categories.map(item=>item.id)),grouped=false,limit=500,groupMode=['','mark','type','marks'].includes(view.group)?view.group:'',openGroups=new Set(),targets=[];grouped=groupMode==='mark';
   if(search){query=search;tab='elements';}
   // Geometry of this list: the size columns and the Excel's VOLUME; hidden with them while all of them are hidden.
   const geometryCols=[...geometry,...(excel?geometryExtras(extraHeaders(reg.rows)):[])],defaults=[...defaultHidden,...geometryCols.filter(k=>!geometry.includes(k))];
@@ -114,7 +114,7 @@ export function createElementDialog({api,getMode,formatDate,onOpenChat,canMove=(
   if(platesAsked){tab='elements';kind='plates';cats=plateCats;category='';}
   else if(matched.length===1){tab='elements';category=matched[0];}else if(matched.length>1)selected=new Set(matched);
   const metrics=[['total','All elements'],['drawn','Drawn'],['checked','Checked'],['jobUse','Submitted']];
-  body.innerHTML=`<div class="register-tabs"><button type="button" data-register-tab="plates" ${hasPlates?'':'hidden'} title="Plates (embeds) from the Plates Excel, with their PDFs in ~Production / ~Plates">Plates</button><button type="button" data-register-tab="categories" ${data.available||excel?'':'hidden'} title="Totals by category">Production</button><button type="button" data-register-tab="elements" title="Every mark and control number">Mark list</button><span id="sheetTabs" class="sheet-tabs"></span><button type="button" class="sheet-add" id="sheetAdd" title="Add a sheet — an Excel-like table everyone in the project can edit">＋ Sheet</button></div><div class="register-toolbar"><label class="search"><span>⌕</span><input id="elementSearch" aria-label="Search elements" placeholder="Search mark, control number or category…"></label><select id="elementCategory" aria-label="Category" ${data.available||excel?'':'hidden'}><option value="">${excel?'All categories':'All Zoho categories'}</option>${cats.categories.map(item=>`<option value="${escape(item.id)}">${escape(item.name)}</option>`).join('')}</select><select id="elementMetric" aria-label="Element status">${metrics.map(([key,label])=>`<option value="${key}">${label}</option>`).join('')}</select><span class="list-tools"><select id="elementGroup" aria-label="Group the list" ${excel?'':'hidden'}><option value="">No grouping</option><option value="mark">One row per mark</option><option value="marks">Mark → control no.</option>${excel?`<option value="type">${typeHead?'Type':'Group'} → Mark → control no.</option>`:''}</select><button type="button" class="tool-button" id="elementGeometry" ${excel?'':'hidden'}>Show geometry</button><button type="button" class="tool-button" id="elementColumns">Columns ▾</button><button type="button" class="tool-button" id="elementMove" hidden title="Move the PDFs of the marks shown to another folder (Admin)">⇄ Move PDFs</button><button type="button" class="tool-button clear-filters" id="elementClearFilters" hidden></button></span></div><div id="submittalBar" class="submittal-bar" role="group" aria-label="Submittal" hidden></div><div class="register-main"><nav id="registerCats" class="register-cats" aria-label="Categories" hidden></nav><div id="registerTable" class="register-table"></div><div id="registerSheet" class="register-sheet" hidden></div></div>`;
+  body.innerHTML=`<div class="register-tabs"><button type="button" data-register-tab="plates" ${hasPlates?'':'hidden'} title="Plates (embeds) from the Plates Excel, with their PDFs in ~Production / ~Plates">Plates</button><button type="button" data-register-tab="categories" ${data.available||excel?'':'hidden'} title="Totals by category">Production</button><button type="button" data-register-tab="elements" title="Every mark and control number">Mark list</button><span id="sheetTabs" class="sheet-tabs"></span><button type="button" class="sheet-add" id="sheetAdd" title="Add a sheet — an Excel-like table everyone in the project can edit">＋ Sheet</button></div><div class="register-toolbar"><label class="search"><span>⌕</span><input id="elementSearch" aria-label="Search elements" placeholder="Search mark, control number or category…"></label><select id="elementCategory" aria-label="Category" ${data.available||excel?'':'hidden'}><option value="">${excel?'All categories':'All Zoho categories'}</option><option value="${USER_FORMAT}">User format</option>${cats.categories.map(item=>`<option value="${escape(item.id)}">${escape(item.name)}</option>`).join('')}</select><select id="elementMetric" aria-label="Element status">${metrics.map(([key,label])=>`<option value="${key}">${label}</option>`).join('')}</select><span class="list-tools"><select id="elementGroup" aria-label="Group the list" ${excel?'':'hidden'}><option value="">No grouping</option><option value="mark">One row per mark</option><option value="marks">Mark → control no.</option>${excel?`<option value="type">${typeHead?'Type':'Group'} → Mark → control no.</option>`:''}</select><button type="button" class="tool-button" id="elementGeometry" ${excel?'':'hidden'}>Show geometry</button><button type="button" class="tool-button" id="elementColumns">Columns ▾</button><button type="button" class="tool-button" id="elementMove" hidden title="Move the PDFs of the marks shown to another folder (Admin)">⇄ Move PDFs</button><button type="button" class="tool-button clear-filters" id="elementClearFilters" hidden></button></span></div><div id="submittalBar" class="submittal-bar" role="group" aria-label="Submittal" hidden></div><div class="register-main"><nav id="registerCats" class="register-cats" aria-label="Categories" hidden></nav><div id="registerTable" class="register-table"></div><div id="registerSheet" class="register-sheet" hidden></div></div>`;
   const catsNav=body.querySelector('#registerCats'),table=body.querySelector('#registerTable'),categorySelect=body.querySelector('#elementCategory'),metricSelect=body.querySelector('#elementMetric'),tools=body.querySelector('.list-tools'),clearButton=body.querySelector('#elementClearFilters'),geometryButton=body.querySelector('#elementGeometry');metricSelect.value=selectedMetric;categorySelect.value=category;
   const sum=(rows,key)=>rows.some(row=>row[key]==null)?null:rows.reduce((n,row)=>n+Number(row[key]),0);
   // By category: Ready = checked in UKR but not yet sent to the USA (Zoho); OVV checked = the manual ticks of the list.
@@ -202,7 +202,7 @@ export function createElementDialog({api,getMode,formatDate,onOpenChat,canMove=(
   // On hold: a button per control number, or for every control number of a type or mark at once.
   const holdHtml=(rows,label)=>{const keys=[...new Set(rows.flatMap(r=>r.keys||[]))];if(!keys.length)return '';const n=keys.filter(k=>flags[k]?.hold?.on).length;
    targets.push({hold:true,keys,label});const i=targets.length-1,all=n===keys.length,last=keys.length===1?flags[keys[0]]?.hold:null;
-   return `<button type="button" class="hold-btn${all?' on':n?' some':''}" data-hold="${i}"${canEdit()?'':' disabled'} aria-pressed="${all}" title="${all?'On hold — click to release':n?`${n} of ${keys.length} on hold — click to hold all`:'Click to put on hold'}${keys.length>1?` (${keys.length} control no. of ${escape(label)})`:''}${last?.on?` · ${escape(last.by)} · ${escape(formatDate(last.at))}`:''}">${all?'⏸ On hold':n?`⏸ ${n}/${keys.length}`:'Hold'}</button>`;};
+   return `<button type="button" class="hold-btn${all?' on':n?' some':''}" data-hold="${i}" aria-pressed="${all}" title="${all?'On hold — click to release':n?`${n} of ${keys.length} on hold — click to hold all`:'Click to put on hold'}${keys.length>1?` (${keys.length} control no. of ${escape(label)})`:''}${last?.on?` · ${escape(last.by)} · ${escape(formatDate(last.at))}`:''}">${all?'⏸ On hold':n?`⏸ ${n}/${keys.length}`:'Hold'}</button>`;};
   const zohoCol=(key,label,flag,word)=>({key,label,sub:'Zoho',vals:r=>[yesNo(r.zoho?.[flag])],html:r=>mark(r.zoho?r.zoho[flag]:null,word)});
   function buildColumns(){const all=[
    {key:'mark',label:excel?'Mark':'Element',vals:r=>[r.mark],html:r=>`<strong>${escape(r.mark)}</strong>`,fixed:true},
@@ -247,28 +247,41 @@ export function createElementDialog({api,getMode,formatDate,onOpenChat,canMove=(
   let columns=buildColumns(),byKey={};const valuesOf=(r,k)=>byKey[k]?byKey[k].vals(r):[];
   const setColumns=()=>{columns=buildColumns();byKey=Object.fromEntries(columns.map(c=>[c.key,c]));};setColumns();
   // Mark list ⇄ Plates: each list has its own categories; filters, sorting, grouping and the category start fresh.
-  function setKind(k){if(k===kind)return;kind=k;cats=k==='plates'?plateCats:prodCats;category='';listSort={key:null,dir:'desc'};limit=500;groupMode='';grouped=false;openGroups=new Set();
-   body.querySelector('#elementGroup').value='';categorySelect.innerHTML=`<option value="">All categories</option>${cats.categories.map(item=>`<option value="${escape(item.id)}">${escape(item.name)}</option>`).join('')}`;setColumns();}
-  const shownColumns=()=>orderColumns(columns,view.order[kind]).filter(c=>c.fixed||!hidden.has(c.key));
-  const moveColumn=(from,to,after)=>{const keys=orderColumns(columns,view.order[kind]).filter(c=>!c.fixed).map(c=>c.key);
-   view.order[kind]=moveInOrder(keys,from,to,after);saveView();render();};
+  function setKind(k){if(k===kind)return;if(category===USER_FORMAT)setCategory('');kind=k;cats=k==='plates'?plateCats:prodCats;category='';listSort={key:null,dir:'desc'};limit=500;groupMode=k==='plates'?'':['','mark','type','marks'].includes(view.group)?view.group:'';grouped=groupMode==='mark';openGroups=new Set();
+   body.querySelector('#elementGroup').value=groupMode;categorySelect.innerHTML=`<option value="">All categories</option><option value="${USER_FORMAT}">User format</option>${cats.categories.map(item=>`<option value="${escape(item.id)}">${escape(item.name)}</option>`).join('')}`;setColumns();}
+  // The column order and hidden columns of the view in use: User format has its own.
+  const orderOf=()=>category===USER_FORMAT?(view.user.order||{})[kind]:view.order[kind];
+  const setOrder=o=>{const t=category===USER_FORMAT?(view.user.order??={}):view.order;if(o)t[kind]=o;else delete t[kind];};
+  // Switching to or from User format swaps the view: its columns, grouping and sort come back as you left them.
+  let outside=null;
+  function setCategory(c){const was=category===USER_FORMAT,now=c===USER_FORMAT;category=c;categorySelect.value=c;if(was===now)return;
+   if(now){view.user??={};outside={hidden,groupMode,listSort};hidden=view.user.hidden?new Set(view.user.hidden):new Set(hidden);
+    groupMode=view.user.group||'';listSort=view.user.sort||{key:null,dir:'desc'};}
+   else if(outside){({hidden,groupMode,listSort}=outside);outside=null;}
+   grouped=groupMode==='mark';body.querySelector('#elementGroup').value=groupMode;openGroups=new Set();}
+  // Grouping and sort of User format are kept as they change.
+  function keepUserFormat(){if(category!==USER_FORMAT){if(kind!=='plates'&&(view.group||'')!==groupMode){view.group=groupMode;saveView();}return;}const u=view.user;if(u.group!==groupMode||JSON.stringify(u.sort||null)!==JSON.stringify(listSort)){u.group=groupMode;u.sort=listSort;saveView();}}
+  const shownColumns=()=>orderColumns(columns,orderOf()).filter(c=>c.fixed||!hidden.has(c.key));
+  const moveColumn=(from,to,after)=>{const keys=orderColumns(columns,orderOf()).filter(c=>!c.fixed).map(c=>c.key);
+   setOrder(moveInOrder(keys,from,to,after));saveView();render();};
   // Column filters belong to one category of one list: switching category shows that category's own filters.
   const syncFilters=()=>{if(filtersKey){const j=JSON.stringify(filters),was=JSON.stringify(view.filters[filtersKey]||{});
     if(j!==was){if(j==='{}')delete view.filters[filtersKey];else view.filters[filtersKey]=JSON.parse(j);saveView();}}
    const k=viewKey(code,kind,category);if(k!==filtersKey){filtersKey=k;filters=JSON.parse(JSON.stringify(view.filters[k]||{}));}};
-  const saveHidden=()=>{view.hidden=[...hidden];saveView();};
+  const saveHidden=()=>{if(category===USER_FORMAT)view.user.hidden=[...hidden];else view.hidden=[...hidden];saveView();};
   const onHold=r=>(r.keys||[]).some(k=>flags[k]?.hold?.on);
   function stageTint(r){const s=r.zoho?elementStage(r.zoho).key:'none';return s!=='none'?s:r.pdf?pdfTint[r.pdf.status]||'none':'none';}
   // On hold (the button of the row, or its PDF in an On hold folder) is red; otherwise the stage colour.
   function rowTint(r){return onHold(r)?'hold':stageTint(r);}
-  // A group (type or mark) takes the colour of its furthest element, so a finished construction shows without opening it.
-  function groupTint(rows){if(rows.length&&rows.every(r=>rowTint(r)==='hold'))return 'hold';let best='none';for(const r of rows){const t=stageTint(r);if((tintRank[t]||0)>(tintRank[best]||0))best=t;}return best;}
+  // A group (type or mark) is coloured only when all its control numbers have the same status (or are all on hold);
+  // one not drawn or at another stage leaves it plain.
+  function groupTint(rows){const t=new Set(rows.map(rowTint));return t.size===1?[...t][0]:'none';}
   // Rows before the column filters: Zoho category, Zoho status and the search box.
   function baseRows(){const qq=query.toLowerCase().trim();
-   return listRows().filter(r=>(!category||r.catId===category)&&(selectedMetric==='total'||(folderStages?stageByMark.get(keyOf(r.mark))?.[selectedMetric]:r.zoho?.[selectedMetric])===true)
+   return listRows().filter(r=>(!category||category===USER_FORMAT||r.catId===category)&&(selectedMetric==='total'||(folderStages?stageByMark.get(keyOf(r.mark))?.[selectedMetric]:r.zoho?.[selectedMetric])===true)
     &&(!qq||`${r.mark} ${r.controlNos.join(' ')} ${r.group} ${r.description||''} ${r.zoho?.category||''} ${r.zoho?.status||''}`.toLowerCase().includes(qq)));}
   function render(){
-   closePopup();syncFilters();
+   closePopup();syncFilters();keepUserFormat();{const g=body.querySelector('#elementGroup');if(g&&g.value!==groupMode)g.value=groupMode;}
    body.querySelectorAll('[data-register-tab]').forEach(button=>button.classList.toggle('selected',button.dataset.registerTab===(tab==='elements'&&kind==='plates'?'plates':tab)));
    const plates=kind==='plates';body.querySelector('#elementGroup').hidden=!excel||plates;geometryButton.hidden=!excel||plates;
    // A sheet tab: the grid instead of the list (its own toolbar; it saves and refreshes by itself).
@@ -296,7 +309,7 @@ export function createElementDialog({api,getMode,formatDate,onOpenChat,canMove=(
     table.querySelectorAll('[data-group-sub]').forEach(b=>b.onclick=()=>{const g=b.dataset.groupSub,v=b.dataset.sub;
      if(v==='*')delete groupSub[g];else{const now=new Set(groupSub[g]||[]);now.has(v)?now.delete(v):now.add(v);const order=submittalList(reg.rows,subHead).map(x=>x.value);groupSub[g]=order.filter(x=>now.has(x));if(!groupSub[g].length)delete groupSub[g];}
      render();});
-    table.querySelectorAll('[data-open-category]').forEach(button=>button.onclick=()=>{category=button.dataset.openCategory;categorySelect.value=category;tab='elements';selectedMetric='total';metricSelect.value='total';render();});
+    table.querySelectorAll('[data-open-category]').forEach(button=>button.onclick=()=>{setCategory(button.dataset.openCategory);tab='elements';selectedMetric='total';metricSelect.value='total';render();});
     footer.textContent=(submittal!=null?`Submittal${submittal.length>1?'s':''} ${subLabel()} only. `:'')+(excel?`Categories from the Production Excel (${reg.file.name}), one element per mark; Drawn, Checked and Submitted from Zoho by mark${folderStages?' or from its PDF folder in ~Production, whichever is further (as in the project window)':' (a mark Zoho does not have counts as not drawn)'}. `:'')+'Select categories to compare totals; project data stays unchanged. Checked UKR / USA reflect current CHECK task statuses, not approval history. Click a category to inspect its elements.';
     return;
    }
@@ -349,9 +362,10 @@ export function createElementDialog({api,getMode,formatDate,onOpenChat,canMove=(
   function drawCategoryNav(){
    const list=categoryNav(cats.categories,cats.items);catsNav.hidden=tab!=='elements'||list.length<2;if(catsNav.hidden)return;
    const keep=catsNav.scrollTop,all=cats.items.length;
-   catsNav.innerHTML=`<button type="button" class="register-cat${category?'':' on'}" data-nav-category=""${category?'':' aria-current="true"'}><span>All categories</span><small>${all}</small></button>`+list.map(c=>`<button type="button" class="register-cat${c.id===category?' on':''}" data-nav-category="${escape(c.id)}"${c.id===category?' aria-current="true"':''} title="${escape(c.name)}"><span>${escape(c.name)}</span><small>${c.drawn==null?c.total:`${c.drawn}/${c.total}`}</small></button>`).join('');
+   catsNav.innerHTML=`<button type="button" class="register-cat${category?'':' on'}" data-nav-category=""${category?'':' aria-current="true"'}><span>All categories</span><small>${all}</small></button>`
+    +`<button type="button" class="register-cat user-format${category===USER_FORMAT?' on':''}" data-nav-category="${USER_FORMAT}"${category===USER_FORMAT?' aria-current="true"':''} title="All categories with your own view: the columns, their order, filters, grouping and sort you set here are kept for you"><span>User format</span><small>${all}</small></button>`+list.map(c=>`<button type="button" class="register-cat${c.id===category?' on':''}" data-nav-category="${escape(c.id)}"${c.id===category?' aria-current="true"':''} title="${escape(c.name)}"><span>${escape(c.name)}</span><small>${c.drawn==null?c.total:`${c.drawn}/${c.total}`}</small></button>`).join('');
    catsNav.scrollTop=keep;
-   catsNav.querySelectorAll('[data-nav-category]').forEach(b=>b.onclick=()=>{category=b.dataset.navCategory;categorySelect.value=category;limit=500;table.scrollTop=0;render();});
+   catsNav.querySelectorAll('[data-nav-category]').forEach(b=>b.onclick=()=>{setCategory(b.dataset.navCategory);limit=500;table.scrollTop=0;render();});
   }
   // The filter of one column: Contains / Doesn't contain and its values (+ adds to Contains, − to Doesn't contain).
   function closePopup(){popup?.remove();popup=null;}
@@ -389,7 +403,7 @@ export function createElementDialog({api,getMode,formatDate,onOpenChat,canMove=(
    popup.innerHTML=`<h4>Show / hide columns</h4>${columns.filter(c=>!c.fixed).map(c=>`<label class="columns-item"><input type="checkbox" data-show-col="${c.key}" ${hidden.has(c.key)?'':'checked'}> ${escape(c.label)}${c.sub?` <small>${escape(c.sub)}</small>`:''}</label>`).join('')}<div class="colfilter-buttons"><button type="button" class="tool-button" data-cols-default>Default</button><button type="button" class="primary small" data-cols-close>Close</button></div>`;
    dialog.append(popup);
    popup.querySelectorAll('[data-show-col]').forEach(box=>box.onchange=()=>{box.checked?hidden.delete(box.dataset.showCol):hidden.add(box.dataset.showCol);saveHidden();const keep=popup;popup=null;render();popup=keep;dialog.append(keep);});
-   popup.querySelector('[data-cols-default]').onclick=()=>{hidden=new Set(defaults);saveHidden();delete view.order[kind];saveView();render();};popup.querySelector('[data-cols-close]').onclick=closePopup;
+   popup.querySelector('[data-cols-default]').onclick=()=>{hidden=new Set(defaults);saveHidden();setOrder(null);saveView();render();};popup.querySelector('[data-cols-close]').onclick=closePopup;
    popup.onkeydown=e=>{if(e.key==='Escape'){e.preventDefault();e.stopPropagation();closePopup();}};
    place(popup,anchor);
   }
@@ -514,7 +528,7 @@ export function createElementDialog({api,getMode,formatDate,onOpenChat,canMove=(
     area.onblur=()=>saveNote(area);});
    table.querySelectorAll('[data-hold]').forEach(b=>b.onclick=async()=>{const t=targets[Number(b.dataset.hold)];if(!t?.hold)return;
     const on=!t.keys.every(k=>flags[k]?.hold?.on);b.disabled=true;
-    try{const r=await api('/api/element-files/flags',{code,flag:'hold',on,label:t.label,items:t.keys.map(k=>({element:k,version:flags[k]?.hold?.version||0}))});
+    try{const r=await api('/api/element-files/hold',{code,on,label:t.label,items:t.keys.map(k=>({element:k,version:flags[k]?.hold?.version||0}))});
      for(const x of r.items)(flags[x.element]??={}).hold=x;}
     catch(e){alert(e.message);if(e.status===409)await reloadRegister();}
     render();});
@@ -525,7 +539,7 @@ export function createElementDialog({api,getMode,formatDate,onOpenChat,canMove=(
   }
   body.querySelectorAll('[data-register-tab]').forEach(button=>button.onclick=()=>{const t=button.dataset.registerTab;
    if(t==='plates'){setKind('plates');tab='elements';}else{if(t==='elements'||t==='categories')setKind('production');tab=t;}render();});
-  body.querySelector('#elementSearch').oninput=event=>{query=event.target.value;limit=500;render();};categorySelect.onchange=()=>{category=categorySelect.value;limit=500;render();};metricSelect.onchange=()=>{selectedMetric=metricSelect.value;render();};
+  body.querySelector('#elementSearch').oninput=event=>{query=event.target.value;limit=500;render();};categorySelect.onchange=()=>{setCategory(categorySelect.value);limit=500;render();};metricSelect.onchange=()=>{selectedMetric=metricSelect.value;render();};
   body.querySelector('#elementGroup').onchange=e=>{groupMode=e.target.value;grouped=groupMode==='mark';limit=500;render();};
   if(search)body.querySelector('#elementSearch').value=search;
   geometryButton.onclick=()=>{const on=geometryCols.every(k=>!hidden.has(k));for(const k of geometryCols)on?hidden.add(k):hidden.delete(k);saveHidden();render();};

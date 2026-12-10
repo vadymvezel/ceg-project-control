@@ -14,7 +14,8 @@ const adminPaths=/^\/(api\/(connection(\/|$)|oauth\/|cliq\/|disconnect$|access(\
 // /api/prefs and /api/profile: a person's own settings and profile photo, which every role may keep.
 // /api/element-files/assign: choosing who draws a control number is a message to that person, so anyone who can see
 // the project may do it, also with Project overview view only (decided 10 Dec 2026).
-const talkPaths=/^\/api\/((chat|dialogs|comments|prefs|profile)(\/|$)|element-files\/assign$)/;
+// /api/element-files/hold: On hold on control numbers, which every role may set or release (decided 10 Dec 2026).
+const talkPaths=/^\/api\/((chat|dialogs|comments|prefs|profile)(\/|$)|element-files\/(assign|hold)$)/;
 export function requiredRole(method,path){
  if(adminPaths.test(path))return 'Admin';
  if(method==='GET'||method==='HEAD'||talkPaths.test(path))return 'Viewer';

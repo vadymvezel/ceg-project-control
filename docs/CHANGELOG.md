@@ -2,6 +2,23 @@
 
 Newest first. Each entry says what changed for users, then technical notes.
 
+## 2026-12-10 — the grouping of the element list stays after a reload
+- **Fix:** the grouping (one row per mark, Mark → control no., Type → Mark → control no.) went back to No grouping when the page was reloaded or the element window opened again. It is now kept for you, like the columns and filters.
+- Technical: `group` in your `elementList` preference (`cleanElementView()` in `public/element-columns.js`), read when the list opens and kept as it changes (`public/elements.js`). Test in `tests/prefs.test.mjs`.
+
+## 2026-12-10 — User format in the element list
+- Under **All categories** there is **User format**: all categories again, with a view of its own. The columns you show or hide, their order, the filters, the grouping and the sort you set there are kept for you, separately from All categories and the other categories; switching back brings each view back as you left it. A first step towards several saved views.
+- Technical: category value `@user` (`USER_FORMAT`) in `public/elements.js` (`setCategory`, `orderOf` / `setOrder`, `keepUserFormat`); kept in your `elementList` preference as `user` (`hidden`, `order`, `group`, `sort`), checked by `cleanElementView()` in `public/element-columns.js`; its filters use the usual per-category key. Test in `tests/prefs.test.mjs`.
+
+## 2026-12-10 — minimise the project window
+- The project window (opened from Project overview, Calendar schedule or Team) has a **–** button, like the element window: it goes to a bar at the bottom of the screen as it is (tab, scroll, typed edits), the pages are free to use, and a click on the bar brings it back. Opening another project takes the bar away.
+- Technical: `#minimizeDetail` in `public/index.html`, the bar in `public/app.js`, its place above a minimised element window in `public/studio.css`. Test in `tests/element-window.test.mjs`.
+
+## 2026-12-10 — a type or mark is coloured only when all of it has the same status; On hold for everyone
+- **Fix:** a grouped row took the colour of its furthest element, so a type looked checked while some of its marks were not drawn. Now a type or mark row is coloured only when all its control numbers have the same status (or are all on hold); otherwise it stays plain.
+- **On hold for everyone:** every role, Viewers and view-only Project overview included, may set and release On hold.
+- Technical: `groupTint()` in `public/elements.js`. Route `POST /api/element-files/hold` (Viewer in `auth.mjs`; it sets only the `hold` flag), used by the On hold buttons.
+
 ## 2026-12-10 — element list: On hold button, colours in our palette, coloured groups
 - **On hold** column in the Mark list: a button per control number. On a type or mark row of a grouped list the button holds or releases every control number in it at once (a half-held group shows e.g. ⏸ 6/7). Held rows are red; who and when shows on hover; the change goes to the Activity log.
 - **Colours:** red now means only On hold. In USA / Checked USA / red marks are blue, Checked UKR is olive yellow, Drawn stays pale yellow, Job use green.

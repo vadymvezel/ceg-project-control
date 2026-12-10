@@ -49,4 +49,12 @@ test('element list view: hidden and moved columns and the filters of each catego
  assert.deepEqual((await prefs.get('w:olena')).elementList,{hidden:['group','depth'],order:{production:['stage','controlNo']},filters:{[k48]:{'x:SUB WORK':{contains:'FAB SUB1',excludes:''}}}},'empty filters and unknown parts dropped');
  assert.deepEqual(await prefs.get('w:ivan'),{},'another person has their own');
  await assert.rejects(prefs.set('w:olena','elementList',['x']),e=>e.status===400);
+ // The grouping stays after a reload; an unknown one is dropped.
+ await prefs.set('w:olena','elementList',{group:'type'});assert.equal((await prefs.get('w:olena')).elementList.group,'type');
+ await prefs.set('w:olena','elementList',{group:'x'});assert.equal((await prefs.get('w:olena')).elementList.group,undefined);
+ // User format keeps its own columns, order, grouping and sort; unknown values are dropped.
+ await prefs.set('w:olena','elementList',{user:{hidden:['note'],order:{production:['hold','mark'],x:['y']},group:'type',sort:{key:'mark',dir:'asc'},extra:1}});
+ assert.deepEqual((await prefs.get('w:olena')).elementList.user,{hidden:['note'],order:{production:['hold','mark']},group:'type',sort:{key:'mark',dir:'asc'}});
+ await prefs.set('w:olena','elementList',{user:{group:'nonsense',sort:{key:'x',dir:'up'}}});
+ assert.deepEqual((await prefs.get('w:olena')).elementList.user,{order:{}});
 });
