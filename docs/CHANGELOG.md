@@ -2,6 +2,11 @@
 
 Newest first. Each entry says what changed for users, then technical notes.
 
+## 2026-12-10 — Schedule dates and Location found by PID
+- The customer's Schedule Excel and the Production Excel sometimes write a control number differently (Schedule FAB-03A-28-02116, Mark list FAB-03-28-02116; or another grid number, FAB-02A-27-02205 against FAB-02A-26-02205). Such marks had no Shop Card date, Location or Product Code. Now a control number that is not in the Schedule as written gets the line with the same group (FAB, SUE, SUW…) and the same PID, the last number.
+- Only when exactly one number on each side has that group and PID; otherwise nothing is guessed. In 26545 Samsung FAB1 Extension this fills 1,408 of 3,122 marks.
+- Technical: `pidKey()` and `matchScheduleDates()` in `public/element-files.js`, applied in `register()` of `element-files.mjs`; a matched entry keeps the Schedule's number in `scheduleNo`. Tests in `tests/element-files.test.mjs`.
+
 ## 2026-12-10 — Element window: minimise it, as in a browser
 - The **–** button beside × (top right of the element window) minimises it: the window leaves the screen exactly as it is — tab, sheet, filters, search, scroll — and waits in a small bar at the bottom of the screen ("26545 · Samsung FAB1 Extension"). Go to Chat or anywhere else; click the bar to bring the window back, or × on the bar to close it.
 - The project window it was opened from goes along and comes back with it, with what you typed in it.

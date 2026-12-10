@@ -93,6 +93,25 @@ export function scheduleDates(rows,previous=null){
  for(const r of rows||[]){const k=controlKey(r.controlNo);if(!k)continue;const d={date:r.date||''};for(const [f] of scheduleExtraFields)if(r[f])d[f]=r[f];if(before.has(k)&&before.get(k)!==d.date)d.was=before.get(k);out[k]=d;}
  return out;
 }
+// The PID a control number ends with, with its group: FAB-03A-28-02116 → FAB#2116. The customer's schedule and the
+// Production Excel can write the middle parts differently (FAB-03A-28-… against FAB-03-28-…, or another grid number),
+// while group and PID stay the same. null when the number has no such form.
+export function pidKey(v){
+ const parts=controlKey(v).split('-');if(parts.length<3||!/^[A-Z]+$/.test(parts[0])||!/^\d+$/.test(parts[parts.length-1]))return null;
+ return parts[0]+'#'+Number(parts[parts.length-1]);
+}
+// The schedule's dates (scheduleDates) keyed by the list's control numbers. A number of the list that is not in the
+// schedule as written takes the date of the schedule's number with the same group and PID, when exactly one number on
+// each side has that PID and the schedule's number is not itself in the list. Such an entry keeps the schedule's number
+// in `scheduleNo` and is moved, not copied, so it is no longer counted as a number the list does not have.
+export function matchScheduleDates(dates,controlNos){
+ const out={...(dates||{})},list=[...new Set((controlNos||[]).map(controlKey).filter(Boolean))],inList=new Set(list);
+ const count=keys=>{const m=new Map();for(const k of keys){const p=pidKey(k);if(p)m.set(p,(m.get(p)||0)+1);}return m;};
+ const listPids=count(list),free=Object.keys(out).filter(k=>!inList.has(k)),freePids=count(free),byPid=new Map(free.map(k=>[pidKey(k),k]));
+ for(const k of list){if(out[k])continue;const p=pidKey(k);if(!p||listPids.get(p)!==1||freePids.get(p)!==1)continue;
+  const from=byPid.get(p);out[k]={...out[from],scheduleNo:from};delete out[from];}
+ return out;
+}
 
 // Workbook (all sheets) → the first sheet with a MARK heading (a schedule: with CONTROL NO. and a date). sheets: [{name, rows}].
 export function parseElementWorkbook(sheets,kind){

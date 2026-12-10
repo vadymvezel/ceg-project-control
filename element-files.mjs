@@ -4,7 +4,7 @@
 // public/element-files.js. Every change is written to the events log.
 import {createHash} from 'node:crypto';
 import {readWorkbook} from './xlsx.mjs';
-import {parseElementWorkbook,summarizeRows,fileKinds,fileStatuses,maxFileBytes,isPlaceholderMark,markHistories,parseProjectFolders,scheduleDates,scheduleExtraFields} from './public/element-files.js';
+import {parseElementWorkbook,summarizeRows,fileKinds,fileStatuses,maxFileBytes,isPlaceholderMark,markHistories,parseProjectFolders,scheduleDates,scheduleExtraFields,matchScheduleDates} from './public/element-files.js';
 import {drawingStages,markKey,productionFolder,scanDrawings,matchDrawings,safePdfPath,defaultProjectsRoot,projectRoots,listFolders,planMoves,moveDrawing,replaceDrawing,asidePath} from './drawings.mjs';
 import {randomUUID} from 'node:crypto';
 import {readFile,stat} from 'node:fs/promises';
@@ -105,7 +105,9 @@ export function createElementFiles(store,{projectsRoot=process.env.CEG_DRAWINGS_
    // Plates (embeds): the Active Plates Excel, each mark with its PDFs from the plates folder of ~Production (~Plates).
    const plateFiles=drawings.available?platesOnly(drawings.files):[],platePdf=plateFile&&plateFiles.length?matchDrawings(plateFile.rows.map(r=>r.mark),plateFiles):{};
    const plates=plateFile?{file:{id:plateFile.id,name:plateFile.name},folder:plateFiles[0]?.category||'',rows:plateFile.rows.map(r=>({...r,pdf:platePdf[r.mark]||null}))}:null;
-   return {file:{id:active.id,name:active.name},removed,schedule,plates,rows:rows.map(r=>({...r,history:r.controlNo?history[r.controlNo]||[]:[],pdf:pdf[r.mark]||null})),flags,assignments,flagNames:elementFlags,
+   // The schedule's dates keyed by this list's control numbers, matched by PID where the two files write them differently.
+   const matched=schedule?{...schedule,dates:matchScheduleDates(schedule.dates,rows.map(r=>r.controlNo))}:null;
+   return {file:{id:active.id,name:active.name},removed,schedule:matched,plates,rows:rows.map(r=>({...r,history:r.controlNo?history[r.controlNo]||[]:[],pdf:pdf[r.mark]||null})),flags,assignments,flagNames:elementFlags,
     drawings:{available:drawings.available,reason:drawings.reason||'',folder:drawings.dir||'',files:drawings.files?.length||0,scannedAt:drawings.at||null}};},
   // The customer's dates by control number from the Active Schedule file: {file, label (its date heading, such as
   // "Shop Card to L/T"), dates:{CONTROL NO: {date, was}}}; was = the date in the file added before it, when it changed.

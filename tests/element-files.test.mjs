@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import {crc32,deflateRawSync} from 'node:zlib';
 import {newStore,seedPeople} from './fixtures.mjs';
 import {readWorkbook,unzip} from '../xlsx.mjs';
-import {parseElementSheet,parseElementWorkbook,canonicalHeader,summarizeRows,excelDate,scheduleDates} from '../public/element-files.js';
+import {parseElementSheet,parseElementWorkbook,canonicalHeader,summarizeRows,excelDate,scheduleDates,pidKey,matchScheduleDates} from '../public/element-files.js';
 import {createElementFiles,ticketMessages,ticketDone,assignmentKey,platesOnly} from '../element-files.mjs';
 import {createPeople} from '../people.mjs';
 import {elementFilesHtml} from '../public/project-detail.js';
@@ -110,6 +110,23 @@ test('Schedule: dates by control number from Excel day numbers or written dates;
  assert.deepEqual(was,{A:{date:'2026-12-01',was:'2026-11-20'},B:{date:'2026-12-05'},C:{date:'2027-01-01'}},'was only when the date moved; a new control number has none');
 });
 
+test('schedule dates match the list by group and PID when the two files write the control number differently',()=>{
+ assert.equal(pidKey('FAB-03A-28-02116'),'FAB#2116');assert.equal(pidKey(' fab-03-28-2116 '),'FAB#2116');
+ assert.equal(pidKey('SUE-03-69-0637'),'SUE#637');assert.equal(pidKey('A'),null);assert.equal(pidKey('FAB-03-X'),null);
+ const dates={'FAB-03A-28-02116':{date:'2026-12-17',location:'Tindall-MS'},'FAB-02A-27-02205':{date:'2026-12-20'},'SUE-01-69-0857':{date:'2026-12-10'},'SUW-01-01-0001':{date:'2027-01-05'},'XYZ-9':{date:'2027-01-06'}};
+ const m=matchScheduleDates(dates,['FAB-03-28-02116','FAB-02A-26-02205','SUE-01-69-0857','SUE-01-01-0001','']);
+ assert.deepEqual(m['FAB-03-28-02116'],{date:'2026-12-17',location:'Tindall-MS',scheduleNo:'FAB-03A-28-02116'},'the letter A differs');
+ assert.deepEqual(m['FAB-02A-26-02205'],{date:'2026-12-20',scheduleNo:'FAB-02A-27-02205'},'the grid number differs');
+ assert.deepEqual(m['SUE-01-69-0857'],{date:'2026-12-10'},'an exact number is taken as it is');
+ assert.equal(m['SUE-01-01-0001'],undefined,'another group with the same PID is not matched');
+ assert.ok(!m['FAB-03A-28-02116']&&!m['FAB-02A-27-02205'],'a matched number moves to the list number');
+ assert.ok(m['SUW-01-01-0001']&&m['XYZ-9'],'numbers the list does not have stay, to be counted');
+ const twice=matchScheduleDates({'FAB-03A-28-02116':{date:'2026-12-17'},'FAB-04-28-02116':{date:'2026-12-18'}},['FAB-03-28-02116']);
+ assert.equal(twice['FAB-03-28-02116'],undefined,'two schedule numbers with one PID: no guess');
+ const taken=matchScheduleDates({'FAB-03A-28-02116':{date:'2026-12-17'}},['FAB-03-28-02116','FAB-03A-28-02116']);
+ assert.equal(taken['FAB-03-28-02116'],undefined,'a schedule number the list has itself is not given to another');
+});
+
 test('register: the Active Schedule gives each control number its date and the one before when it moved; no Schedule, no dates',async t=>{
  const {files,code}=await setup();if(!code)return t.skip('no project in the fixture catalog');
  await files.upload('live',{by:'you',code,kind:'production',name:'marks.xlsx',data:b64(makeXlsx([{name:'S',rows:markList}]))});
@@ -121,6 +138,8 @@ test('register: the Active Schedule gives each control number its date and the o
  await files.upload('live',{by:'you',code,kind:'schedule',name:'Shop Card Schedule 2.xlsx',data:b64(makeXlsx([{name:'PID List',rows:[rows[0],['C48-1207GL','FAB-01-26-0359',359,'COLUMN',46364,'']]}]))});
  const r=await files.register('live',code);
  assert.deepEqual(r.schedule.dates['FAB-01-26-0359'],{date:'2026-12-08',was:'2026-11-24'});assert.equal(r.file.name,'marks.xlsx','the Production file stays the element list');
+ await files.upload('live',{by:'you',code,kind:'schedule',name:'Shop Card Schedule 3.xlsx',data:b64(makeXlsx([{name:'PID List',rows:[rows[0],['C48-1207GL','FAB-01A-26-0359',359,'COLUMN',46370,'']]}]))});
+ assert.deepEqual((await files.register('live',code)).schedule.dates['FAB-01-26-0359'],{date:'2026-12-14',scheduleNo:'FAB-01A-26-0359'},'written with A in the schedule: matched by PID');
  await assert.rejects(files.upload('live',{by:'you',code,kind:'schedule',name:'marks.xlsx',data:b64(makeXlsx([{name:'S',rows:revit}]))}),/no date column/);
 });
 
