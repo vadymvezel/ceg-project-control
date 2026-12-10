@@ -100,6 +100,10 @@ export function createElementDialog({api,getMode,formatDate,onOpenChat,canMove=(
   const scheduleFit=schedule?(()=>{const ours=new Set(reg.rows.map(r=>controlKey(r.controlNo)).filter(Boolean));
    return {notInList:Object.keys(schedule.dates).filter(k=>!ours.has(k)).length,noDate:[...ours].filter(k=>!schedule.dates[k]?.date).length};})():null;
   // Rows of the list: one per control number of the Excel (or per mark when grouped), else one per Zoho element.
+  // For Fill from Production in a sheet: the control numbers of the Production Excel with Type and Zoho stage.
+  const sheetSource=()=>excel?{categories:prodCats.categories.map(c=>c.name),
+   rows:cat=>reg.rows.filter(r=>!cat||(String(r.category||'').trim()||'—')===cat).map(r=>{const z=zohoByKey.get(keyOf(r.mark));
+    return {mark:r.mark,controlNo:r.controlNo,type:typeHead?r.extra?.[typeHead]||'':'',stage:z?elementStage(z).label:'Not in Zoho'};})}:null;
   function listRows(){
    // Plates: one row per plate of the Plates Excel (its TYPES is the category); keyed by mark (no control numbers).
    if(kind==='plates')return plateRows().map(r=>({mark:r.mark,controlNos:[],dates:[],keys:[assignKey(r.mark,'')],type:'',count:r.count,group:r.category,catId:'excel:'+(String(r.category||'').trim()||'—'),description:r.description,extra:r.extra||{},pdf:r.pdf,histories:[],zoho:zohoByKey.get(keyOf(r.mark))||null}));
@@ -204,7 +208,7 @@ export function createElementDialog({api,getMode,formatDate,onOpenChat,canMove=(
     bar.innerHTML=chips.map(x=>`<button type="button" class="submittal-chip${x.value===submittal?' on':''}" data-submittal="${x.value==null?'*':escape(x.value)}" aria-pressed="${x.value===submittal}" title="${x.marks} marks · ${x.rows} control numbers">${escape(x.label)} <small>${x.marks}</small></button>`).join('');
     bar.querySelectorAll('[data-submittal]').forEach(b=>b.onclick=()=>{const v=b.dataset.submittal;setSubmittal(v==='*'?null:v);render();});}
    if(sheetOn){catsNav.hidden=true;const sid=Number(tab.slice(6)),sh=sheetList.find(s=>s.id===sid);if(!sh){tab='elements';render();return;}
-    if(sheetView?.id!==sid){sheetView?.destroy();sheetView=createSheetView({api,mount:sheetMount,sheet:sh,getMode,canEdit:canEdit(),onGone:async()=>{alert(`Sheet “${sh.name}” was deleted by someone else.`);await reloadSheets();tab='elements';render();}});}
+    if(sheetView?.id!==sid){sheetView?.destroy();sheetView=createSheetView({api,mount:sheetMount,sheet:sh,getMode,canEdit:canEdit(),source:sheetSource,onGone:async()=>{alert(`Sheet “${sh.name}” was deleted by someone else.`);await reloadSheets();tab='elements';render();}});}
     footer.textContent=`Sheet “${sh.name}” — saved for everyone in ${code} as you type; others' changes come in every 15 seconds. Double-click its tab to rename it; right-click for Delete.`;return;}
    if(sheetView){sheetView.destroy();sheetView=null;}metricSelect.classList.toggle('off',tab!=='elements');tools.classList.toggle('off',tab!=='elements');categorySelect.classList.toggle('off',tab!=='elements');
    const scroll=table.scrollTop,scrollLeft=table.scrollLeft;

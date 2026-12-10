@@ -31,12 +31,45 @@ export function fillPlan(src,dst){
  return out;
 }
 
-export function createSheetView({api,mount,sheet,getMode,onGone=()=>{},canEdit=true}){
+// Filters above the columns: a row shows when each filled filter finds one of its words (space-separated) in the
+// cell of its column, ignoring case; -word: the cell must not contain it; =word: the whole cell is it (=Drawn is not
+// "Not drawn"). Row 1 holds the headings and always shows.
+export const filterWords=text=>String(text??'').toLowerCase().split(/\s+/).filter(Boolean);
+export function rowMatches(valueOf,filters){
+ for(const [c,text] of Object.entries(filters||{})){const words=filterWords(text);if(!words.length)continue;
+  const v=String(valueOf(Number(c))??'').trim().toLowerCase(),hit=w=>w[0]==='='?v===w.slice(1):v.includes(w);
+  const not=words.filter(w=>w[0]==='-'&&w.length>1).map(w=>w.slice(1)),yes=words.filter(w=>!(w[0]==='-'&&w.length>1));
+  if(not.some(hit)||(yes.length&&!yes.some(hit)))return false;}
+ return true;
+}
+// Fill from Production: Mark, Control No, Type, Stage in columns A–D, row 1 the headings. A control number already in
+// column B keeps its row (its notes in the other columns stay beside it) and gets the newest Mark, Type and Stage; a new
+// one goes below the last used row. Nothing is removed. Returns {cells:[{r,c,v}], added, updated, gone} or
+// {blocked} when A1–D1 hold other text (the sheet is used for something else).
+export const fillHeadings=['Mark','Control No','Type','Stage'];
+export function fillFromRows(valueOf,lastRow,rows){
+ const head=fillHeadings.map((_,c)=>String(valueOf(0,c)??'').trim());
+ if(head.some((h,c)=>h&&h!==fillHeadings[c]))return {blocked:true};
+ const cells=[],at=new Map(),key=v=>String(v??'').trim().toUpperCase();
+ fillHeadings.forEach((h,c)=>{if(head[c]!==h)cells.push({r:0,c,v:h});});
+ for(let r=1;r<=lastRow;r++){const k=key(valueOf(r,1));if(k&&!at.has(k))at.set(k,r);}
+ let next=lastRow+1,added=0,updated=0;const seen=new Set();
+ for(const x of rows){const k=key(x.controlNo);if(!k||seen.has(k))continue;seen.add(k);const vals=[x.mark,x.controlNo,x.type,x.stage].map(v=>String(v??''));
+  if(at.has(k)){const r=at.get(k),ch=vals.map((v,c)=>({r,c,v})).filter(y=>y.c!==1&&String(valueOf(r,y.c)??'')!==y.v);if(ch.length){cells.push(...ch);updated++;}}
+  else{const r=Math.max(next,1);vals.forEach((v,c)=>cells.push({r,c,v}));next=r+1;added++;}}
+ return {cells,added,updated,gone:[...at.keys()].filter(k=>!seen.has(k)).length};
+}
+
+// source (optional): () => {categories:[name], rows(category or '') => [{mark, controlNo, type, stage}]} — the
+// Production Excel of the project, for Fill from Production.
+export function createSheetView({api,mount,sheet,getMode,onGone=()=>{},canEdit=true,source=null}){
  const id=sheet.id,cells=new Map(),key=(r,c)=>r+':'+c;let rev=0,cols={...sheet.cols},rows=60,ncols=26,sel={r1:0,c1:0,r2:0,c2:0,ar:0,ac:0},editing=null,timer=null,gone=false,dragging=null;
  mount.innerHTML=`<div class="sheet-tools" role="toolbar" aria-label="Cell format">
   <span class="sheet-label">Fill</span>${fills.map(f=>`<button type="button" class="sheet-swatch fill-${f}" data-fill="${f}" title="Fill ${f}" aria-label="Fill ${f}"></button>`).join('')}<button type="button" class="sheet-swatch none" data-fill="" title="No fill" aria-label="No fill">⁄</button>
   <span class="sheet-sep"></span><button type="button" class="sheet-btn" data-bold title="Bold (Ctrl+B)"><b>B</b></button>
   <span class="sheet-sep"></span><span class="sheet-label">Align</span>${['left','center','right'].map(a=>`<button type="button" class="sheet-btn" data-align="${a}" title="Align ${a}" aria-label="Align ${a}">${{left:'⯇',center:'≡',right:'⯈'}[a]}</button>`).join('')}
+  ${source&&canEdit?'<span class="sheet-sep"></span><button type="button" class="sheet-btn wide" data-fill-from title="Mark, Control No, Type and Stage from the Production Excel into columns A–D">⇣ Fill from Production</button>':''}
+  <button type="button" class="sheet-btn wide" data-clear-filters hidden>✕ Clear filters</button>
   <span class="sheet-status" role="status"></span></div>
   <div class="sheet-scroll" tabindex="0" aria-label="Sheet ${esc(sheet.name)} — arrows move, type to edit, Ctrl+C / Ctrl+V copy and paste"><table class="sheet-grid"><colgroup></colgroup><thead></thead><tbody></tbody></table><div class="sheet-handle" title="Drag to fill down or right"></div></div>
   <div class="sheet-more"><button type="button" class="tool-button" data-more-rows>+ 50 rows</button><button type="button" class="tool-button" data-more-cols>+ 10 columns</button><small class="muted">Ctrl+C / Ctrl+V with Excel · one value pasted into a selection fills it · Ctrl+D fill down · Ctrl+V a screenshot into a cell · changes of others come in every 15 s</small></div>`;
@@ -44,6 +77,14 @@ export function createSheetView({api,mount,sheet,getMode,onGone=()=>{},canEdit=t
  const say=(text,bad=false)=>{status.textContent=text;status.classList.toggle('bad',bad);};
  const imgUrl=(r,c,ver)=>`/api/sheets/image?id=${id}&r=${r}&c=${c}&v=${ver}&mode=${encodeURIComponent(getMode())}`;
  const width=c=>cols[c]||(c===0?120:100);
+ // Filters (yours, on this screen only): column -> text. Hidden rows are skipped by Delete, fill and paste into a range.
+ let filters={};const filtered=()=>Object.values(filters).some(t=>filterWords(t).length);
+ const hiddenRow=r=>r>0&&filtered()&&!rowMatches(c=>cells.get(key(r,c))?.v,filters);
+ function applyFilters(){let shown=0,used=0;const on=filtered();
+  [...grid.tBodies[0].rows].forEach((tr,r)=>{const h=hiddenRow(r);tr.hidden=h;if(r>0&&[...cells.values()].length&&!h&&rowUsed(r))shown++;});
+  for(let r=1;r<rows;r++)if(rowUsed(r))used++;
+  mount.querySelector('[data-clear-filters]').hidden=!on;if(on)say(`${shown} of ${used} rows shown`);}
+ const rowUsed=r=>{for(let c=0;c<ncols;c++)if(cells.get(key(r,c))?.v)return true;return false;};
  const cellHtml=(r,c)=>{const x=cells.get(key(r,c));if(!x)return '';return `${x.img?`<img class="cell-img" src="${imgUrl(r,c,x.ver)}" alt="Picture in ${colName(c)}${r+1}" data-img="${r}:${c}">`:''}${esc(x.v)}`;};
  const cellClass=(r,c)=>{const s=cells.get(key(r,c))?.s;return s?[s.fill?'fill-'+s.fill:'',s.align?'al-'+s.align:'',s.bold?'bold':''].filter(Boolean).join(' '):'';};
  const td=(r,c)=>grid.tBodies[0].rows[r]?.cells[c+1];
@@ -51,10 +92,11 @@ export function createSheetView({api,mount,sheet,getMode,onGone=()=>{},canEdit=t
  function draw(){fit();
   grid.querySelector('colgroup').innerHTML='<col class="sheet-rowhead-col">'+Array.from({length:ncols},()=>'<col>').join('');
   [...grid.querySelectorAll('col')].slice(1).forEach((col,c)=>{col.style.width=width(c)+'px';});
-  grid.tHead.innerHTML=`<tr><th class="sheet-corner"></th>${Array.from({length:ncols},(_,c)=>`<th data-col="${c}">${colName(c)}<span class="col-resize" data-resize="${c}"></span></th>`).join('')}</tr>`;
+  grid.tHead.innerHTML=`<tr><th class="sheet-corner"></th>${Array.from({length:ncols},(_,c)=>`<th data-col="${c}">${colName(c)}<span class="col-resize" data-resize="${c}"></span></th>`).join('')}</tr>
+   <tr class="sheet-filters"><th class="sheet-corner" title="Filters: words separated by spaces (any of them) · -word leaves it out · =word the whole cell">⏷</th>${Array.from({length:ncols},(_,c)=>`<th><input type="search" data-filter="${c}" value="${esc(filters[c]||'')}" placeholder="Filter" title="Words (any of them) · -word leaves it out · =Drawn the whole cell" aria-label="Filter column ${colName(c)}"></th>`).join('')}</tr>`;
   let h='';for(let r=0;r<rows;r++){h+=`<tr><th class="sheet-rownum" data-row="${r}">${r+1}</th>`;for(let c=0;c<ncols;c++)h+=`<td data-r="${r}" data-c="${c}" class="${cellClass(r,c)}">${cellHtml(r,c)}</td>`;h+='</tr>';}
-  grid.tBodies[0].innerHTML=h;let w=46;for(let c=0;c<ncols;c++)w+=width(c);grid.style.width=w+'px';paint();}
- function update(r,c){const el=td(r,c);if(!el){draw();return;}el.className=cellClass(r,c);el.innerHTML=cellHtml(r,c);}
+  grid.tBodies[0].innerHTML=h;let w=46;for(let c=0;c<ncols;c++)w+=width(c);grid.style.width=w+'px';applyFilters();paint();}
+ function update(r,c){const el=td(r,c);if(!el){draw();return;}el.className=cellClass(r,c);el.innerHTML=cellHtml(r,c);if(filtered()){const tr=el.parentElement;tr.hidden=hiddenRow(r);}}
  const norm=s=>({r1:Math.min(s.r1,s.r2),r2:Math.max(s.r1,s.r2),c1:Math.min(s.c1,s.c2),c2:Math.max(s.c1,s.c2)});
  function paint(){const n=norm(sel);grid.querySelectorAll('td.sel,td.cur').forEach(el=>el.classList.remove('sel','cur'));
   for(let r=n.r1;r<=n.r2;r++)for(let c=n.c1;c<=n.c2;c++)td(r,c)?.classList.add('sel');td(sel.ar,sel.ac)?.classList.add('cur');
@@ -77,7 +119,7 @@ export function createSheetView({api,mount,sheet,getMode,onGone=()=>{},canEdit=t
    if(r.cells.length)say(`${r.cells.length} cell(s) changed by others`);rev=Math.max(rev,r.sheet.rev);
    if(JSON.stringify(r.sheet.cols)!==JSON.stringify(cols)){cols={...r.sheet.cols};draw();}}
   catch(e){if(e.status===404){gone=true;onGone();}}}
- const range=()=>norm(sel),each=f=>{const n=range();for(let r=n.r1;r<=n.r2;r++)for(let c=n.c1;c<=n.c2;c++)f(r,c);};
+ const range=()=>norm(sel),each=f=>{const n=range();for(let r=n.r1;r<=n.r2;r++){if(hiddenRow(r))continue;for(let c=n.c1;c<=n.c2;c++)f(r,c);}};
  const styleOf=(r,c)=>({...(cells.get(key(r,c))?.s||{})});
  function setStyle(change){const list=[];each((r,c)=>{const s={...styleOf(r,c),...change};for(const k of Object.keys(s))if(s[k]===''||s[k]===false)delete s[k];list.push({r,c,s:Object.keys(s).length?s:null});});save(list,'Format saved');}
  // Editing a cell: a box over it; Enter saves and goes down, Tab right, Alt+Enter a new line, Esc leaves it.
@@ -101,7 +143,21 @@ export function createSheetView({api,mount,sheet,getMode,onGone=()=>{},canEdit=t
   if(!(data.length===1&&data[0].length===1)){sel={r1:sel.ar,c1:sel.ac,r2:far.r,c2:far.c,ar:sel.ar,ac:sel.ac};paint();}
   save(list,`Pasted ${list.length} cell(s)`);}
  const copyOf=(from,r,c)=>{const x=cells.get(key(from.r,from.c));return {r,c,v:x?.v??'',s:x?.s||null};};
- function fill(dst,src=range()){save(fillPlan(src,dst).map(p=>copyOf(p.from,p.r,p.c)),'Filled');}
+ function fill(dst,src=range()){save(fillPlan(src,dst).filter(p=>!hiddenRow(p.r)).map(p=>copyOf(p.from,p.r,p.c)),'Filled');}
+ // Fill from Production: choose a category (or all), then columns A–D are written; notes in other columns stay.
+ function fillFrom(button){mount.querySelector('.sheet-fillfrom')?.remove();const src=source?.();if(!src){say('This project has no Production Excel',true);return;}
+  const box=document.createElement('div');box.className='sheet-fillfrom';box.setAttribute('role','dialog');box.setAttribute('aria-label','Fill from Production');
+  box.innerHTML=`<label>Category <select data-cat><option value="">All categories</option>${src.categories.map(c=>`<option>${esc(c)}</option>`).join('')}</select></label>
+   <p class="muted">Columns A–D get Mark, Control No, Type and Stage. A control number already in the sheet keeps its row and notes; new ones go below. Nothing is removed.</p>
+   <div><button type="button" class="tool-button primary" data-go>Fill</button> <button type="button" class="tool-button" data-cancel>Cancel</button></div>`;
+  mount.querySelector('.sheet-tools').append(box);box.style.left=button.offsetLeft+'px';box.querySelector('select').focus();
+  box.onkeydown=e=>{if(e.key==='Escape'){e.stopPropagation();box.remove();scroll.focus();}};
+  box.onclick=async e=>{if(e.target.closest('[data-cancel]')){box.remove();scroll.focus();return;}if(!e.target.closest('[data-go]'))return;
+   const cat=box.querySelector('[data-cat]').value,list=src.rows(cat);let last=0;for(const x of cells.values())if(x.r>last&&(x.v||x.img))last=x.r;
+   const plan=fillFromRows((r,c)=>cells.get(key(r,c))?.v,last,list);box.remove();
+   if(plan.blocked){say('A1–D1 hold other headings: use an empty sheet (＋ Sheet) or clear A1–D1 first',true);return;}
+   await save(plan.cells,`From Production${cat?' · '+cat:''}: ${plan.added} added, ${plan.updated} updated${plan.gone?`, ${plan.gone} no longer in this list (kept)`:''}`);
+   if(!plan.cells.length)say(`From Production: already up to date${plan.gone?`, ${plan.gone} no longer in this list (kept)`:''}`);};}
  // Mouse: select, drag to extend, double-click edits, the fill handle fills, a picture opens big, column edges resize.
  scroll.addEventListener('mousedown',e=>{
   const rs=e.target.closest('[data-resize]');if(rs){e.preventDefault();const c=+rs.dataset.resize,x0=e.clientX,w0=width(c),col=grid.querySelectorAll('col')[c+1];
@@ -143,8 +199,12 @@ export function createSheetView({api,mount,sheet,getMode,onGone=()=>{},canEdit=t
  scroll.addEventListener('cut',e=>{if(editing)return;copy(e);const list=[];each((r,c)=>{if(cells.get(key(r,c))?.v)list.push({r,c,v:''});});save(list,'Cut');});
  scroll.addEventListener('paste',paste);
  mount.querySelector('.sheet-tools').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;
+  if('fillFrom' in b.dataset){fillFrom(b);return;}if('clearFilters' in b.dataset){filters={};grid.querySelectorAll('[data-filter]').forEach(i=>i.value='');applyFilters();say('');return;}
+  if(b.closest('.sheet-fillfrom'))return;
   if('fill' in b.dataset)setStyle({fill:b.dataset.fill});else if('bold' in b.dataset)setStyle({bold:!styleOf(sel.ar,sel.ac).bold});else if(b.dataset.align)setStyle({align:styleOf(sel.ar,sel.ac).align===b.dataset.align?'':b.dataset.align});scroll.focus();});
  mount.querySelector('[data-more-rows]').onclick=()=>{rows+=50;draw();};mount.querySelector('[data-more-cols]').onclick=()=>{ncols+=10;draw();};
+ grid.tHead.addEventListener('input',e=>{const i=e.target.closest('[data-filter]');if(!i)return;filters={...filters,[i.dataset.filter]:i.value};applyFilters();});
+ grid.tHead.addEventListener('mousedown',e=>{if(e.target.closest('[data-filter]'))e.stopPropagation();});
  reload().then(()=>{scroll.focus();say(canEdit?'':'Read only');});timer=setInterval(poll,15000);
  return {destroy(){clearInterval(timer);gone=true;document.removeEventListener('mouseup',onUp);mount.innerHTML='';},id};
 }

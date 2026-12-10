@@ -2,6 +2,11 @@
 
 Newest first. Each entry says what changed for users, then technical notes.
 
+## 2026-12-10 — Sheets: Fill from Production and filters above the columns
+- **⇣ Fill from Production** in the toolbar of a sheet (Column notes, Beams notes…): choose a category of the Production Excel (or all) and columns A–D get **Mark, Control No, Type and Stage** (Zoho: Not drawn, Drawn, Checked UKR…), row 1 the headings. Press it again later to bring the sheet up to date: a control number already there keeps its row, so notes written beside it stay; changed Mark, Type or Stage are updated; new control numbers go below. Nothing is removed. A sheet whose A1–D1 hold other headings is not written over.
+- **Filters** under the column letters: type in any column. Words separated by spaces: any of them; `-word` leaves rows with it out; `=Drawn` matches the whole cell (not "Not drawn"). Several columns together narrow further. Row 1 (headings) always shows; "✕ Clear filters" and the count of rows shown are in the toolbar. Filters are yours, on your screen only. Delete, fill and pasting one value into a range skip the hidden rows.
+- Technical: `rowMatches`, `fillFromRows`, `fillHeadings` in `public/sheets.js`; `sheetSource` in `public/elements.js`; writes go through the existing `/api/sheets/set` (one change, versions checked).
+
 ## 2026-12-10 — Mark list: Location and Product Code from the customer's schedule
 - The Schedule Excel (Samsung "Shop Card Schedule by PID") also gives each control number its **Location** (the plant: Lithko, Tindall-SC…) and **Product Code**. They are shown beside the Shop Card to L/T date, marked *Customer*; filter, sort and group by them like any column. A grouped mark lists its different values.
 - They come from the same file and change with it when a new Schedule is added. A Schedule added before this version shows them too (its original file is read again).
