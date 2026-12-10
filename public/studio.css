@@ -574,3 +574,6 @@ main>header .avatar,.profile-menu .avatar{width:36px;height:36px;border-radius:1
 .submittal-chip{border:1px solid #bccbdb;background:#fff;color:#22384f;border-radius:999px;padding:4px 11px;font-size:12px;cursor:pointer}
 .submittal-chip small{color:#6b7f93;margin-left:3px}
 .submittal-chip.on{background:#173d63;border-color:#173d63;color:#fff}.submittal-chip.on small{color:#c9dcef}
+/* Mark list: drag a heading to move its column; the blue line shows where it goes. */
+.element-list th[draggable="true"]{cursor:grab}.element-list th.dragging{opacity:.45}
+.element-list th.drop-left{box-shadow:inset 3px 0 0 #2f7fd0}.element-list th.drop-right{box-shadow:inset -3px 0 0 #2f7fd0}

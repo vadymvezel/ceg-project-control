@@ -42,25 +42,31 @@ export function rowMatches(valueOf,filters){
   if(not.some(hit)||(yes.length&&!yes.some(hit)))return false;}
  return true;
 }
-// Fill from Production: Mark, Control No, Type, Stage in columns A–D, row 1 the headings. A control number already in
-// column B keeps its row (its notes in the other columns stay beside it) and gets the newest Mark, Type and Stage; a new
-// one goes below the last used row. Nothing is removed. Returns {cells:[{r,c,v}], added, updated, gone} or
-// {blocked} when A1–D1 hold other text (the sheet is used for something else).
+// Fill from Production: the fields you choose (Mark, Control No, Type, Stage, dates…), each in a column with its
+// heading in row 1. Control No is always one of them: by it a row already in the sheet is found again, so its notes in
+// other columns stay beside it and its chosen fields are brought up to date; a new control number goes below the last
+// used row. A field already in row 1 (by its heading) keeps its column; a new one goes right of the last used column.
+// Nothing is removed. Returns {cells:[{r,c,v}], added, updated, gone} or {blocked} when row 1 holds headings but no
+// "Control No" (the sheet is used for something else).
 export const fillHeadings=['Mark','Control No','Type','Stage'];
-export function fillFromRows(valueOf,lastRow,rows){
- const head=fillHeadings.map((_,c)=>String(valueOf(0,c)??'').trim());
- if(head.some((h,c)=>h&&h!==fillHeadings[c]))return {blocked:true};
- const cells=[],at=new Map(),key=v=>String(v??'').trim().toUpperCase();
- fillHeadings.forEach((h,c)=>{if(head[c]!==h)cells.push({r:0,c,v:h});});
- for(let r=1;r<=lastRow;r++){const k=key(valueOf(r,1));if(k&&!at.has(k))at.set(k,r);}
- let next=lastRow+1,added=0,updated=0;const seen=new Set();
- for(const x of rows){const k=key(x.controlNo);if(!k||seen.has(k))continue;seen.add(k);const vals=[x.mark,x.controlNo,x.type,x.stage].map(v=>String(v??''));
-  if(at.has(k)){const r=at.get(k),ch=vals.map((v,c)=>({r,c,v})).filter(y=>y.c!==1&&String(valueOf(r,y.c)??'')!==y.v);if(ch.length){cells.push(...ch);updated++;}}
-  else{const r=Math.max(next,1);vals.forEach((v,c)=>cells.push({r,c,v}));next=r+1;added++;}}
+export function fillFromRows(valueOf,lastRow,lastCol,rows,fields=fillHeadings.map((label,i)=>({key:['mark','controlNo','type','stage'][i],label}))){
+ const norm=v=>String(v??'').trim().toLowerCase(),key=v=>String(v??'').trim().toUpperCase(),cols=new Map();let any=false;
+ for(let c=0;c<=lastCol;c++){const h=norm(valueOf(0,c));if(h){any=true;if(!cols.has(h))cols.set(h,c);}}
+ const list=fields.some(f=>f.key==='controlNo')?fields:[{key:'controlNo',label:'Control No'},...fields];
+ const keyField=list.find(f=>f.key==='controlNo');
+ if(any&&!cols.has(norm(keyField.label)))return {blocked:true};
+ const cells=[],place=new Map();let next=any?lastCol+1:0;
+ for(const f of list){const c=cols.has(norm(f.label))?cols.get(norm(f.label)):next++;place.set(f.key,c);if(String(valueOf(0,c)??'').trim()!==f.label&&!cols.has(norm(f.label)))cells.push({r:0,c,v:f.label});}
+ const kc=place.get('controlNo'),at=new Map();
+ for(let r=1;r<=lastRow;r++){const k=key(valueOf(r,kc));if(k&&!at.has(k))at.set(k,r);}
+ let nextRow=lastRow+1,added=0,updated=0;const seen=new Set();
+ for(const x of rows){const k=key(x.controlNo);if(!k||seen.has(k))continue;seen.add(k);const vals=list.map(f=>({c:place.get(f.key),v:String(x[f.key]??'')}));
+  if(at.has(k)){const r=at.get(k),ch=vals.filter(y=>y.c!==kc&&String(valueOf(r,y.c)??'')!==y.v).map(y=>({r,...y}));if(ch.length){cells.push(...ch);updated++;}}
+  else{const r=Math.max(nextRow,1);for(const y of vals)cells.push({r,...y});nextRow=r+1;added++;}}
  return {cells,added,updated,gone:[...at.keys()].filter(k=>!seen.has(k)).length};
 }
 
-// source (optional): () => {categories:[name], rows(category or '') => [{mark, controlNo, type, stage}]} — the
+// source (optional): () => {categories:[name], fields:[{key, label, on}], rows(category or '') => [{controlNo, <key>…}]} — the
 // Production Excel of the project, for Fill from Production.
 export function createSheetView({api,mount,sheet,getMode,onGone=()=>{},canEdit=true,source=null}){
  const id=sheet.id,cells=new Map(),key=(r,c)=>r+':'+c;let rev=0,cols={...sheet.cols},rows=60,ncols=26,sel={r1:0,c1:0,r2:0,c2:0,ar:0,ac:0},editing=null,timer=null,gone=false,dragging=null;
@@ -68,7 +74,7 @@ export function createSheetView({api,mount,sheet,getMode,onGone=()=>{},canEdit=t
   <span class="sheet-label">Fill</span>${fills.map(f=>`<button type="button" class="sheet-swatch fill-${f}" data-fill="${f}" title="Fill ${f}" aria-label="Fill ${f}"></button>`).join('')}<button type="button" class="sheet-swatch none" data-fill="" title="No fill" aria-label="No fill">⁄</button>
   <span class="sheet-sep"></span><button type="button" class="sheet-btn" data-bold title="Bold (Ctrl+B)"><b>B</b></button>
   <span class="sheet-sep"></span><span class="sheet-label">Align</span>${['left','center','right'].map(a=>`<button type="button" class="sheet-btn" data-align="${a}" title="Align ${a}" aria-label="Align ${a}">${{left:'⯇',center:'≡',right:'⯈'}[a]}</button>`).join('')}
-  ${source&&canEdit?'<span class="sheet-sep"></span><button type="button" class="sheet-btn wide" data-fill-from title="Mark, Control No, Type and Stage from the Production Excel into columns A–D">⇣ Fill from Production</button>':''}
+  ${source&&canEdit?'<span class="sheet-sep"></span><button type="button" class="sheet-btn wide" data-fill-from title="Mark, Control No, Type, Stage, dates… from the Production Excel: choose the columns">⇣ Fill from Production</button>':''}
   <button type="button" class="sheet-btn wide" data-clear-filters hidden>✕ Clear filters</button>
   <span class="sheet-status" role="status"></span></div>
   <div class="sheet-scroll" tabindex="0" aria-label="Sheet ${esc(sheet.name)} — arrows move, type to edit, Ctrl+C / Ctrl+V copy and paste"><table class="sheet-grid"><colgroup></colgroup><thead></thead><tbody></tbody></table><div class="sheet-handle" title="Drag to fill down or right"></div></div>
@@ -147,15 +153,22 @@ export function createSheetView({api,mount,sheet,getMode,onGone=()=>{},canEdit=t
  // Fill from Production: choose a category (or all), then columns A–D are written; notes in other columns stay.
  function fillFrom(button){mount.querySelector('.sheet-fillfrom')?.remove();const src=source?.();if(!src){say('This project has no Production Excel',true);return;}
   const box=document.createElement('div');box.className='sheet-fillfrom';box.setAttribute('role','dialog');box.setAttribute('aria-label','Fill from Production');
+  // The fields you chose last time (this browser), else the usual ones; Control No is always filled (rows are found by it).
+  let mine=null;try{mine=JSON.parse(localStorage.getItem('ceg.sheetFill.fields'));}catch{}
+  const isOn=f=>f.key==='controlNo'||(Array.isArray(mine)?mine.includes(f.key):f.on);
   box.innerHTML=`<label>Category <select data-cat><option value="">All categories</option>${src.categories.map(c=>`<option>${esc(c)}</option>`).join('')}</select></label>
-   <p class="muted">Columns A–D get Mark, Control No, Type and Stage. A control number already in the sheet keeps its row and notes; new ones go below. Nothing is removed.</p>
+   <fieldset class="sheet-fillfields"><legend>Fill these columns</legend>${src.fields.map(f=>`<label><input type="checkbox" data-field="${esc(f.key)}"${isOn(f)?' checked':''}${f.key==='controlNo'?' disabled title="Always: rows are found by the control number"':''}> ${esc(f.label)}</label>`).join('')}</fieldset>
+   <p class="muted">Each in its own column, heading in row 1, in this order. A control number already in the sheet keeps its row and notes; new ones go below; a column already there (same heading) is updated. Nothing is removed.</p>
    <div><button type="button" class="tool-button primary" data-go>Fill</button> <button type="button" class="tool-button" data-cancel>Cancel</button></div>`;
   mount.querySelector('.sheet-tools').append(box);box.style.left=button.offsetLeft+'px';box.querySelector('select').focus();
   box.onkeydown=e=>{if(e.key==='Escape'){e.stopPropagation();box.remove();scroll.focus();}};
   box.onclick=async e=>{if(e.target.closest('[data-cancel]')){box.remove();scroll.focus();return;}if(!e.target.closest('[data-go]'))return;
-   const cat=box.querySelector('[data-cat]').value,list=src.rows(cat);let last=0;for(const x of cells.values())if(x.r>last&&(x.v||x.img))last=x.r;
-   const plan=fillFromRows((r,c)=>cells.get(key(r,c))?.v,last,list);box.remove();
-   if(plan.blocked){say('A1–D1 hold other headings: use an empty sheet (＋ Sheet) or clear A1–D1 first',true);return;}
+   const chosen=src.fields.filter(f=>box.querySelector(`[data-field="${CSS.escape(f.key)}"]`).checked);
+   try{localStorage.setItem('ceg.sheetFill.fields',JSON.stringify(chosen.map(f=>f.key)));}catch{}
+   const cat=box.querySelector('[data-cat]').value,list=src.rows(cat);let last=0,lastC=-1;for(const x of cells.values())if(x.v||x.img){if(x.r>last)last=x.r;if(x.c>lastC)lastC=x.c;}
+   const plan=fillFromRows((r,c)=>cells.get(key(r,c))?.v,last,lastC,list,chosen);box.remove();
+   if(plan.blocked){say('Row 1 holds other headings and no “Control No”: use an empty sheet (＋ Sheet) or add a Control No column first',true);return;}
+   if(plan.cells.some(x=>x.c>=ncols)){ncols=Math.max(...plan.cells.map(x=>x.c))+6;draw();}
    await save(plan.cells,`From Production${cat?' · '+cat:''}: ${plan.added} added, ${plan.updated} updated${plan.gone?`, ${plan.gone} no longer in this list (kept)`:''}`);
    if(!plan.cells.length)say(`From Production: already up to date${plan.gone?`, ${plan.gone} no longer in this list (kept)`:''}`);};}
  // Mouse: select, drag to extend, double-click edits, the fill handle fills, a picture opens big, column edges resize.

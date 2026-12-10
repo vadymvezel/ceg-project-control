@@ -3,7 +3,8 @@ import {createSheetView} from './sheets.js';
 import {withFolderStages} from './project-info-data.js';
 import {matchElementCategories,elementStage,elementReady,excelCategories} from './project-data.js';
 import {controlKey} from './element-files.js';
-import {filterByColumns,columnValues,activeRule,addTerm,sortRows,nextSort,folderLocations,isRedmark,categoryNav,extraHeaders,typeHeader,assignKey,treeGroups,modellersOf,geometryExtras,submittalHeader,submittalList,rowsOfSubmittal} from './element-columns.js';
+import {filterByColumns,columnValues,activeRule,addTerm,sortRows,nextSort,folderLocations,isRedmark,categoryNav,extraHeaders,typeHeader,assignKey,treeGroups,modellersOf,geometryExtras,submittalHeader,submittalList,rowsOfSubmittal,orderColumns} from './element-columns.js';
+import {moveInOrder} from './chat-order.js';
 const isRedmarkPath=path=>isRedmark({dir:String(path||'').split('/').slice(0,-1).join('/')});
 const escape=value=>String(value??'').replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
 const value=x=>x==null?'—':escape(x);
@@ -20,6 +21,8 @@ export function controlRanges(list){const out=[];let a=null,b=null;const flush=(
 const pdfTint={drawn:'drawn',ukr:'ukr',ready:'ukr',redmarks:'usa',inusa:'usa',jobuse:'jobuse',onhold:'none',folder:'none'};
 // Columns hidden until shown (Show geometry, or the Columns menu). Kept in this browser, like Product Schedule's column-visibility.json.
 const geometry=['depth','width','length','weight'],defaultHidden=['group',...geometry],hiddenKey='ceg.elementColumns.hidden';
+// Column order (drag a heading left or right), per list (Mark list / Plates), kept in this browser like hidden columns.
+const orderKey=k=>'ceg.elementColumns.order.'+k,loadOrder=k=>{try{const v=JSON.parse(localStorage.getItem(orderKey(k)));if(Array.isArray(v))return v.map(String);}catch{}return [];};
 const loadHidden=()=>{try{const v=JSON.parse(localStorage.getItem(hiddenKey));if(Array.isArray(v))return new Set(v);}catch{}return new Set(defaultHidden);};
 export function createElementDialog({api,getMode,formatDate,onOpenChat,canMove=()=>false,canEdit=()=>true,openOverlay=null}) {
  const dialog=document.querySelector('#elementDialog'),body=document.querySelector('#elementBody'),source=document.querySelector('#elementSource'),footer=document.querySelector('#elementFooter');
@@ -62,7 +65,7 @@ export function createElementDialog({api,getMode,formatDate,onOpenChat,canMove=(
   const flags=reg?.flags||{},drawings=reg?.drawings||{available:false},mover=excel&&drawings.available&&canMove();
   if(excel)for(const r of [...reg.rows,...plateRows()])if(r.pdf)r.pdf.mark=r.mark;
   source.innerHTML=[data.available?`<span class="badge live">${data.sourceKind==='chatgpt-zoho-import'?'VERIFIED ZOHO SNAPSHOT':'ZOHO / READ ONLY'}</span><span>${data.items.length} Zoho elements · ${data.sourceKind==='chatgpt-zoho-import'?'Imported':'Updated'} ${formatDate(data.updatedAt)}</span>`:'<span class="badge">NO ZOHO DATA</span>',
-   excel?`<span class="badge">EXCEL</span><span title="The Active Production file">${escape(reg.file.name)} · ${reg.rows.length} rows</span>${hasPlates?`<span title="The Active Plates file">· ${escape(reg.plates.file.name)} · ${plateRows().length} plates</span>`:''}`:'<span class="muted">No Production Excel — add it in the project window for control numbers and mark history</span>',
+   excel?`<span class="badge">EXCEL</span><span title="The Active Production file">${escape(reg.file.name)} · ${reg.rows.length} rows</span>${hasPlates?`<span title="The Active Plates file">· ${escape(reg.plates.file.name)} · ${plateRows().length} plates</span>`:''}${reg.schedule?`<span title="The Active Schedule file: its dates are in the Mark list, after Control No">· Dates: ${escape(reg.schedule.file.name)}</span>`:''}`:'<span class="muted">No Production Excel — add it in the project window for control numbers and mark history</span>',
    excel?(drawings.available?`<span class="badge">PDF</span><span title="${escape(drawings.folder)}">${drawings.files} drawings in ~Production · read ${formatDate(drawings.scannedAt)}</span>`:`<span class="muted" title="${escape(drawings.reason)}">PDF folder not found</span>`):''].join('');
   let tab=initialCategory||!(data.available||excel)?'elements':'categories',selectedMetric=metric,query='',category=initialCategory,selected=new Set(cats.categories.map(item=>item.id)),grouped=false,limit=500,groupMode='',openGroups=new Set(),targets=[];
   if(search){query=search;tab='elements';}
@@ -101,9 +104,15 @@ export function createElementDialog({api,getMode,formatDate,onOpenChat,canMove=(
    return {notInList:Object.keys(schedule.dates).filter(k=>!ours.has(k)).length,noDate:[...ours].filter(k=>!schedule.dates[k]?.date).length};})():null;
   // Rows of the list: one per control number of the Excel (or per mark when grouped), else one per Zoho element.
   // For Fill from Production in a sheet: the control numbers of the Production Excel with Type and Zoho stage.
-  const sheetSource=()=>excel?{categories:prodCats.categories.map(c=>c.name),
-   rows:cat=>reg.rows.filter(r=>!cat||(String(r.category||'').trim()||'—')===cat).map(r=>{const z=zohoByKey.get(keyOf(r.mark));
-    return {mark:r.mark,controlNo:r.controlNo,type:typeHead?r.extra?.[typeHead]||'':'',stage:z?elementStage(z).label:'Not in Zoho'};})}:null;
+  const sheetSource=()=>{if(!excel)return null;const sch=schedule,sub=subHead;
+   const fields=[{key:'mark',label:'Mark',on:true},{key:'controlNo',label:'Control No',on:true},{key:'category',label:'Category'},...(typeHead?[{key:'type',label:'Type',on:true}]:[]),
+    {key:'stage',label:'Stage',on:true},{key:'qty',label:'Qty'},...(sch?[{key:'date',label:sch.label},...(sch.extras||[]).map(x=>({key:'sch:'+x.field,label:x.label}))]:[]),
+    ...(sub?[{key:'submittal',label:'Submittal'}]:[]),{key:'pdf',label:'PDF'}];
+   return {categories:prodCats.categories.map(c=>c.name),fields,
+    rows:cat=>reg.rows.filter(r=>!cat||(String(r.category||'').trim()||'—')===cat).map(r=>{const z=zohoByKey.get(keyOf(r.mark)),d=sch?.dates[controlKey(r.controlNo)]||{};
+     const o={mark:r.mark,controlNo:r.controlNo,category:r.category||'',type:typeHead?r.extra?.[typeHead]||'':'',stage:z?elementStage(z).label:'Not in Zoho',qty:r.count??'',
+      date:d.date||'',submittal:sub?r.extra?.[sub]||'':'',pdf:r.pdf?.label||(drawings.available?'No PDF':'')};
+     for(const x of sch?.extras||[])o['sch:'+x.field]=d[x.field]||'';return o;})};};
   function listRows(){
    // Plates: one row per plate of the Plates Excel (its TYPES is the category); keyed by mark (no control numbers).
    if(kind==='plates')return plateRows().map(r=>({mark:r.mark,controlNos:[],dates:[],keys:[assignKey(r.mark,'')],type:'',count:r.count,group:r.category,catId:'excel:'+(String(r.category||'').trim()||'—'),description:r.description,extra:r.extra||{},pdf:r.pdf,histories:[],zoho:zohoByKey.get(keyOf(r.mark))||null}));
@@ -188,7 +197,9 @@ export function createElementDialog({api,getMode,formatDate,onOpenChat,canMove=(
   // Mark list ⇄ Plates: each list has its own categories; filters, sorting, grouping and the category start fresh.
   function setKind(k){if(k===kind)return;kind=k;cats=k==='plates'?plateCats:prodCats;category='';filters={};listSort={key:null,dir:'desc'};limit=500;groupMode='';grouped=false;openGroups=new Set();
    body.querySelector('#elementGroup').value='';categorySelect.innerHTML=`<option value="">All categories</option>${cats.categories.map(item=>`<option value="${escape(item.id)}">${escape(item.name)}</option>`).join('')}`;setColumns();}
-  const shownColumns=()=>columns.filter(c=>c.fixed||!hidden.has(c.key));
+  const shownColumns=()=>orderColumns(columns,loadOrder(kind)).filter(c=>c.fixed||!hidden.has(c.key));
+  const moveColumn=(from,to,after)=>{const keys=orderColumns(columns,loadOrder(kind)).filter(c=>!c.fixed).map(c=>c.key);
+   try{localStorage.setItem(orderKey(kind),JSON.stringify(moveInOrder(keys,from,to,after)));}catch{}render();};
   const saveHidden=()=>{try{localStorage.setItem(hiddenKey,JSON.stringify([...hidden]));}catch{}};
   function rowTint(r){const s=r.zoho?elementStage(r.zoho).key:'none';return s!=='none'?s:r.pdf?pdfTint[r.pdf.status]||'none':'none';}
   // Rows before the column filters: Zoho category, Zoho status and the search box.
@@ -229,7 +240,7 @@ export function createElementDialog({api,getMode,formatDate,onOpenChat,canMove=(
    clearButton.hidden=!active.length;clearButton.textContent=`✕ Clear ${active.length} column filter${active.length===1?'':'s'}`;
    const geometryShown=geometryCols.every(k=>!hidden.has(k));geometryButton.textContent=geometryShown?'Hide geometry':'Show geometry';geometryButton.classList.toggle('on',geometryShown);
    const hiddenCount=columns.filter(c=>!c.fixed&&hidden.has(c.key)).length;body.querySelector('#elementColumns').textContent=hiddenCount?`Columns (${hiddenCount} hidden) ▾`:'Columns ▾';
-   const head=cols.map(c=>`<th data-col="${c.key}"><button type="button" class="sort-head th-label${listSort.key===c.key?' on':''}" data-sort-col="${c.key}" title="Sort by ${escape(c.label)}: largest first, then smallest first">${escape(c.label)}${c.sub?` <small>${escape(c.sub)}</small>`:''}${arrow(listSort,c.key)}</button><button type="button" class="col-filter${active.includes(c.key)?' on':''}" data-filter-col="${c.key}" aria-label="Filter ${escape(c.label)}" title="Filter ${escape(c.label)}">${funnel}</button></th>`).join('');
+   const head=cols.map(c=>`<th data-col="${c.key}"${c.fixed?'':' draggable="true" title="Drag to move this column left or right"'}><button type="button" class="sort-head th-label${listSort.key===c.key?' on':''}" data-sort-col="${c.key}" title="Sort by ${escape(c.label)}: largest first, then smallest first">${escape(c.label)}${c.sub?` <small>${escape(c.sub)}</small>`:''}${arrow(listSort,c.key)}</button><button type="button" class="col-filter${active.includes(c.key)?' on':''}" data-filter-col="${c.key}" aria-label="Filter ${escape(c.label)}" title="Filter ${escape(c.label)}">${funnel}</button></th>`).join('');
    targets=[];const rowHtml=(r,cls='')=>`<tr class="stage-${rowTint(r)}${cls}">${cols.map(c=>`<td${c.cls?` class="${c.cls}"`:''}>${c.html(r)}</td>`).join('')}</tr>`;
    const tree=groupMode==='type'||groupMode==='marks';let bodyHtml;
    if(tree){
@@ -313,7 +324,7 @@ export function createElementDialog({api,getMode,formatDate,onOpenChat,canMove=(
    popup.innerHTML=`<h4>Show / hide columns</h4>${columns.filter(c=>!c.fixed).map(c=>`<label class="columns-item"><input type="checkbox" data-show-col="${c.key}" ${hidden.has(c.key)?'':'checked'}> ${escape(c.label)}${c.sub?` <small>${escape(c.sub)}</small>`:''}</label>`).join('')}<div class="colfilter-buttons"><button type="button" class="tool-button" data-cols-default>Default</button><button type="button" class="primary small" data-cols-close>Close</button></div>`;
    dialog.append(popup);
    popup.querySelectorAll('[data-show-col]').forEach(box=>box.onchange=()=>{box.checked?hidden.delete(box.dataset.showCol):hidden.add(box.dataset.showCol);saveHidden();const keep=popup;popup=null;render();popup=keep;dialog.append(keep);});
-   popup.querySelector('[data-cols-default]').onclick=()=>{hidden=new Set(defaults);saveHidden();render();};popup.querySelector('[data-cols-close]').onclick=closePopup;
+   popup.querySelector('[data-cols-default]').onclick=()=>{hidden=new Set(defaults);saveHidden();try{localStorage.removeItem(orderKey(kind));}catch{}render();};popup.querySelector('[data-cols-close]').onclick=closePopup;
    popup.onkeydown=e=>{if(e.key==='Escape'){e.preventDefault();e.stopPropagation();closePopup();}};
    place(popup,anchor);
   }
@@ -422,6 +433,13 @@ export function createElementDialog({api,getMode,formatDate,onOpenChat,canMove=(
    table.querySelectorAll('[data-overlay-mark]').forEach(b=>b.onclick=()=>viewer(b.dataset.overlayMark,false));
    table.querySelectorAll('[data-markup-mark]').forEach(b=>b.onclick=()=>viewer(b.dataset.markupMark,true));
    table.querySelectorAll('[data-sort-col]').forEach(b=>b.onclick=()=>{listSort=nextSort(listSort,b.dataset.sortCol);render();});
+   // Drag a heading left or right: a line shows where the column goes.
+   {let from=null;const ths=[...table.querySelectorAll('thead th[draggable]')],clear=()=>ths.forEach(t=>t.classList.remove('drop-left','drop-right','dragging'));
+    const after=(th,e)=>{const r=th.getBoundingClientRect();return e.clientX>r.left+r.width/2;};
+    ths.forEach(th=>{th.ondragstart=e=>{from=th.dataset.col;e.dataTransfer.effectAllowed='move';e.dataTransfer.setData('text/plain',from);th.classList.add('dragging');};
+     th.ondragend=()=>{from=null;clear();};
+     th.ondragover=e=>{if(!from||th.dataset.col===from)return;e.preventDefault();ths.forEach(t=>t.classList.remove('drop-left','drop-right'));th.classList.add(after(th,e)?'drop-right':'drop-left');};
+     th.ondrop=e=>{if(!from||th.dataset.col===from)return;e.preventDefault();const f=from;from=null;clear();moveColumn(f,th.dataset.col,after(th,e));};});}
    table.querySelectorAll('thead th').forEach(th=>th.oncontextmenu=e=>{e.preventDefault();openColumns(th);});
    table.querySelectorAll('[data-talk-comment]').forEach(b=>b.onclick=()=>{const m=b.dataset.talkComment;editor(b.closest('td'),{placeholder:'Comment on '+m+' — it is posted to the chat (Enter)',label:'Send to chat',mentions:true,save:text=>api('/api/chat/element-comment',{code,element:m,category:categoryOf(m),body:text})});});
    table.querySelectorAll('[data-talk-open]').forEach(b=>b.onclick=()=>{const list=talk.comments[b.dataset.talkOpen]||[],c=list[list.length-1];if(c&&onOpenChat){dialog.close();onOpenChat({type:'channel',id:c.channelId});}});

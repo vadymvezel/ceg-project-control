@@ -99,7 +99,15 @@ export function modellersOf(keys,assignments){const names=new Set();let none=0;f
 
 // Submittals (Samsung: FAB SUB#1, SUE SUB#3…): the SUBMITTAL column of the Production Excel, one per control number.
 // The Production tab and the Mark list can be narrowed to one submittal; '' in a row is "no submittal".
-export const submittalHeader=rows=>extraHeaders(rows).find(h=>/^SUBMITTALS?$/.test(String(h).toUpperCase().replace(/[^A-Z]/g,'')))||null;
+// Your own order of the columns (keys); fixed columns (Mark) stay where they are, the others follow the order and
+// columns not in it (new ones) keep their place after the ones you placed.
+export function orderColumns(cols,order){
+ if(!Array.isArray(order)||!order.length)return cols;const at=new Map(order.map((k,i)=>[k,i]));
+ const movable=cols.filter(c=>!c.fixed),sorted=movable.map((c,i)=>({c,i})).sort((a,b)=>(at.has(a.c.key)?at.get(a.c.key):order.length+a.i)-(at.has(b.c.key)?at.get(b.c.key):order.length+b.i)).map(x=>x.c);
+ let j=0;return cols.map(c=>c.fixed?c:sorted[j++]);
+}
+// Read by its letters: SUBMITTAL, Submittals, Submittal #, SUBMITTAL NO., Submittal package, SUB, SUB #.
+export const submittalHeader=rows=>extraHeaders(rows).find(h=>/^(SUBMITTAL|SUBS?$|SUBNO$)/.test(String(h).toUpperCase().replace(/[^A-Z]/g,'')))||null;
 const submittalOf=(r,head)=>String(r?.extra?.[head]??'').trim();
 // [{value, rows (control numbers), marks}] in natural order (SUB#2 before SUB#10); "no submittal" ('') last.
 export function submittalList(rows,head){
