@@ -2,6 +2,11 @@
 
 Newest first. Each entry says what changed for users, then technical notes.
 
+## 2026-12-10 — Chat → Channels: your own order and pinned channels at the top
+- **Drag** a project (or CEG-UKRAINE) up or down among the projects, a channel among the channels of its project, an element channel (DT's, Walls…) among its own. A blue line shows where it goes. The order is **yours only**: others keep theirs. It is kept on the server, so it is the same on every computer. New channels appear after the ones you placed.
+- **📌 on a channel** (shows when you point at it) pins it: pinned channels are listed under **Pinned** at the top of the Channels tab (and in Pins, as before); drag them into your order there too. 📌 again, or right-click → Unpin, takes it off.
+- Technical: `public/chat-order.js` (`cleanOrder`, `applyOrder`, `moveInOrder`); the `chatOrder` setting in `prefs.mjs` (`{root, <parent id>, pins}`, checked on save); `GET /api/prefs` returns your own settings.
+
 ## 2026-12-10 — Users & access: new people show as View only (they were shown as Open)
 - **Fix:** Users & access showed a person who had never been set up with Project overview and Team as **Open**, although CEG One treated them as **View only**. The first change the administrator made in that row (role, Chat, any tab) then saved Open for real. The screen now shows View only for them, and a change keeps it.
 - People already saved as Open this way stay Open: check the rows of recent people and set View only where it belongs.

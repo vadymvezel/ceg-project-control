@@ -23,3 +23,20 @@ test('settings are kept per person and replaced, not mixed',async()=>{
 test('every role may keep its own settings',()=>{
  assert.equal(requiredRole('POST','/api/prefs'),'Viewer');
 });
+
+// The Channels tab of Chat in each person's own order (public/chat-order.js).
+test('channel order: kept per person, checked, applied with new channels after the named ones, moved by dragging',async()=>{
+ const {cleanOrder,applyOrder,moveInOrder}=await import('../public/chat-order.js');
+ const s=await newStore(),prefs=createPrefs(s);
+ await prefs.set('w:olena','chatOrder',{root:[7,3,'3'],12:['40','41'],pins:['channel:41','channel:7']});
+ assert.deepEqual((await prefs.get('w:olena')).chatOrder,{root:['7','3'],12:['40','41'],pins:['channel:41','channel:7']},'repeats dropped, ids kept as text');
+ await assert.rejects(prefs.set('w:olena','chatOrder',['7']),e=>e.status===400);
+ await assert.rejects(prefs.set('w:olena','chatOrder',{'<x>':['1']}),/Unknown place/);
+ assert.throws(()=>cleanOrder({root:'7'}),/list per place/);
+ const groups=[{id:3,name:'26566'},{id:5,name:'CEG-UKRAINE'},{id:7,name:'26575'},{id:9,name:'new project'}];
+ assert.deepEqual(applyOrder(groups,['7','3']).map(g=>g.id),[7,3,5,9],'named first in that order; the rest keep their place');
+ assert.deepEqual(applyOrder(groups,undefined).map(g=>g.id),[3,5,7,9]);
+ assert.deepEqual(moveInOrder(['3','5','7','9'],'9','5'),['3','9','5','7'],'dropped before the target');
+ assert.deepEqual(moveInOrder(['3','5','7','9'],'3','7',true),['5','7','3','9'],'dropped after the target');
+ assert.deepEqual(moveInOrder(['3','5'],'3','3'),['3','5'],'onto itself: unchanged');
+});
