@@ -610,3 +610,15 @@ main>header .avatar,.profile-menu .avatar{width:36px;height:36px;border-radius:1
 #submittalBar.submittal-bar{padding:0 16px 6px;gap:4px}
 #submittalBar .submittal-chip{padding:2px 9px;font-size:11.5px;line-height:1.4}
 .submittal-chip small{font-size:10px}
+/* Element window: the minimise button and the bar a minimised window waits in (bottom left, above the page). */
+.element-dialog .close.minimize{font-size:22px;line-height:1}
+.window-dock{position:fixed;left:16px;bottom:14px;z-index:900;display:flex;align-items:stretch;border:1px solid #bccbdb;border-radius:8px;background:#fff;box-shadow:0 6px 20px rgba(20,40,70,.22);overflow:hidden;max-width:min(460px,calc(100vw - 32px))}
+.window-dock[hidden]{display:none}
+.window-dock button{border:0;background:none;cursor:pointer;font-size:12.5px;color:#173d63}
+.window-dock-open{display:flex;gap:8px;align-items:center;padding:8px 12px;min-width:0;font-weight:600}
+.window-dock-open span[data-dock-text]{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.window-dock-open:hover{background:#eef4fa}
+.window-dock-icon{color:#2f527d}
+.window-dock-close{padding:0 12px;border-left:1px solid #dae3ed!important;font-size:16px!important;color:#6b7f93!important}
+.window-dock-close:hover{background:#fbeaea;color:#b3261e!important}
+.window-dock{left:50%;transform:translateX(-50%)}

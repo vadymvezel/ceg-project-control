@@ -38,16 +38,32 @@ export function createElementDialog({api,getMode,formatDate,onOpenChat,canMove=(
  if(sourceToggle)sourceToggle.onclick=e=>{e.stopPropagation();showSource(source.hidden);};
  dialog.addEventListener('click',e=>{if(!source.hidden&&!source.contains(e.target)&&e.target!==sourceToggle)showSource(false);});
  dialog.addEventListener('keydown',e=>{if(e.key==='Escape'&&!source.hidden){e.preventDefault();showSource(false);}});
- document.querySelector('#closeElements').onclick=()=>dialog.close();let sequence=0,sheetView=null;
+ document.querySelector('#closeElements').onclick=()=>{dock.hidden=true;dialog.close();};let sequence=0,sheetView=null;
+ // Minimise, as in a browser: the window leaves the screen as it is (tab, filters, scroll, an open sheet) and waits in a
+ // bar at the bottom of the screen; a click there brings it back, × there closes it for good.
+ let minimizing=false,under=[];
+ const dock=document.createElement('div');dock.className='window-dock';dock.hidden=true;dock.setAttribute('role','region');dock.setAttribute('aria-label','Minimised window');
+ dock.innerHTML='<button type="button" class="window-dock-open" title="Open the element window again, as you left it"><span class="window-dock-icon" aria-hidden="true">▢</span><span data-dock-text></span></button><button type="button" class="window-dock-close" aria-label="Close the element window" title="Close">×</button>';
+ document.body.append(dock);
+ const minimize=()=>{if(!dialog.open)return;dock.querySelector('[data-dock-text]').textContent=`${document.querySelector('#elementCode').textContent.replace(' / ELEMENTS','')} · ${document.querySelector('#elementTitle').textContent}`;
+  // The windows under it (the project window it was opened from) go along and come back with it, edits kept, so the page
+  // itself (Chat…) is free to use.
+  under=[...document.querySelectorAll('dialog[open]')].filter(d=>d!==dialog);for(const d of under)d.close();
+  minimizing=true;dialog.close();dock.hidden=false;};
+ const restore=()=>{dock.hidden=true;for(const d of under)if(!d.open&&d.isConnected)d.showModal();under=[];if(!dialog.open)dialog.showModal();};
+ dock.querySelector('.window-dock-open').onclick=restore;
+ dock.querySelector('.window-dock-close').onclick=()=>{dock.hidden=true;under=[];sheetView?.destroy();sheetView=null;};
+ document.querySelector('#minimizeElements').onclick=minimize;
  // An open sheet stops asking for changes when the window closes.
- dialog.addEventListener('close',()=>{sheetView?.destroy();sheetView=null;});
+ // The close event comes a moment later: a minimised window keeps its sheet.
+ dialog.addEventListener('close',()=>{if(minimizing){minimizing=false;return;}sheetView?.destroy();sheetView=null;});
  // A click outside an open column filter or columns menu closes it.
  dialog.addEventListener('mousedown',e=>{const pop=dialog.querySelector('.colfilter-pop');if(pop&&!pop.contains(e.target)&&!e.target.closest('[data-filter-col],#elementColumns'))pop.remove();});
  // channelName (from Chat): a Production sub-channel opens its own category, the Production channel all of them.
  // search: text for the search box (a ticket opens the list on its mark).
  return async function open(project,metric='total',initialCategory='',channelName='',{search=''}={}){
   const turn=++sequence,code=project.code,q=encodeURIComponent(code);document.querySelector('#elementCode').textContent=code+' / ELEMENTS';document.querySelector('#elementTitle').textContent=project.name;
-  body.innerHTML='<div class="empty">Loading the element register…</div>';source.textContent='';showSource(false);footer.textContent='';if(!dialog.open)dialog.showModal();
+  body.innerHTML='<div class="empty">Loading the element register…</div>';source.textContent='';showSource(false);footer.textContent='';dock.hidden=true;under=[];if(!dialog.open)dialog.showModal();
   // Zoho (stages), the project's Production Excel with the drawing PDFs and ticks, comments (→ chat) and notes (stay here).
   let [data,reg,talk0]=await Promise.all([api('/api/elements?code='+q).catch(error=>({available:false,reason:error.message,items:[],categories:[]})),
    api('/api/element-files/register?code='+q).catch(()=>null),api('/api/chat/element-notes?code='+q).catch(()=>({notes:{},comments:{}}))]);
@@ -479,7 +495,7 @@ export function createElementDialog({api,getMode,formatDate,onOpenChat,canMove=(
      th.ondrop=e=>{if(!from||th.dataset.col===from)return;e.preventDefault();const f=from;from=null;clear();moveColumn(f,th.dataset.col,after(th,e));};});}
    table.querySelectorAll('thead th').forEach(th=>th.oncontextmenu=e=>{e.preventDefault();openColumns(th);});
    table.querySelectorAll('[data-talk-comment]').forEach(b=>b.onclick=()=>{const m=b.dataset.talkComment;editor(b.closest('td'),{placeholder:'Comment on '+m+' — it is posted to the chat (Enter)',label:'Send to chat',mentions:true,save:text=>api('/api/chat/element-comment',{code,element:m,category:categoryOf(m),body:text})});});
-   table.querySelectorAll('[data-talk-open]').forEach(b=>b.onclick=()=>{const list=talk.comments[b.dataset.talkOpen]||[],c=list[list.length-1];if(c&&onOpenChat){dialog.close();onOpenChat({type:'channel',id:c.channelId});}});
+   table.querySelectorAll('[data-talk-open]').forEach(b=>b.onclick=()=>{const list=talk.comments[b.dataset.talkOpen]||[],c=list[list.length-1];if(c&&onOpenChat){minimize();onOpenChat({type:'channel',id:c.channelId});}});
    table.querySelectorAll('[data-note]').forEach(area=>{
     area.onfocus=()=>{area.dataset.before=area.value;};
     area.onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();area.blur();}else if(e.key==='Escape'){e.preventDefault();e.stopPropagation();area.value=area.dataset.before??area.value;area.blur();}};

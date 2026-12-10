@@ -2,6 +2,12 @@
 
 Newest first. Each entry says what changed for users, then technical notes.
 
+## 2026-12-10 — Element window: minimise it, as in a browser
+- The **–** button beside × (top right of the element window) minimises it: the window leaves the screen exactly as it is — tab, sheet, filters, search, scroll — and waits in a small bar at the bottom of the screen ("26545 · Samsung FAB1 Extension"). Go to Chat or anywhere else; click the bar to bring the window back, or × on the bar to close it.
+- The project window it was opened from goes along and comes back with it, with what you typed in it.
+- Opening a comment of the table in Chat now minimises the element window instead of closing it.
+- Technical: `minimize()` / `restore()` in `public/elements.js`; test `tests/element-window.test.mjs`.
+
 ## 2026-12-10 — Anyone who sees a project may assign a modeller; a notification instead of a chat message
 - People with **Project overview view only** (and the Viewer role) can now choose the modeller of a control number in the Mark list (+ Assign). Before, they got "You can view this tab but not change it". Choosing a modeller is a message to that person, like chat; everything else on the tab (statuses, files, sheets) stays view only.
 - An error in the modeller window now shows at its top, not cut off under the buttons.
