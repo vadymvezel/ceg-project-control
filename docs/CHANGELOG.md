@@ -2,6 +2,12 @@
 
 Newest first. Each entry says what changed for users, then technical notes.
 
+## 2026-12-10 — Production tab: choose several submittals together; group tables line up
+- Click several submittal buttons (FAB SUB#1, FAB SUB#2, SUE SUB#3…) to see them together: each click adds or takes one away; **All submittals** clears the choice. The totals, the group tables and the Mark list count the chosen ones.
+- The General — FAB / SUE / SUW tables have the same column widths, so their columns line up.
+- Each of the General — FAB / SUE / SUW tables has its own row of submittal buttons with only that group's submittals (SUB#1, SUB#2… — the group name is not repeated). Several can be chosen; **All** shows the whole group. The tables no longer follow the buttons above the main table, which now choose for the main table only.
+- Technical: `rowsOfSubmittal` takes a list of submittals; `submittalShort` in `public/element-columns.js`.
+
 ## 2026-12-10 — Production tab: a table per group (FAB, SUE, SUW); PDF viewer zooms with the mouse wheel
 - **Production tab**: beside the main table, one table per group of control numbers, **General — FAB / SUE / SUW** (the letters a control number starts with), each with its categories and a TOTAL row: Total, Drawn, Remain, Checked UKR, Ready, Checked USA, OVV checked, Submitted, counted like the main table. They follow the submittal chosen above and the search box. Shown when the Production Excel has two groups or more.
 - **PDF viewer (Mark up / Overlay)**: the **mouse wheel zooms** in and out at the pointer; the page is drawn sharp at the new size as soon as the wheel rests, and the Zoom box shows the percentage. **Drag** the drawing to move it (left button when no markup tool is on, the middle button always). Choosing Fit width, 100 %, 200 % or 300 % works as before; each new drawing opens at its usual size.

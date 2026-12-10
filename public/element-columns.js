@@ -136,5 +136,12 @@ export function submittalList(rows,head){
  for(const r of rows||[]){const v=submittalOf(r,head);if(!by.has(v))by.set(v,{value:v,rows:0,marks:new Set()});const e=by.get(v);e.rows++;if(r.mark)e.marks.add(r.mark);}
  return [...by.values()].sort((a,b)=>(a.value?0:1)-(b.value?0:1)||natural.compare(a.value,b.value)).map(e=>({value:e.value,rows:e.rows,marks:e.marks.size}));
 }
+// A submittal's name inside its group's table: "FAB SUB#1" in the FAB table is "SUB#1".
+export const submittalShort=(value,group)=>{const v=String(value??'');const g=String(group||'');
+ return g&&v.toUpperCase().startsWith(g.toUpperCase())&&v.length>g.length?v.slice(g.length).replace(/^[\s\-_]+/,'')||v:v;};
 // The rows of one submittal (null = all of them).
-export const rowsOfSubmittal=(rows,head,value)=>!head||value==null?rows||[]:(rows||[]).filter(r=>submittalOf(r,head)===value);
+// value: null (all), one submittal, or a list of them (several chosen together).
+export function rowsOfSubmittal(rows,head,value){
+ if(!head||value==null)return rows||[];const want=new Set(Array.isArray(value)?value:[value]);if(!want.size)return rows||[];
+ return (rows||[]).filter(r=>want.has(submittalOf(r,head)));
+}

@@ -3,7 +3,7 @@ import {createSheetView} from './sheets.js';
 import {withFolderStages} from './project-info-data.js';
 import {matchElementCategories,elementStage,elementReady,excelCategories} from './project-data.js';
 import {controlKey} from './element-files.js';
-import {filterByColumns,columnValues,activeRule,addTerm,sortRows,nextSort,folderLocations,isRedmark,categoryNav,extraHeaders,typeHeader,assignKey,treeGroups,modellersOf,geometryExtras,submittalHeader,submittalList,rowsOfSubmittal,orderColumns,viewKey,controlGroups} from './element-columns.js';
+import {filterByColumns,columnValues,activeRule,addTerm,sortRows,nextSort,folderLocations,isRedmark,categoryNav,extraHeaders,typeHeader,assignKey,treeGroups,modellersOf,geometryExtras,submittalHeader,submittalList,rowsOfSubmittal,orderColumns,viewKey,controlGroups,submittalShort} from './element-columns.js';
 import {moveInOrder} from './chat-order.js';
 const isRedmarkPath=path=>isRedmark({dir:String(path||'').split('/').slice(0,-1).join('/')});
 const escape=value=>String(value??'').replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
@@ -55,7 +55,10 @@ export function createElementDialog({api,getMode,formatDate,onOpenChat,canMove=(
   // without an Excel, the Zoho task lists. A Zoho category asked for from outside opens the Excel one with that name.
   // Submittal chosen above the Production table (null = all): the Production totals and the Mark list count only its
   // control numbers. Only when the Production Excel has a SUBMITTAL column.
+  // Several can be chosen: each click adds or takes away one; All submittals clears the choice.
   const subHead=excel?submittalHeader(reg.rows):null;let submittal=null;
+  const groupSub={};// each group table's own submittals: group name → list (none = all of that group)
+  const subLabel=()=>submittal.map(v=>v||'(none)').join(', ');
   const prodRows=()=>excel?rowsOfSubmittal(reg.rows,subHead,submittal):[];
   let prodCats=excel?excelCategories(reg.rows,data.items,data.available):{categories:data.categories,items:data.items};
   // Plates (embeds): the Plates tab, from the project's Plates Excel, its PDFs in ~Production/~Plates. Its categories are
@@ -65,7 +68,7 @@ export function createElementDialog({api,getMode,formatDate,onOpenChat,canMove=(
   let kind='production',cats=prodCats;
   // With the PDF folders read, a mark counts as far as Zoho or its PDF folder says, as in the project window.
   const folderStages=excel&&!!reg.drawings?.available;if(folderStages){prodCats.items=withFolderStages(prodCats.items,reg.rows);if(hasPlates)plateCats.items=withFolderStages(plateCats.items,plateRows());}
-  const setSubmittal=v=>{submittal=v;prodCats=excelCategories(prodRows(),data.items,data.available);if(folderStages)prodCats.items=withFolderStages(prodCats.items,prodRows());if(kind==='production')cats=prodCats;limit=500;};
+  const setSubmittal=v=>{if(v==null)submittal=null;else{const now=new Set(submittal||[]);now.has(v)?now.delete(v):now.add(v);submittal=now.size?submittalList(reg.rows,subHead).map(x=>x.value).filter(x=>now.has(x)):null;}prodCats=excelCategories(prodRows(),data.items,data.available);if(folderStages)prodCats.items=withFolderStages(prodCats.items,prodRows());if(kind==='production')cats=prodCats;limit=500;};
   const stageByMark=new Map(folderStages?[...plateCats.items,...prodCats.items].map(i=>[keyOf(i.name),i]):[]);
   if(excel&&initialCategory&&!initialCategory.startsWith('excel:'))initialCategory=matchElementCategories(cats.categories,data.categories.find(c=>c.id===initialCategory)?.name||'')[0]||'';
   if(!data.available&&!excel){body.innerHTML=`<div class="register-empty"><h3>No element list yet</h3><p>${escape(data.reason||'Import this project or connect Zoho to inspect its elements.')}</p><p>Or add the Production Excel (from Revit) in the project window.</p></div>`;return;}
@@ -124,11 +127,15 @@ export function createElementDialog({api,getMode,formatDate,onOpenChat,canMove=(
   // Production tab, right side: one table per group of control numbers (FAB, SUE, SUW…), its categories and total, for
   // the submittal chosen above; the same counting as the main table. Shown when the Excel has two groups or more.
   function groupTables(){
-   if(!excel||kind!=='production')return '';const groups=controlGroups(prodRows());if(groups.length<2)return '';
+   if(!excel||kind!=='production')return '';const groups=controlGroups(reg.rows);if(groups.length<2)return '';
    const qq=query.toLowerCase().trim();
-   return `<div class="group-tables">${groups.map(g=>{const gc=excelCategories(g.rows,data.items,data.available);if(folderStages)gc.items=withFolderStages(gc.items,g.rows);
+   return `<div class="group-tables">${groups.map(g=>{const chosen=groupSub[g.name]||[],rows=rowsOfSubmittal(g.rows,subHead,chosen.length?chosen:null);
+    const subs=subHead?submittalList(g.rows,subHead):[];
+    const chips=subs.length>1?`<div class="submittal-bar group-subs">${[{value:null,label:'All',rows:g.rows.length},...subs.map(x=>({...x,label:x.value?submittalShort(x.value,g.name):'No submittal'}))].map(x=>{const on=x.value==null?!chosen.length:chosen.includes(x.value);
+     return `<button type="button" class="submittal-chip${on?' on':''}" data-group-sub="${escape(g.name)}" data-sub="${x.value==null?'*':escape(x.value)}" aria-pressed="${on}" title="${escape(x.value??'All submittals of '+g.name)} · ${x.rows} control numbers">${escape(x.label)} <small>${x.rows}</small></button>`;}).join('')}</div>`:'';
+    const gc=excelCategories(rows,data.items,data.available);if(folderStages)gc.items=withFolderStages(gc.items,rows);
     const items=gc.items.filter(item=>!qq||`${item.name} ${item.category} ${item.status}`.toLowerCase().includes(qq)),list=gc.categories.filter(c=>items.some(i=>i.categoryId===c.id));
-    return `<section class="group-table"><h4>General — ${escape(g.name)} <small>${g.rows.length} control no.</small></h4><table class="category-table compact"><thead><tr><th>Category</th>${categoryKeys.map(k=>`<th>${escape(categoryLabels[k]||k)}</th>`).join('')}</tr></thead>
+    return `<section class="group-table"><h4>General — ${escape(g.name)} <small>${rows.length} control no.</small></h4>${chips}<table class="category-table compact"><thead><tr><th>Category</th>${categoryKeys.map(k=>`<th>${escape(categoryLabels[k]||k)}</th>`).join('')}</tr></thead>
      <tbody>${list.map(c=>`<tr><td>${escape(c.name)}</td>${cells(totals(items.filter(i=>i.categoryId===c.id)))}</tr>`).join('')}</tbody><tfoot><tr><th>TOTAL</th>${cells(totals(items))}</tr></tfoot></table></section>`;}).join('')}</div>`;}
   function listRows(){
    // Plates: one row per plate of the Plates Excel (its TYPES is the category); keyed by mark (no control numbers).
@@ -237,7 +244,7 @@ export function createElementDialog({api,getMode,formatDate,onOpenChat,canMove=(
    // Submittals above the Production table and the Mark list: All, then each one of the Excel (marks in it).
    const bar=body.querySelector('#submittalBar');bar.hidden=sheetOn||!subHead||plates;
    if(!bar.hidden){const chips=[{value:null,label:'All submittals',marks:new Set(reg.rows.map(r=>r.mark)).size,rows:reg.rows.length},...submittalList(reg.rows,subHead).map(x=>({...x,label:x.value||'No submittal'}))];
-    bar.innerHTML=chips.map(x=>`<button type="button" class="submittal-chip${x.value===submittal?' on':''}" data-submittal="${x.value==null?'*':escape(x.value)}" aria-pressed="${x.value===submittal}" title="${x.marks} marks · ${x.rows} control numbers">${escape(x.label)} <small>${x.marks}</small></button>`).join('');
+    bar.innerHTML=chips.map(x=>`<button type="button" class="submittal-chip${(x.value==null?submittal==null:!!submittal?.includes(x.value))?' on':''}" data-submittal="${x.value==null?'*':escape(x.value)}" aria-pressed="${x.value==null?submittal==null:!!submittal?.includes(x.value)}" title="${x.marks} marks · ${x.rows} control numbers">${escape(x.label)} <small>${x.marks}</small></button>`).join('');
     bar.querySelectorAll('[data-submittal]').forEach(b=>b.onclick=()=>{const v=b.dataset.submittal;setSubmittal(v==='*'?null:v);render();});}
    if(sheetOn){catsNav.hidden=true;const sid=Number(tab.slice(6)),sh=sheetList.find(s=>s.id===sid);if(!sh){tab='elements';render();return;}
     if(sheetView?.id!==sid){sheetView?.destroy();sheetView=createSheetView({api,mount:sheetMount,sheet:sh,getMode,canEdit:canEdit(),source:sheetSource,onGone:async()=>{alert(`Sheet “${sh.name}” was deleted by someone else.`);await reloadSheets();tab='elements';render();}});}
@@ -253,8 +260,11 @@ export function createElementDialog({api,getMode,formatDate,onOpenChat,canMove=(
     table.classList.toggle('with-groups',!!table.querySelector('.group-tables'));
     table.querySelectorAll('[data-sort-cat]').forEach(b=>b.onclick=()=>{catSort=nextSort(catSort,b.dataset.sortCat);render();});
     table.querySelectorAll('[data-category-id]').forEach(box=>box.onchange=()=>{box.checked?selected.add(box.dataset.categoryId):selected.delete(box.dataset.categoryId);render();});
+    table.querySelectorAll('[data-group-sub]').forEach(b=>b.onclick=()=>{const g=b.dataset.groupSub,v=b.dataset.sub;
+     if(v==='*')delete groupSub[g];else{const now=new Set(groupSub[g]||[]);now.has(v)?now.delete(v):now.add(v);const order=submittalList(reg.rows,subHead).map(x=>x.value);groupSub[g]=order.filter(x=>now.has(x));if(!groupSub[g].length)delete groupSub[g];}
+     render();});
     table.querySelectorAll('[data-open-category]').forEach(button=>button.onclick=()=>{category=button.dataset.openCategory;categorySelect.value=category;tab='elements';selectedMetric='total';metricSelect.value='total';render();});
-    footer.textContent=(submittal!=null?`Submittal ${submittal||'(none)'} only. `:'')+(excel?`Categories from the Production Excel (${reg.file.name}), one element per mark; Drawn, Checked and Submitted from Zoho by mark${folderStages?' or from its PDF folder in ~Production, whichever is further (as in the project window)':' (a mark Zoho does not have counts as not drawn)'}. `:'')+'Select categories to compare totals; project data stays unchanged. Checked UKR / USA reflect current CHECK task statuses, not approval history. Click a category to inspect its elements.';
+    footer.textContent=(submittal!=null?`Submittal${submittal.length>1?'s':''} ${subLabel()} only. `:'')+(excel?`Categories from the Production Excel (${reg.file.name}), one element per mark; Drawn, Checked and Submitted from Zoho by mark${folderStages?' or from its PDF folder in ~Production, whichever is further (as in the project window)':' (a mark Zoho does not have counts as not drawn)'}. `:'')+'Select categories to compare totals; project data stays unchanged. Checked UKR / USA reflect current CHECK task statuses, not approval history. Click a category to inspect its elements.';
     return;
    }
    const base=baseRows(),items=shownItems=sortRows(filterByColumns(base,filters,valuesOf),listSort.key,listSort.dir,(r,k)=>valuesOf(r,k)[0]),cols=shownColumns(),shown=items.slice(0,limit);
@@ -280,7 +290,7 @@ export function createElementDialog({api,getMode,formatDate,onOpenChat,canMove=(
    const dups=items.filter(r=>r.pdf?.duplicate).length,all=listRows().length;
    if(kind==='plates'){footer.textContent=[`Showing ${items.length} of ${all} plates${items.length<all?' (filtered)':''} from “${reg.plates.file.name}”`,dups?`${dups} with duplicate PDFs`:'',
     drawings.available?`PDF from ~Production / ${reg.plates.folder||'~Plates'} (read only)${reg.plates.folder?'':' — no plates folder found'}`:'','Comments go to the Plates chat.','Click ⏷ in a heading to filter it; right-click a heading to show or hide columns.'].filter(Boolean).join(' · ');wire();return;}
-   footer.textContent=[`Showing ${items.length} of ${all} ${excel?(grouped?'unique marks':'control numbers'):'elements'}${items.length<all?' (filtered)':''}${submittal!=null?` of submittal ${submittal||'(none)'}`:''}${groupMode==='type'||groupMode==='marks'?` · ${new Set(items.map(r=>r.mark)).size} marks`:''}`,excel&&dups?`${dups} with duplicate PDFs`:'',reg?.removed?`${reg.removed} control numbers dropped since the previous Excel`:'',
+   footer.textContent=[`Showing ${items.length} of ${all} ${excel?(grouped?'unique marks':'control numbers'):'elements'}${items.length<all?' (filtered)':''}${submittal!=null?` of submittal${submittal.length>1?'s':''} ${subLabel()}`:''}${groupMode==='type'||groupMode==='marks'?` · ${new Set(items.map(r=>r.mark)).size} marks`:''}`,excel&&dups?`${dups} with duplicate PDFs`:'',reg?.removed?`${reg.removed} control numbers dropped since the previous Excel`:'',
     scheduleFit?`${schedule.label} from “${schedule.file.name}”${scheduleFit.noDate?`: ${scheduleFit.noDate} control numbers have no date`:''}${scheduleFit.notInList?`${scheduleFit.noDate?',':':'} ${scheduleFit.notInList} of the schedule's control numbers are not in the Production Excel (another numbering?)`:''}`:'',
     excel?'Stage and the Drawn / Checked / Submitted columns come from Zoho by mark; PDF from the ~Production folders (read only).':'Counts use root elements and their linked Drawing / Check tasks.','Click ⏷ in a heading to filter it; right-click a heading to show or hide columns.'].filter(Boolean).join(' · ');
    wire();

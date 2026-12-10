@@ -115,6 +115,8 @@ test('submittals: the SUBMITTAL column, each one with its marks and control numb
  assert.deepEqual(rowsOfSubmittal(rows,'Submittal','FAB SUB#2').map(r=>r.mark),['C48-1001','C48-1042']);
  assert.deepEqual(rowsOfSubmittal(rows,'Submittal','').map(r=>r.mark),['RLB-1'],'no submittal');
  assert.equal(rowsOfSubmittal(rows,'Submittal',null).length,4,'all');
+ assert.deepEqual(rowsOfSubmittal(rows,'Submittal',['FAB SUB#10','']).map(r=>r.mark),['C48-1001','RLB-1'],'several together');
+ assert.equal(rowsOfSubmittal(rows,'Submittal',[]).length,4,'none chosen: all');
 });
 
 test('column order: yours first, new columns after, fixed ones (Mark) stay in place',async()=>{
@@ -131,4 +133,10 @@ test('groups of control numbers: their leading letters, in the order the Excel l
  assert.equal(controlGroup('0524'),'');assert.equal(controlGroup(''),'');
  const g=controlGroups([{controlNo:'SUE-01-1'},{controlNo:'FAB-01-2'},{controlNo:'SUE-02-3'},{controlNo:''}]);
  assert.deepEqual(g.map(x=>[x.name,x.rows.length]),[['SUE',2],['FAB',1]]);
+});
+
+test('a submittal in its group table is shown without the group name',async()=>{
+ const {submittalShort}=await import('../public/element-columns.js');
+ assert.equal(submittalShort('FAB SUB#1','FAB'),'SUB#1');assert.equal(submittalShort('SUE-SUB#2','SUE'),'SUB#2');
+ assert.equal(submittalShort('SUW SUB#3','FAB'),'SUW SUB#3');assert.equal(submittalShort('FAB','FAB'),'FAB');assert.equal(submittalShort('','FAB'),'');
 });

@@ -585,3 +585,13 @@ main>header .avatar,.profile-menu .avatar{width:36px;height:36px;border-radius:1
 .category-table.compact th,.category-table.compact td{padding:4px 9px!important}
 .category-table.compact td:nth-child(n+2),.category-table.compact th:nth-child(n+2){text-align:right;font-variant-numeric:tabular-nums}
 .overlay-view{cursor:grab}.overlay-view.panning{cursor:grabbing;user-select:none}
+/* The group tables line up: the same width for each column in all of them. */
+.register-table .category-table.compact{table-layout:fixed;width:798px}
+.category-table.compact th:first-child,.category-table.compact td:first-child{width:190px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.category-table.compact th:nth-child(n+2),.category-table.compact td:nth-child(n+2){width:76px}
+.group-subs{padding:2px 0 6px;gap:4px;max-width:798px}.group-subs .submittal-chip{padding:2px 9px;font-size:11px}
+/* Narrower, so the group tables fit beside the main table on a wide screen. */
+.register-table .category-table.compact{width:746px}
+.category-table.compact th:first-child,.category-table.compact td:first-child{width:170px}
+.category-table.compact th:nth-child(n+2),.category-table.compact td:nth-child(n+2){width:72px}
+.group-subs{max-width:746px}.group-tables{padding-right:4px}
