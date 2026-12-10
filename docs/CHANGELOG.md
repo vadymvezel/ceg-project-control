@@ -2,6 +2,10 @@
 
 Newest first. Each entry says what changed for users, then technical notes.
 
+## 2026-12-10 — profile photos fill their circle in the chat list, bigger avatars
+- **Fix:** in the list of chats a profile photo was drawn a few pixels wide inside a coloured circle (the small avatars there have padding). Photos now fill the whole avatar everywhere, in its own shape. Avatars are also a little bigger: 34 px in the chat list and beside messages (was 26), 36 px in the header.
+- Technical: `.av-img` is placed over the whole avatar (`position:absolute; inset:0`) in `public/style.css`.
+
 ## 2026-12-10 — everyone sets their own birthday and time off
 - **🎂🏖 My birthday & time off** (in the profile menu under your name, and in Team → Month): everyone — Viewer, view-only or Planner — sets their own birthday (day and month) and adds, changes or removes their own vacation, sick leave or day off. Nobody can change someone else's this way; planners with Team open still plan for everyone.
 - CEG One finds you in Team by your full name: it must be the same as in Zoho (set it in Users & access). Otherwise the window says so.
