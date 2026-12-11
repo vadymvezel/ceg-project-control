@@ -55,3 +55,7 @@ test('element list: USA checked is its own step after In USA',async()=>{
  assert.match(js,/function stageTint\(r\)\{const p=r\.pdf/,'the row colour follows the PDF column first');
 });
 
+test('chat list: Tasks and Issues of a project show no red count (it read as a notification); the open count is in the hint', async()=>{
+ const {readFile}=await import('node:fs/promises');const src=await readFile(new URL('../public/chat.js',import.meta.url),'utf8');
+ const row=src.slice(src.indexOf('data-ptasks="${esc(g.code)}"'),src.indexOf('applyOrder(g.children'));
+ assert.doesNotMatch(row,/badge\(/);assert.match(row,/title="\$\{g\.tasks\} open"/);assert.match(row,/title="\$\{g\.issues\} open"/);});

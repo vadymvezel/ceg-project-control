@@ -2,6 +2,10 @@
 
 Newest first. Each entry says what changed for users, then technical notes.
 
+## 2026-12-11 — no red numbers on a project's Tasks and Issues
+- In the chat list a project's **Tasks** and **Issues** no longer show a red number: it is the count of open tasks and issues, not new messages, and looked like a notification. The count is in the hint (hover).
+- Technical: `public/chat.js` (project rows). Test in `tests/element-window.test.mjs`.
+
 ## 2026-12-11 — Plan tab: floor plans coloured by status, by sector, with comments (prototype)
 - The element window has a new **Plan** tab when the project folder has floor plans exported from Revit as **DXF** (one file per level, e.g. "… - PLAN LEVEL 02A.dxf"). Grids with their names, the structure, and every element (column, double tee…) filled with its status in the list: Drawn, UKR checked, In USA, Job use, On hold, no status. Search a mark or control number; click an element for its card and **Show in Mark list**.
 - **Sectors:** a row of sector chips (06 SUW … 72 SUE) taken from the control numbers (SUW-01-**06**-0133); each shows a bar of its statuses. Choosing one zooms to it and dims the rest; the sector outlines can be hidden.
