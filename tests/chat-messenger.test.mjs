@@ -77,6 +77,14 @@ test('pin and unpin: listed on top of the conversation, logged',async()=>{
  assert.ok(d.messages.find(m=>m.id===id).pinned_at);
  await chat.pin({user:'you',id,pinned:false});d=await chat.messages('you',general);assert.equal(d.pinned.length,0);
  assert.equal((await s.db.all("SELECT message FROM events WHERE kind='chat' AND message LIKE '%pinned%' ORDER BY id")).length,2);
+ // A pinned direct message is logged without its text: the Activity log is not private.
+ await chat.dm('you','master');const dm=(await s.db.get("SELECT id FROM chat_channels WHERE kind='dm' AND dm_key=?",'master|you')).id;
+ const sent=await chat.send({user:'you',id:dm,body:'My salary question'});await chat.pin({user:'master',id:sent.id,pinned:true});
+ const log=(await s.db.all("SELECT message FROM events WHERE kind='chat' AND message LIKE '%pinned%' ORDER BY id")).map(e=>e.message);
+ assert.equal(log.some(t=>/salary|Office closed/.test(t)),false,'no message text in the log');assert.match(log.at(-1),/in a direct message/);
+ await chat.send({user:'you',id:dm,body:'Task@master check my private numbers'});
+ const tasks=(await s.db.all("SELECT message FROM events WHERE kind='chat' AND message LIKE '%task%' ORDER BY id")).map(e=>e.message);
+ assert.equal(tasks.some(t=>/private numbers|master\|you/.test(t)),false,'a task in a direct message is logged without its text');assert.match(tasks.at(-1),/created 1 task\(s\) in a direct message/);
 });
 
 test('forward to a channel or a person copies text, image and files and names the first author',async()=>{

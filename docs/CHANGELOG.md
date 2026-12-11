@@ -2,6 +2,10 @@
 
 Newest first. Each entry says what changed for users, then technical notes.
 
+## 2026-12-11 — Activity log no longer quotes chat messages
+- **Privacy:** pinning a message or creating a task with Task@ used to write the first 80 characters of the message to the Activity log, which everyone with the Activity tab can read, so part of a direct message could be seen by others. The log now says only who did it and where ("a direct message", "a private conversation" or the channel name), never the text.
+- Technical: `chat.mjs` `logWhere(c)` used by the pin and task log lines. Test in `tests/chat-messenger.test.mjs`.
+
 ## 2026-12-11 — Plan: element card, labels, markups, list filters, several sectors
 - **Clearer marks:** marks and control numbers on the plan sit in a framed box with a background, control numbers are shown by default, and tags that lay over a column, a beam or each other are moved above or below it (marks above, control numbers below).
 - **Element card:** a click on an element shows its full control number, status, modeller with **Assign…**, the mark's **note** (Enter saves it) and **💬 Comment to chat**.

@@ -64,10 +64,13 @@ export async function createChat(store,people=createPeople(store)){
  const taskRe=/\bTask\s*@([\p{L}\d._-]+)/giu;
  const resolveUser=async n=>{const k=String(n).toLowerCase();return (await people.list()).find(u=>u.id===k||u.handle===k||u.name.toLowerCase()===k||u.name.toLowerCase().split(/\s+/).includes(k));};
  // The tasks of one message (inside its transaction): one per person named with Task@, unknown names returned.
+ // How the events log names a conversation. The log is read by everyone with the Activity tab, so it never quotes
+ // the text of a message, and a direct message or private conversation is not named by its people's words.
+ const logWhere=c=>c.kind==='dm'?'a direct message':c.kind==='group'?'a private conversation':'chat “'+c.name+'”';
  const makeTasks=async(by,c,mid,text,found)=>{
   const tasks=[],unknown=[],seen=new Set(),title=text.replace(taskRe,' ').replace(/\s+/g,' ').trim().slice(0,300)||'(see message)';
   for(const [name,u] of found){if(!u){unknown.push(name);continue;}if(seen.has(u.id))continue;seen.add(u.id);const at=now();tasks.push(await db.insert('INSERT INTO chat_tasks(message_id,channel_id,author,assignee,title,created_at,updated_at) VALUES(?,?,?,?,?,?,?)',mid,c.id,by,u.id,title,at,at));}
-  if(tasks.length)await audit(`${by} created ${tasks.length} task(s) in chat “${c.name}”: ${title.slice(0,80)}`);return {tasks,unknown};};
+  if(tasks.length)await audit(`${by} created ${tasks.length} task(s) in ${logWhere(c)}`);return {tasks,unknown};};
  const pathOf=async c=>{const p=[];for(let x=c;x;x=x.parent_id?await channel(x.parent_id):null)p.unshift(x);return p;};
  const decorate=async t=>{const c=await channel(t.channel_id),chain=await pathOf(c),root=chain[0];const dm=c.kind==='dm';
   return {...t,authorName:await userName(t.author),assigneeName:await userName(t.assignee),project:dm?'':root.code||'',projectName:dm?'Direct messages':root.name,path:dm?['Direct message']:chain.slice(1).map(x=>x.name),channelName:dm?'Direct message':c.name,hasImage:!!(await db.get('SELECT 1 x FROM chat_messages WHERE id=? AND image IS NOT NULL',t.message_id)),replies:(await db.get("SELECT COUNT(*) n FROM chat_messages WHERE task_id=? AND body NOT LIKE '⚙%'",t.id)).n};};
@@ -182,7 +185,7 @@ export async function createChat(store,people=createPeople(store)){
   async taskFromMessage({user:by,id,assignee}){await user(by);const m=await msgRow(id),c=await channel(m.channel_id);await access(by,c);if(m.task_id||String(m.body).startsWith('⚙'))throw bad('Choose a normal message');
    const u=await resolveUser(assignee);if(!u)throw bad('Choose who gets the task');if(await db.get('SELECT 1 x FROM chat_tasks WHERE message_id=? AND assignee=?',m.id,u.id))throw bad(u.name+' already has a task from this message');
    const title=String(m.body).replace(taskRe,' ').replace(/\s+/g,' ').trim().slice(0,300)||'(see message)',at=now(),tid=await db.insert('INSERT INTO chat_tasks(message_id,channel_id,author,assignee,title,created_at,updated_at) VALUES(?,?,?,?,?,?,?)',m.id,c.id,by,u.id,title,at,at);
-   await audit(`${by} created a task for ${u.id} from a chat message in “${c.name}”`);store.touch?.();return {id:tid};},
+   await audit(`${by} created a task for ${u.id} from a chat message in ${logWhere(c)}`);store.touch?.();return {id:tid};},
   async tasks(by,scope='mine'){await user(by);const col=scope==='created'?'t.author':'t.assignee',where=scope==='all'?'1=1':col+'=?',args=scope==='all'?[]:[by];
    const closed=await closedFor(by),all=await db.all(`SELECT t.* FROM chat_tasks t JOIN chat_channels c ON c.id=t.channel_id WHERE ${where} AND (c.kind<>'dm' OR c.dm_key LIKE ? OR c.dm_key LIKE ? OR c.dm_key LIKE ?) AND (c.kind<>'group' OR EXISTS(SELECT 1 FROM chat_members cm WHERE cm.channel_id=c.id AND cm."user"=?)) ORDER BY CASE t.status WHEN 'Open' THEN 0 ELSE 1 END,CASE t.priority WHEN 'Urgent' THEN 0 WHEN 'High' THEN 1 WHEN 'Normal' THEN 2 ELSE 3 END,t.id DESC LIMIT 500`,...args,by+'|%','%|'+by,by,by);
    const open=[];for(const t of all)if(!closed.size||!closed.has((await rootOf(await channel(t.channel_id))).id))open.push(t);
@@ -221,7 +224,7 @@ export async function createChat(store,people=createPeople(store)){
   // Pinned messages show at the top of the conversation for everyone in it; anyone in it can pin or unpin.
   async pin({user:by,id,pinned=true}){await user(by);const m=await msgRow(id),c=await visibleTo(by,m.channel_id);if(m.task_id||String(m.body).startsWith('⚙'))throw bad('Choose a normal message');
    await db.run('UPDATE chat_messages SET pinned_at=?,pinned_by=? WHERE id=?',pinned?now():null,pinned?by:null,m.id);
-   await audit(`${by} ${pinned?'pinned':'unpinned'} a message in chat “${c.kind==='dm'?'direct message':c.name}”: ${snippet(m.body).slice(0,80)}`);return {id:m.id,pinned:!!pinned};},
+   await audit(`${by} ${pinned?'pinned':'unpinned'} message #${m.id} in ${logWhere(c)}`);return {id:m.id,pinned:!!pinned};},
   // Forward: a copy (text, image, files) goes to another channel or person, marked with who wrote it first.
   async forward({user:by,id,to,with:withUser,comment}){await user(by);const m=await msgRow(id);await visibleTo(by,m.channel_id);if(m.task_id||String(m.body).startsWith('⚙'))throw bad('Choose a normal message');
    let target;if(withUser){await user(withUser);if(withUser===by)throw bad('Choose another person');const key=[by,withUser].sort().join('|');
