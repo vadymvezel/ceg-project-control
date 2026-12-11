@@ -48,6 +48,20 @@ export function shapeSvg(s){const c=escape(s.color),w=n1(s.w||1);
 // rows(): every row of the list, one per control number ({mark, controlNos, keys, pdf, …}); shown(): the keys the list's
 // filters let through; tint(row) / status(row): its colour key and label; onOpen(row): show it in the Mark list;
 // modeller(row), note(row), saveNote(row,text), assign(row,anchor): the list's own actions for the card.
+// Where a label goes, in screen pixels: right of its element, then left, below, above, at the element's top, middle and
+// bottom; the first spot that covers no mark frame or other label, else the one that covers least. It always touches
+// its element, so it never drifts away from it. el = [x, y, w, h] of the element, size = [w, h], placed = [[x,y,w,h]].
+export function labelSpot([ex,ey,ew,eh],[w,h],placed){const g=3;
+ const spots=[[ex+ew+g,ey],[ex-w-g,ey],[ex+ew+g,ey+eh/2-h/2],[ex-w-g,ey+eh/2-h/2],[ex+ew+g,ey+eh-h],[ex-w-g,ey+eh-h],[ex,ey+eh+g],[ex,ey-h-g]];
+ const cover=([x,y])=>placed.reduce((n,p)=>n+Math.max(0,Math.min(x+w,p[0]+p[2])-Math.max(x,p[0]))*Math.max(0,Math.min(y+h,p[1]+p[3])-Math.max(y,p[1])),0);
+ let best=spots[0],least=Infinity;for(const s of spots){const c=cover(s);if(c===0)return s;if(c<least){least=c;best=s;}}return best;}
+// A sector's dashed box (SVG units, y down) and its number: small, above the box's top-left corner, so it never lies
+// over the elements; never taller than half the box's short side or 1/45 of the plan (a long thin sector used to get a
+// number as big as the screen).
+export function sectorBox([a,b,c,d],bounds){const long=Math.max(c-a,d-b),short=Math.min(c-a,d-b),m=long*0.04;
+ const planLong=bounds?Math.max(bounds[2]-bounds[0],bounds[3]-bounds[1]):long;
+ const fs=Math.max(Math.min(long/9,(short+2*m)*0.5,planLong/45),planLong/400);
+ return {x:a-m,y:-d-m,w:c-a+2*m,h:d-b+2*m,fs,ty:-d-m-fs*0.25};}
 export function createPlanView({api,mount,code,rows,shown=()=>null,tint,status,onOpen,modeller=()=>'',note=()=>null,fields=[],saveNote=null,assign=null,getMode=()=>'live'}){
  let plans=[],plan=null,match=null,view=null,fitW=1,sectors={sectors:[],of:[]},chosen=new Set(),notes=[],mode=null,users=null,level=lastLevel.get(code)||null,query='',showCtl=true,showOther=true,turn=0,drag=null;
  const labelKey='plan-labels',saved=(()=>{try{return JSON.parse(localStorage.getItem(labelKey));}catch{return null;}})();
@@ -86,8 +100,8 @@ export function createPlanView({api,mount,code,rows,shown=()=>null,tint,status,o
    const [bx0,by0,bx1,by1]=tagBox(t),pad=t.h*0.18,frame=t.k==='tag'?`<rect class="plan-tagbox${cls==='plan-ctl'?' ctl':''}" x="${n1(bx0-pad)}" y="${n1(-by1-pad/2)}" width="${n1(bx1-bx0+2*pad)}" height="${n1(by1-by0+pad)}" rx="${n1(t.h*0.2)}"/>`:'';
    return `${t.rot&&frame?`<g transform="rotate(${n1(-t.rot)} ${t.x} ${n1(-t.y)})">${frame}</g>`:frame}<text class="${cls}" x="${t.x}" y="${n1(-t.y)}" font-size="${t.h}" text-anchor="${anchor(t.a)}" dominant-baseline="${baseline(t.a)}"${t.rot?` transform="rotate(${n1(-t.rot)} ${t.x} ${n1(-t.y)})"`:''}>${escape(t.t)}</text>`;}).join('');
   sectors=planSectors(plan,match,list);for(const k of [...chosen])if(!sectors.sectors.some(x=>x.key===k))chosen.delete(k);
-  const boxes=sectors.sectors.map(x=>{const [a,b,c,d]=x.b,m=Math.max(c-a,d-b)*0.04,h=Math.max(c-a,d-b)/9;
-   return `<g class="plan-sector" data-sector="${escape(x.key)}"><rect x="${n1(a-m)}" y="${n1(-d-m)}" width="${n1(c-a+2*m)}" height="${n1(d-b+2*m)}"/><text x="${n1((a+c)/2)}" y="${n1(-(b+d)/2)}" font-size="${n1(h)}" text-anchor="middle" dominant-baseline="central">${escape(x.key)}</text></g>`;}).join('');
+  const boxes=sectors.sectors.map(x=>{const s=sectorBox(x.b,plan.bounds);
+   return `<g class="plan-sector" data-sector="${escape(x.key)}"><rect x="${n1(s.x)}" y="${n1(s.y)}" width="${n1(s.w)}" height="${n1(s.h)}"/><text x="${n1(s.x)}" y="${n1(s.ty)}" font-size="${n1(s.fs)}">${escape(x.key)}</text></g>`;}).join('');
   svg.innerHTML=`<g class="plan-sectorboxes">${boxes}</g><path class="plan-other" d="${pathOf(L.other)}"/><path class="plan-grid" d="${pathOf(L.grid)}"/><path class="plan-gridtag" d="${pathOf(L.gridTag)}"/><path class="plan-struct" d="${pathOf(L.struct)}"/><path class="plan-tagline" d="${pathOf(L.tag)}"/><g class="plan-els">${els}</g><g class="plan-texts">${texts}</g><g class="plan-kept"></g><g class="plan-marks"></g>`;
   svg.classList.toggle('no-ctl',!showCtl);svg.classList.toggle('no-other',!showOther);paint();drawKept();drawMarks();}
  // The sector chips: All, then each sector with its zone, element count and a bar of its statuses. A click chooses one
@@ -122,8 +136,9 @@ export function createPlanView({api,mount,code,rows,shown=()=>null,tint,status,o
  // Labels next to the elements in view (the lines ticked in 🏷 Labels): HTML boxes at the element's top right, the
  // same size on screen at any zoom. Too many elements in view: none, with a hint to zoom in.
  const labelsBox=$('.plan-labels');let labelsTimer=0;
- function placeLabels(){clearTimeout(labelsTimer);labelsTimer=setTimeout(drawLabels,60);}
- function drawLabels(){if(!labelsBox)return;const use=fields.filter(f=>labelsOn.has(f.key));labelsBox.textContent='';if(!view||!plan||!match||!labelsShown||!use.length)return;
+ // While the view moves the labels are hidden (they would lag behind the drawing) and drawn again once it stops.
+ function placeLabels(){clearTimeout(labelsTimer);labelsBox?.classList.add('moving');labelsTimer=setTimeout(drawLabels,60);}
+ function drawLabels(){if(!labelsBox)return;labelsBox.classList.remove('moving');const use=fields.filter(f=>labelsOn.has(f.key));labelsBox.textContent='';if(!view||!plan||!match||!labelsShown||!use.length)return;
   const W=svg.clientWidth,H=svg.clientHeight,k=Math.min(W/view.w,H/view.h),ox=(W-view.w*k)/2,oy=(H-view.h*k)/2,list=rows(),pass=shown();
   const inView=[];plan.elements.forEach((e,i)=>{const r=list[match.byElement[i]];if(!r)return;const [x0,y0,x1,y1]=e.b;
    if(x1<view.x||x0>view.x+view.w||-y0<view.y||-y1>view.y+view.h)return;if(chosen.size&&!chosen.has(sectors.of[i]))return;if(pass&&!pass.has(r.keys?.[0]))return;inView.push([e,r]);});
@@ -133,11 +148,10 @@ export function createPlanView({api,mount,code,rows,shown=()=>null,tint,status,o
   for(const f of svg.querySelectorAll('.plan-tagbox')){if(f.closest('.no-ctl')&&f.classList.contains('ctl'))continue;const q=f.getBoundingClientRect();
    if(q.right<st.left||q.left>st.right||q.bottom<st.top||q.top>st.bottom||!q.width)continue;placed.push([q.left-st.left,q.top-st.top,q.width,q.height]);}
   for(const [e,r] of inView){const lines=use.map(f=>[f.label,f.value(r),f.icon,f.key]).filter(([,v])=>v);if(!lines.length)continue;
-   const b=document.createElement('span');b.className='plan-label';b.style.left=(ox+(e.b[2]-view.x)*k+3)+'px';b.style.top=(oy+(-e.b[3]-view.y)*k)+'px';
+   const b=document.createElement('span');b.className='plan-label';
    for(const [l,v,icon,key] of lines){const x=document.createElement('span');x.className=`l-${key}${key==='status'&&v==='On hold'?' l-hold':''}`;x.title=`${l}: ${v}`;x.textContent=key==='modeller'||key==='status'?v:icon?`${icon} ${v}`:v;b.append(x);}labelsBox.append(b);
-   const x=parseFloat(b.style.left),bw=b.offsetWidth,bh=b.offsetHeight;let y=parseFloat(b.style.top);
-   for(let moved=true,n=0;moved&&n<20;n++){moved=false;for(const p of placed)if(x<p[0]+p[2]&&p[0]<x+bw&&y<p[1]+p[3]&&p[1]<y+bh){y=p[1]+p[3]+2;moved=true;}}
-   b.style.top=y+'px';placed.push([x,y,bw,bh]);}}
+   const el=[ox+(e.b[0]-view.x)*k,oy+(-e.b[3]-view.y)*k,(e.b[2]-e.b[0])*k,(e.b[3]-e.b[1])*k];
+   const [x,y]=labelSpot(el,[b.offsetWidth,b.offsetHeight],placed);b.style.left=x+'px';b.style.top=y+'px';placed.push([x,y,b.offsetWidth,b.offsetHeight]);}}
  // Pins stay the same size on screen: placed over the drawing from the plan's point.
  function placePins(){if(!view||!pinsBox)return;const W=svg.clientWidth,H=svg.clientHeight,k=Math.min(W/view.w,H/view.h),ox=(W-view.w*k)/2,oy=(H-view.h*k)/2;
   pinsBox.querySelectorAll('[data-pin]').forEach(b=>{const n=notes.find(x=>x.id===Number(b.dataset.pin));if(!n)return;b.style.left=(ox+(n.x-view.x)*k)+'px';b.style.top=(oy+(-n.y-view.y)*k)+'px';});}

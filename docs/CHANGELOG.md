@@ -2,6 +2,11 @@
 
 Newest first. Each entry says what changed for users, then technical notes.
 
+## 2026-12-11 — Plan: small sector numbers, labels that stay by their element
+- **Sectors:** a sector's number is now small and sits above the top-left corner of its dashed box; a long sector (such as 09) used to get a number as big as the screen, drawn over the elements.
+- **Labels** (modeller, date, status…) always touch their element: right of it, else left, below or above, wherever they cover no mark frame or other label. Before, a label that met frames was pushed down step by step and could end up far below the plan. While the plan moves or zooms the labels are hidden and come back when it stops, so they no longer jump behind the drawing.
+- Technical: `public/plan-view.js` (`sectorBox`, `labelSpot`, `.plan-labels.moving`), `public/style.css`. Tests in `tests/dxf-plan.test.mjs`.
+
 ## 2026-12-11 — Modeller from the PDF when nobody was assigned
 - **Modeller column:** where nobody was assigned, the list now shows who saved the mark's drawn PDF, in a dashed chip marked **PDF** (the Windows account that owns the file on the projects share: the modeller who printed it). Checker copies (UKR Redmarks, Redmarks, `_OOZ`) are not used; a folder without a stage such as "Sent to Tindall" only when there is nothing else. It is only shown: nothing is assigned, it is not in Tickets and nobody gets a message. **Assign…** still sets the modeller, and an assigned one always wins. The Modeller filter and the plan labels show it too.
 - If a PDF was copied (not moved) into the folder by someone else, that person is shown.

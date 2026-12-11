@@ -163,3 +163,16 @@ test('dxf plan: the card has the note, the modeller and a chat comment; labels, 
  assert.match(list,/saveNote:async\(r,text\)=>\{await api\('\/api\/chat\/element-note'/);assert.match(list,/key:'modeller',label:'Modeller'/);
  assert.match(css,/\.plan-card \.mention-list\{top:100%;bottom:auto\}/,'the @ list opens below the box, inside the card');
  assert.match(css,/\.plan-tagbox\{fill:#fff/,'marks sit in a framed box with a background');assert.match(css,/\.l-modeller\{border-color:#c9b8ef;background:#f2edfd/,'the modeller chip as in the list');});
+
+test('sector numbers are small and sit above the box; labels stay next to their element',async()=>{
+ const {sectorBox,labelSpot}=await import('../public/plan-view.js');
+ // A long thin sector on a big plan: the number is not screen-sized and is not over the elements.
+ const s=sectorBox([0,0,9000,300],[0,0,10000,6000]);assert.ok(s.fs<=10000/45+1e-9&&s.fs<=s.h*0.5+1e-9,'small');assert.ok(s.ty<s.y,'above the box');
+ // Free right side → right of the element; right side taken → left; everything taken → still touching the element.
+ assert.deepEqual(labelSpot([100,100,10,40],[50,20],[]),[113,100]);
+ assert.deepEqual(labelSpot([100,100,10,40],[50,20],[[110,90,200,80]]),[47,100]);
+ const crowd=[[0,0,1000,1000]],[x,y]=labelSpot([100,100,10,40],[50,20],crowd);
+ assert.ok(x>=100-50-3&&x<=113&&y>=100-20-3&&y<=143,'never drifts away');
+ const css=await (await import('node:fs/promises')).readFile(new URL('../public/style.css',import.meta.url),'utf8');
+ assert.match(css,/\.plan-labels\.moving\{visibility:hidden\}/);
+});

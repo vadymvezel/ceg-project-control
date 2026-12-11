@@ -1028,7 +1028,7 @@ body.view-only-tab .view-only-note{display:inline-flex}
 .plan-sector-bar b{display:block;min-width:1px}
 .plan-sector-bar b.t-drawn{background:#F2CF7E}.plan-sector-bar b.t-ukr{background:#DADC6A}.plan-sector-bar b.t-usa{background:#7CCBBB}.plan-sector-bar b.t-jobuse{background:#9DD27A}.plan-sector-bar b.t-hold{background:#EC8E84}.plan-sector-bar b.t-none{background:#ffffff}.plan-sector-bar b.t-unknown{background:#E4E8ED}
 .plan-svg .plan-sector rect{fill:none;stroke:#8aa4c2;stroke-width:1px;stroke-dasharray:6 4;vector-effect:non-scaling-stroke}
-.plan-svg .plan-sector text{fill:#2f6fd6;opacity:.16;font-weight:700}
+.plan-svg .plan-sector text{fill:#2f6fd6;opacity:.55;font-weight:700}
 .plan-svg .plan-sector.on rect{stroke:#2f6fd6;stroke-width:2px}
 .plan-svg.no-sectors .plan-sectorboxes{display:none}
 .plan-el.dim{opacity:.25}
@@ -1056,7 +1056,7 @@ body.view-only-tab .view-only-note{display:inline-flex}
 .plan-labels-menu{position:absolute;top:100%;left:0;z-index:6;display:flex;flex-direction:column;gap:5px;min-width:190px;margin-top:4px;padding:8px 10px;background:#fff;border:1px solid #d3dce6;border-radius:8px;box-shadow:0 6px 18px rgba(20,40,70,.16);font-size:12px}
 .plan-labels-menu[hidden]{display:none}
 .plan-labels-menu .muted{font-size:11px}
-.plan-labels{position:absolute;inset:0;pointer-events:none;overflow:hidden}
+.plan-labels{position:absolute;inset:0;pointer-events:none;overflow:hidden}.plan-labels.moving{visibility:hidden}
 .plan-label{position:absolute;display:flex;flex-direction:column;align-items:flex-start;gap:2px;max-width:170px}
 /* Each line a small chip: the modeller as in the list (lavender), On hold red as the list's Hold button. */
 .plan-label span{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:1px 6px;border:1px solid #c9d4e0;border-radius:6px;background:#fff;font-size:10.5px;line-height:13px;color:#1f3248}
