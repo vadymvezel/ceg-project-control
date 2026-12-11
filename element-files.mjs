@@ -9,6 +9,7 @@ import {drawingStages,markKey,productionFolder,scanDrawings,matchDrawings,safePd
 import {randomUUID} from 'node:crypto';
 import {readFile,stat} from 'node:fs/promises';
 import {basename} from 'node:path';
+import {projectFolder,findPlans,safePlanPath,readPlan} from './dxf-plan.mjs';
 // Manual flags of the element list: OVV checked (per mark) and On hold (per control number: the key is the control
 // number, or mark:<mark> for a row without one — assignmentKey).
 export const elementFlags={ovv:'OVV checked',hold:'On hold'};
@@ -41,6 +42,7 @@ export function createElementFiles(store,{projectsRoot=process.env.CEG_DRAWINGS_
  const folderKey='project-folders';
  const savedFolders=async()=>{try{const v=JSON.parse(await store.meta(folderKey)||'null');return v&&Array.isArray(v.folders)?v:null;}catch{return null;}};
  const roots=async()=>projectsRoot?projectRoots(projectsRoot):(await savedFolders())?.folders||projectRoots(defaultProjectsRoot());
+ const planScans=new Map(),planCache=new Map(); // floor plans: the list per project (5 minutes), the last plans read (by file and time)
  const scans=new Map(); // code → {at, dir, files}: the drawings folder is read at most once a minute per project
  const {db}=store,now=()=>new Date().toISOString();
  const known=async(mode,code)=>{if(!(await store.catalog(mode)).some(p=>p[0]===code))throw bad('Unknown project',404);return code;};
@@ -48,6 +50,7 @@ export function createElementFiles(store,{projectsRoot=process.env.CEG_DRAWINGS_
  const shape=r=>({id:r.id,code:r.code,kind:r.kind,name:r.name,size:Number(r.size),rows:Number(r.row_count),status:r.status,uploadedBy:r.uploaded_by,uploadedAt:r.uploaded_at,version:Number(r.version),
   columns:JSON.parse(r.columns_json||'[]'),summary:JSON.parse(r.summary_json||'{}')});
  const log=(mode,code,message)=>store.log(mode,code,'element-files',message);
+ const planNote=r=>({id:Number(r.id),plan:r.plan,x:Number(r.x),y:Number(r.y),element:r.element||null,body:r.body,messageId:r.message_id==null?null:Number(r.message_id),by:r.created_by,at:r.created_at,version:Number(r.version)});
   // A Schedule file read from its original ({rows, columns}), kept per file id; the stored rows if it cannot be read.
   const schedules=new Map();
   const scheduleFile=async id=>{if(!schedules.has(id)){const r=await db.get('SELECT data,rows_json,columns_json FROM element_files WHERE id=?',id);let p;
@@ -127,6 +130,32 @@ export function createElementFiles(store,{projectsRoot=process.env.CEG_DRAWINGS_
    const where=await roots();let dir=null;try{dir=await productionFolder(where,code);}catch{}
    const result=dir?{available:true,dir,files:await scanDrawings(dir),at:new Date().toISOString(),time:Date.now()}:{available:false,reason:where.length?`No ~Production folder of ${code} was found under ${where.join(' or ')}.`:'No project folders are set (Zoho connection page → Project folders).',files:[],time:Date.now()};
    scans.set(code,result);return result;},
+  // Floor plans (DXF exports of Revit plan views) found in the project folder, one per level; read only.
+  async plans(mode,code,{fresh=false}={}){await known(mode,code);const hit=planScans.get(code);if(hit&&Date.now()-hit.time<(fresh?2000:300000))return hit.result;
+   const where=await roots();let dir=null;try{dir=await projectFolder(where,code);}catch{}
+   const result=dir?{available:true,folder:dir,plans:await findPlans(dir)}:{available:false,reason:`No project folder of ${code} was found under ${where.join(' or ')||'the project folders'}.`,plans:[]};
+   planScans.set(code,{time:Date.now(),dir,result});return result;},
+  async plan(mode,code,path){const list=await api.plans(mode,code),hit=planScans.get(code);if(!list.available)throw bad(list.reason,404);
+   const file=safePlanPath(hit.dir,path);let s;try{s=await stat(file);}catch{throw bad('That plan is no longer there — it may have been moved',404);}
+   const key=file+'|'+s.mtimeMs;if(!planCache.has(key)){let plan;try{plan=await readPlan(file);}catch(e){throw bad('The plan could not be read: '+e.message);}
+    planCache.set(key,plan);while(planCache.size>8)planCache.delete(planCache.keys().next().value);}
+   return planCache.get(key);},
+  // Comments kept on a plan: the pins of one plan file, oldest first (removed ones left out).
+  async planNotes(mode,code,plan){await known(mode,code);
+   return (await db.all('SELECT id,plan,x,y,element,body,message_id,created_by,created_at,version FROM plan_notes WHERE code=? AND plan=? AND removed_at IS NULL ORDER BY id',code,String(plan||''))).map(planNote);},
+  // A comment already sent to the chat (messageId), kept on the plan at x, y (the plan's own units).
+  async addPlanNote(mode,{by,code,plan,x,y,element,body,messageId}){await known(mode,code);const p=String(plan||'').slice(0,400),text=String(body??'').trim().slice(0,3500);
+   if(!/\.dxf$/i.test(p))throw bad('Choose a plan');if(!text)throw bad('Write a comment first');if(!Number.isFinite(Number(x))||!Number.isFinite(Number(y)))throw bad('Choose a point on the plan');
+   const el=String(element||'').slice(0,80)||null;
+   return db.tx(async()=>{const id=await db.insert('INSERT INTO plan_notes(code,plan,x,y,element,body,message_id,created_by,created_at,version) VALUES(?,?,?,?,?,?,?,?,?,?)',code,p,Number(x),Number(y),el,text,Number(messageId)||null,by,now(),1);
+    await log(mode,code,`${by} kept a comment on the plan “${p.split('/').pop()}”${el?` at ${el}`:''}: ${text.slice(0,120)}`);
+    return planNote(await db.get('SELECT * FROM plan_notes WHERE id=?',id));});},
+  // Takes a pin off the plan (anyone who can comment; the chat message stays). version as shown, 409 otherwise.
+  async removePlanNote(mode,{by,code,id,version}){await known(mode,code);
+   return db.tx(async()=>{const r=await db.get('SELECT * FROM plan_notes WHERE id=? AND code=?',Number(id),code);if(!r||r.removed_at)throw bad('That comment is no longer on the plan',404);
+    if(Number(r.version)!==Number(version))throw bad('Someone else changed this comment — reload to see it',409);
+    await db.run('UPDATE plan_notes SET removed_by=?,removed_at=?,version=version+1 WHERE id=?',by,now(),r.id);
+    await log(mode,code,`${by} took the comment of ${r.created_by} off the plan “${String(r.plan).split('/').pop()}”: ${String(r.body).slice(0,120)}`);return {removed:r.id};});},
   // One PDF of the project's ~Production folder, for opening in the browser.
   async pdf(mode,code,path){await known(mode,code);const d=await api.drawings(code);if(!d.available)throw bad(d.reason,404);
    const full=safePdfPath(d.dir,path);try{return {name:basename(full),data:await readFile(full)}}catch{throw bad('That PDF is no longer there — it may have been moved',404);}},

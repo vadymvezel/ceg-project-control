@@ -1,0 +1,129 @@
+// Floor plans from DXF exports of Revit plan views: the reader (blocks, loose outlines, tags, grids), the plan files of a
+// project folder, and which element of the plan is which row of the element list.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {mkdtemp,mkdir,writeFile,rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {readDxf,buildPlan,layerClass,plainText,levelName,findPlans,safePlanPath,projectFolder,outlines} from '../dxf-plan.mjs';
+import {matchPlan,sectorOf,planSectors} from '../public/plan-match.js';
+import {newStore,seedPeople} from './fixtures.mjs';
+import {createElementFiles} from '../element-files.mjs';
+import {requiredRole} from '../auth.mjs';
+import {pathOf} from '../public/plan-view.js';
+
+// A DXF from group-code pairs: one pair per two lines, as the format has it.
+const dxf=parts=>parts.flat(Infinity).map(String).join('\n')+'\n';
+const line=(layer,x1,y1,x2,y2)=>[0,'LINE',8,layer,10,x1,20,y1,11,x2,21,y2];
+const mtext=(layer,t,x,y)=>[0,'MTEXT',8,layer,10,x,20,y,40,10,71,5,1,t];
+const square=(layer,x,y,s)=>[line(layer,x,y,x+s,y),line(layer,x+s,y,x+s,y+s),line(layer,x+s,y+s,x,y+s),line(layer,x,y+s,x,y)];
+const sample=()=>dxf([
+ [0,'SECTION',2,'HEADER',9,'$INSUNITS',70,1,0,'ENDSEC'],
+ [0,'SECTION',2,'BLOCKS'],
+ // A column drawn around its base point (0,0), 50 × 50.
+ [0,'BLOCK',8,'0',2,'COLUMN - PCC52',10,0,20,0],square('S-BEAM',-25,-25,50),[0,'ENDBLK'],
+ // A linked model: grids, one column inserted in it, and a loose square column of its own.
+ [0,'BLOCK',8,'0',2,'Linked model',10,0,20,0],line('S-GRID',0,-100,0,3000),line('S-GRID',-100,0,3000,0),
+ [0,'INSERT',8,'S-BEAM',2,'COLUMN - PCC52',10,2000,20,0],square('S-BEAM',975,-25,50),[0,'ENDBLK'],
+ [0,'ENDSEC'],
+ [0,'SECTION',2,'ENTITIES'],
+ [0,'INSERT',8,'0',2,'Linked model',10,0,20,0],
+ // The same column block placed again and turned 90°: its box moves with it.
+ [0,'INSERT',8,'S-BEAM',2,'COLUMN - PCC52',10,0,20,2000,50,90],
+ mtext('S-BEAM-IDEN','C52-3051',1000,40),mtext('S-BEAM-IDEN','SUW-01-06-0133',1000,60),
+ mtext('S-BEAM-IDEN','C52-3052',2000,40),mtext('S-BEAM-IDEN','{\\fArial|b0;SUW-01-06-0134}',2000,60),
+ mtext('S-BEAM-IDEN','C52-9999',0,2040),
+ mtext('S-GRID-IDEN','A',0,3050),
+ [0,'ENDSEC',0,'EOF']]);
+
+test('dxf plan: layers are told apart by their names, MTEXT formatting is taken out', ()=>{
+ assert.equal(layerClass('S-GRID'),'grid');assert.equal(layerClass('S-GRID-IDEN'),'gridTag');assert.equal(layerClass('S-BEAM-IDEN'),'tag');
+ assert.equal(layerClass('S-BEAM'),'struct');assert.equal(layerClass('A-GENM'),'other');
+ assert.equal(plainText('{\\fArial|b0|i0;C52}\\P\\U+0410'),'C52 А');});
+
+test('dxf plan: columns from blocks (moved and turned) and from loose closed outlines; grids, tags and units', ()=>{
+ const plan=buildPlan(readDxf(sample()));
+ assert.equal(plan.units,'in');
+ assert.equal(plan.elements.length,3,'two column blocks and one loose square');
+ const boxes=plan.elements.map(e=>e.b.map(Math.round)).sort((a,b)=>a[0]-b[0]||a[1]-b[1]);
+ assert.deepEqual(boxes,[[-25,1975,25,2025],[975,-25,1025,25],[1975,-25,2025,25]]);
+ assert.equal(plan.lines.struct.length,0,'the loose square became an element, not lines');
+ assert.equal(plan.lines.grid.length,8,'two grid lines');
+ const tags=plan.texts.filter(t=>t.k==='tag').map(t=>t.t);
+ assert.deepEqual(tags,['C52-3051','SUW-01-06-0133','C52-3052','SUW-01-06-0134','C52-9999']);
+ assert.deepEqual(plan.texts.filter(t=>t.k==='grid').map(t=>t.t),['A']);
+ assert.equal(pathOf([1,2,3,4]),'M1 -2L3 -4','y turned for the screen');});
+
+test('dxf plan: an open run of lines and a large outline stay lines', ()=>{
+ const els=[];const rest=outlines([0,0,10,0, 10,0,10,10, 5000,0,5000,5000],els);
+ assert.equal(els.length,0);assert.equal(rest.length,12);
+ const big=[];outlines([0,0,4000,0,4000,0,4000,4000,4000,4000,0,4000,0,4000,0,0, 0,0,10,0],big);assert.equal(big.length,0,'larger than 1/20 of the plan');});
+
+test('dxf plan: each element gets its row by the control number next to it, else by its mark; renamed marks follow the Excel', ()=>{
+ const plan=buildPlan(readDxf(sample()));
+ // The Excel renamed C52-3052 to C52-3052A since the plan was exported: the control number still finds it.
+ const rows=[{mark:'C52-3051',controlNos:['SUW-01-06-0133']},{mark:'C52-3052A',controlNos:['SUW-01-06-0134']},{mark:'C52-9999',controlNos:['SUW-01-09-0001']},{mark:'X-1',controlNos:['FAB-1']}];
+ const m=matchPlan(plan,rows),rowAt=(x,y)=>m.byElement[plan.elements.findIndex(e=>e.b[0]<=x&&x<=e.b[2]&&e.b[1]<=y&&y<=e.b[3])];
+ assert.equal(rowAt(1000,0),0);assert.equal(rowAt(2000,0),1,'by control number, though the mark on the plan is the old one');
+ assert.equal(rowAt(0,2000),2,'only a mark next to it');
+ assert.equal(m.matched,3);assert.deepEqual(m.missing,[]);
+ // A row is used once: two tags of the same control number do not colour two elements.
+ const twice=matchPlan({...plan,texts:[...plan.texts,{t:'SUW-01-06-0133',x:2000,y:60,k:'tag'}]},rows);
+ assert.equal(twice.byElement.filter(r=>r===0).length,1);});
+
+test('dxf plan: level names from the file names', ()=>{
+ assert.equal(levelName('23533 Samsung Central_(r23) - Section - PLAN LEVEL 02A.dxf'),'LEVEL 02A');
+ assert.equal(levelName('Roof plan.dxf'),'Roof plan');
+ assert.equal(levelName('26535 - P2.dxf'),'P2');});
+
+test('dxf plan: plans of a project folder, ~ folders skipped, paths from the browser checked', async()=>{
+ const root=await mkdtemp(join(tmpdir(),'ceg-plans-'));
+ try{const dir=join(root,'26545 Samsung');await mkdir(join(dir,'Temp Files','DXF'),{recursive:true});await mkdir(join(dir,'~Production'),{recursive:true});
+  await writeFile(join(dir,'Temp Files','DXF','A - PLAN LEVEL 02.dxf'),sample());await writeFile(join(dir,'Temp Files','DXF','A - PLAN LEVEL 01.dxf'),sample());
+  await writeFile(join(dir,'~Production','skip - PLAN LEVEL 09.dxf'),sample());await writeFile(join(dir,'notes.txt'),'x');
+  assert.equal(await projectFolder(root,'26545'),dir);assert.equal(await projectFolder(root,'99999'),null);
+  const list=await findPlans(dir);
+  assert.deepEqual(list.map(p=>[p.level,p.path]),[['LEVEL 01','Temp Files/DXF/A - PLAN LEVEL 01.dxf'],['LEVEL 02','Temp Files/DXF/A - PLAN LEVEL 02.dxf']]);
+  assert.equal(safePlanPath(dir,list[0].path),join(dir,'Temp Files','DXF','A - PLAN LEVEL 01.dxf'));
+  for(const bad of ['../x.dxf','Temp Files/../../x.dxf','C:/x.dxf','/etc/x.dxf','notes.txt',''])assert.throws(()=>safePlanPath(dir,bad),/Not a plan/,bad);}
+ finally{await rm(root,{recursive:true,force:true});}});
+
+test('dxf plan: sectors come from the control numbers (ZONE-LEVEL-SECTOR-NUMBER), one box per sector', ()=>{
+ assert.deepEqual(sectorOf('SUW-01-06-0133'),{key:'06',zone:'SUW'});assert.deepEqual(sectorOf('fab-02A-27-0012'),{key:'27',zone:'FAB'});
+ assert.equal(sectorOf('T-003'),null);assert.equal(sectorOf(''),null);
+ const plan={elements:[{b:[0,0,10,10]},{b:[100,0,110,10]},{b:[500,0,510,10]}],texts:[],bounds:[0,0,510,10]};
+ const rows=[{mark:'A',controlNos:['SUW-01-06-0001']},{mark:'B',controlNos:['SUW-01-06-0002']},{mark:'C',controlNos:['FAB-01-26-0001']}];
+ const s=planSectors(plan,{byElement:[0,1,2]},rows);
+ assert.deepEqual(s.sectors.map(x=>[x.key,x.zones,x.els,x.b]),[['06',['SUW'],[0,1],[0,0,110,10]],['26',['FAB'],[2],[500,0,510,10]]]);
+ assert.deepEqual(s.of,['06','06','26']);
+ assert.deepEqual(planSectors(plan,{byElement:[-1,-1,-1]},rows).sectors,[],'no matched element, no sectors');});
+
+test('dxf plan: comments kept on a plan — saved with who and where, taken off with the version shown, logged', async()=>{
+ const s=await seedPeople(await newStore()),files=createElementFiles(s),code=(await s.catalog('live'))[0][0],plan='Temp/A - PLAN LEVEL 01.dxf';
+ const n=await files.addPlanNote('live',{by:'you',code,plan,x:120000.5,y:64591.25,element:'C52-3051',body:'  Check the corbel @Master ',messageId:7});
+ assert.deepEqual([n.x,n.y,n.element,n.body,n.messageId,n.by,n.version],[120000.5,64591.25,'C52-3051','Check the corbel @Master',7,'you',1]);
+ await files.addPlanNote('live',{by:'master',code,plan:'Temp/A - PLAN LEVEL 02.dxf',x:1,y:2,body:'Other level'});
+ assert.deepEqual((await files.planNotes('live',code,plan)).map(x=>x.body),['Check the corbel @Master'],'only the notes of that plan');
+ await assert.rejects(files.addPlanNote('live',{by:'you',code,plan,x:1,y:2,body:'  '}),/Write a comment/);
+ await assert.rejects(files.addPlanNote('live',{by:'you',code,plan:'x.pdf',x:1,y:2,body:'a'}),/Choose a plan/);
+ await assert.rejects(files.addPlanNote('live',{by:'you',code,plan,x:'a',y:2,body:'a'}),/Choose a point/);
+ await assert.rejects(files.addPlanNote('live',{by:'you',code:'00000',plan,x:1,y:2,body:'a'}),/Unknown project/);
+ await assert.rejects(files.removePlanNote('live',{by:'master',code,id:n.id,version:0}),e=>e.status===409);
+ await files.removePlanNote('live',{by:'master',code,id:n.id,version:1});
+ assert.deepEqual(await files.planNotes('live',code,plan),[]);
+ await assert.rejects(files.removePlanNote('live',{by:'master',code,id:n.id,version:2}),e=>e.status===404);
+ const log=(await s.db.all("SELECT message FROM events WHERE kind='element-files' ORDER BY id")).map(r=>r.message).join('\n');
+ assert.match(log,/you kept a comment on the plan “A - PLAN LEVEL 01\.dxf” at C52-3051: Check the corbel/);
+ assert.match(log,/master took the comment of you off the plan/);});
+
+test('dxf plan: every role may comment on a plan (as in the chat); other element changes keep their roles', ()=>{
+ assert.equal(requiredRole('POST','/api/element-files/plan-note'),'Viewer');assert.equal(requiredRole('POST','/api/element-files/plan-note-remove'),'Viewer');
+ assert.notEqual(requiredRole('POST','/api/element-files/upload'),'Viewer');
+ assert.equal(requiredRole('POST','/api/element-files/move'),'Admin');});
+
+test('dxf plan: the Plan tab colours by the list rows (one per control number) and its markup has no inline styles', async()=>{
+ const {readFile}=await import('node:fs/promises');
+ const list=await readFile(new URL('../public/elements.js',import.meta.url),'utf8'),view=await readFile(new URL('../public/plan-view.js',import.meta.url),'utf8');
+ assert.match(list,/data-register-tab="plan" hidden/);assert.match(list,/createPlanView\(\{api,mount:planMount,code,getMode,rows:prodListRows,tint:rowTint/);
+ assert.doesNotMatch(view,/style="/,'CSP: geometry through el.style only');
+ assert.match(view,/value="group" checked> Project chat/);assert.match(view,/value="dm"> Personal chat/);assert.match(view,/class="plan-keep" checked/);});

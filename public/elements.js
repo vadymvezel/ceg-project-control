@@ -1,5 +1,6 @@
 import {attachMentions,mentionPeople} from './mention.js';
 import {createSheetView} from './sheets.js';
+import {createPlanView} from './plan-view.js';
 import {withFolderStages} from './project-info-data.js';
 import {matchElementCategories,elementStage,elementReady,excelCategories} from './project-data.js';
 import {controlKey} from './element-files.js';
@@ -104,6 +105,7 @@ export function createElementDialog({api,getMode,formatDate,onOpenChat,canMove=(
    excel?`<span class="badge">EXCEL</span><span title="The Active Production file">${escape(reg.file.name)} · ${reg.rows.length} rows</span>${hasPlates?`<span title="The Active Plates file">· ${escape(reg.plates.file.name)} · ${plateRows().length} plates</span>`:''}${reg.schedule?`<span title="The Active Schedule file: its dates are in the Mark list, after Control No">· Dates: ${escape(reg.schedule.file.name)}</span>`:''}`:'<span class="muted">No Production Excel — add it in the project window for control numbers and mark history</span>',
    excel?(drawings.available?`<span class="badge">PDF</span><span title="${escape(drawings.folder)}">${drawings.files} drawings in ~Production · read ${formatDate(drawings.scannedAt)}</span>`:`<span class="muted" title="${escape(drawings.reason)}">PDF folder not found</span>`):''].join('');
   let tab=initialCategory||!(data.available||excel)?'elements':'categories',selectedMetric=metric,query='',category=initialCategory,selected=new Set(cats.categories.map(item=>item.id)),grouped=false,limit=500,groupMode=['','mark','type','marks'].includes(view.group)?view.group:'',openGroups=new Set(),targets=[];grouped=groupMode==='mark';
+  let planView=null; // the Plan tab, made when first opened
   if(search){query=search;tab='elements';}
   // Geometry of this list: the size columns and the Excel's VOLUME; hidden with them while all of them are hidden.
   const geometryCols=[...geometry,...(excel?geometryExtras(extraHeaders(reg.rows)):[])],defaults=[...defaultHidden,...geometryCols.filter(k=>!geometry.includes(k))];
@@ -119,7 +121,7 @@ export function createElementDialog({api,getMode,formatDate,onOpenChat,canMove=(
   else if(matched.length===1){tab='elements';category=matched[0];}else if(matched.length>1)selected=new Set(matched);
   listSort=savedSort(kind);
   const metrics=[['total','All elements'],['drawn','Drawn'],['checked','Checked'],['jobUse','Submitted']];
-  body.innerHTML=`<div class="register-tabs"><button type="button" data-register-tab="plates" ${hasPlates?'':'hidden'} title="Plates (embeds) from the Plates Excel, with their PDFs in ~Production / ~Plates">Plates</button><button type="button" data-register-tab="categories" ${data.available||excel?'':'hidden'} title="Totals by category">Production</button><button type="button" data-register-tab="elements" title="Every mark and control number">Mark list</button><span id="sheetTabs" class="sheet-tabs"></span><button type="button" class="sheet-add" id="sheetAdd" title="Add a sheet — an Excel-like table everyone in the project can edit">＋ Sheet</button></div><div class="register-toolbar"><label class="search"><span>⌕</span><input id="elementSearch" aria-label="Search elements" placeholder="Search mark, control number or category…"></label><select id="elementCategory" aria-label="Category" ${data.available||excel?'':'hidden'}><option value="">${excel?'All categories':'All Zoho categories'}</option><option value="${USER_FORMAT}">User format</option>${cats.categories.map(item=>`<option value="${escape(item.id)}">${escape(item.name)}</option>`).join('')}</select><select id="elementMetric" aria-label="Element status">${metrics.map(([key,label])=>`<option value="${key}">${label}</option>`).join('')}</select><span class="list-tools"><select id="elementGroup" aria-label="Group the list" ${excel?'':'hidden'}><option value="">No grouping</option><option value="mark">One row per mark</option><option value="marks">Mark → control no.</option>${excel?`<option value="type">${typeHead?'Type':'Group'} → Mark → control no.</option>`:''}</select><button type="button" class="tool-button" id="elementGeometry" ${excel?'':'hidden'}>Show geometry</button><button type="button" class="tool-button" id="elementColumns">Columns ▾</button><button type="button" class="tool-button" id="elementMove" hidden title="Move the PDFs of the marks shown to another folder (Admin)">⇄ Move PDFs</button><button type="button" class="tool-button clear-filters" id="elementClearFilters" hidden></button></span></div><div id="submittalBar" class="submittal-bar" role="group" aria-label="Submittal" hidden></div><div class="register-main"><nav id="registerCats" class="register-cats" aria-label="Categories" hidden></nav><div id="registerTable" class="register-table"></div><div id="registerSheet" class="register-sheet" hidden></div></div>`;
+  body.innerHTML=`<div class="register-tabs"><button type="button" data-register-tab="plates" ${hasPlates?'':'hidden'} title="Plates (embeds) from the Plates Excel, with their PDFs in ~Production / ~Plates">Plates</button><button type="button" data-register-tab="categories" ${data.available||excel?'':'hidden'} title="Totals by category">Production</button><button type="button" data-register-tab="elements" title="Every mark and control number">Mark list</button><button type="button" data-register-tab="plan" hidden title="Floor plans (DXF exports of the Revit plan views in the project folder), every element coloured by its status">Plan</button><span id="sheetTabs" class="sheet-tabs"></span><button type="button" class="sheet-add" id="sheetAdd" title="Add a sheet — an Excel-like table everyone in the project can edit">＋ Sheet</button></div><div class="register-toolbar"><label class="search"><span>⌕</span><input id="elementSearch" aria-label="Search elements" placeholder="Search mark, control number or category…"></label><select id="elementCategory" aria-label="Category" ${data.available||excel?'':'hidden'}><option value="">${excel?'All categories':'All Zoho categories'}</option><option value="${USER_FORMAT}">User format</option>${cats.categories.map(item=>`<option value="${escape(item.id)}">${escape(item.name)}</option>`).join('')}</select><select id="elementMetric" aria-label="Element status">${metrics.map(([key,label])=>`<option value="${key}">${label}</option>`).join('')}</select><span class="list-tools"><select id="elementGroup" aria-label="Group the list" ${excel?'':'hidden'}><option value="">No grouping</option><option value="mark">One row per mark</option><option value="marks">Mark → control no.</option>${excel?`<option value="type">${typeHead?'Type':'Group'} → Mark → control no.</option>`:''}</select><button type="button" class="tool-button" id="elementGeometry" ${excel?'':'hidden'}>Show geometry</button><button type="button" class="tool-button" id="elementColumns">Columns ▾</button><button type="button" class="tool-button" id="elementMove" hidden title="Move the PDFs of the marks shown to another folder (Admin)">⇄ Move PDFs</button><button type="button" class="tool-button clear-filters" id="elementClearFilters" hidden></button></span></div><div id="submittalBar" class="submittal-bar" role="group" aria-label="Submittal" hidden></div><div class="register-main"><nav id="registerCats" class="register-cats" aria-label="Categories" hidden></nav><div id="registerTable" class="register-table"></div><div id="registerSheet" class="register-sheet" hidden></div><div id="registerPlan" class="register-plan" hidden></div></div>`;
   const catsNav=body.querySelector('#registerCats'),table=body.querySelector('#registerTable'),categorySelect=body.querySelector('#elementCategory'),metricSelect=body.querySelector('#elementMetric'),tools=body.querySelector('.list-tools'),clearButton=body.querySelector('#elementClearFilters'),geometryButton=body.querySelector('#elementGeometry');metricSelect.value=selectedMetric;categorySelect.value=category;
   const sum=(rows,key)=>rows.some(row=>row[key]==null)?null:rows.reduce((n,row)=>n+Number(row[key]),0);
   // By category: Ready = checked in UKR but not yet sent to the USA (Zoho); OVV checked = the manual ticks of the list.
@@ -169,14 +171,19 @@ export function createElementDialog({api,getMode,formatDate,onOpenChat,canMove=(
    // Plates: one row per plate of the Plates Excel (its TYPES is the category); keyed by mark (no control numbers).
    if(kind==='plates')return plateRows().map(r=>({mark:r.mark,controlNos:[],dates:[],keys:[assignKey(r.mark,'')],type:'',count:r.count,group:r.category,catId:'excel:'+(String(r.category||'').trim()||'—'),description:r.description,extra:r.extra||{},pdf:r.pdf,histories:[],zoho:zohoByKey.get(keyOf(r.mark))||null}));
    if(!excel)return data.items.map(item=>({mark:markOf(item),controlNos:[],group:item.category,catId:item.categoryId,zoho:item,pdf:null,histories:[]}));
-   const rows=prodRows().map(r=>({mark:r.mark,controlNos:r.controlNo?[r.controlNo]:[],dates:datesOf(r.controlNo?[r.controlNo]:[]),keys:[assignKey(r.mark,r.controlNo)],type:typeHead?r.extra?.[typeHead]||'':'',count:r.count,group:r.category,catId:'excel:'+(String(r.category||'').trim()||'—'),depth:r.depth,width:r.width,length:r.length,weight:r.weight,extra:r.extra||{},pdf:r.pdf,histories:r.history?.length?[r.history]:[],zoho:zohoByKey.get(keyOf(r.mark))||null}));
-   for(const x of rows)x.pdf=usaChecked(x.pdf,x.zoho);
+   const rows=prodListRows();
    if(!grouped)return rows;
    const byMark=new Map();
    for(const r of rows){const g=byMark.get(r.mark);if(!g){byMark.set(r.mark,{...r,controlNos:[...r.controlNos],dates:[...r.dates],keys:[...r.keys],histories:[...r.histories],pieces:1});continue;}
     g.controlNos.push(...r.controlNos);g.dates.push(...r.dates);g.keys.push(...r.keys);g.pieces++;g.count=g.count==null||r.count==null?null:g.count+r.count;
     for(const h of r.histories)if(!g.histories.some(x=>x.join()===h.join()))g.histories.push(h);}
    return [...byMark.values()].map(g=>({...g,count:g.count??g.pieces}));
+  }
+  // One row per control number of the Production Excel (the Mark list ungrouped; the Plan tab colours by these).
+  function prodListRows(){
+   const rows=prodRows().map(r=>({mark:r.mark,controlNos:r.controlNo?[r.controlNo]:[],dates:datesOf(r.controlNo?[r.controlNo]:[]),keys:[assignKey(r.mark,r.controlNo)],type:typeHead?r.extra?.[typeHead]||'':'',count:r.count,group:r.category,catId:'excel:'+(String(r.category||'').trim()||'—'),depth:r.depth,width:r.width,length:r.length,weight:r.weight,extra:r.extra||{},pdf:r.pdf,histories:r.history?.length?[r.history]:[],zoho:zohoByKey.get(keyOf(r.mark))||null}));
+   for(const x of rows)x.pdf=usaChecked(x.pdf,x.zoho);
+   return rows;
   }
   // Cells. Each column has its values (for the filters) and its HTML.
   const pdfHref=l=>`/api/element-files/pdf?code=${encodeURIComponent(code)}&path=${encodeURIComponent(l.path)}&mode=${encodeURIComponent(getMode())}`;
@@ -293,8 +300,13 @@ export function createElementDialog({api,getMode,formatDate,onOpenChat,canMove=(
    body.querySelectorAll('[data-register-tab]').forEach(button=>button.classList.toggle('selected',button.dataset.registerTab===(tab==='elements'&&kind==='plates'?'plates':tab)));
    const plates=kind==='plates';body.querySelector('#elementGroup').hidden=!excel||plates;geometryButton.hidden=!excel||plates;
    // A sheet tab: the grid instead of the list (its own toolbar; it saves and refreshes by itself).
-   const sheetOn=tab.startsWith('sheet:'),sheetMount=body.querySelector('#registerSheet');
-   body.querySelector('.register-toolbar').hidden=sheetOn;table.hidden=sheetOn;sheetMount.hidden=!sheetOn;
+   const sheetOn=tab.startsWith('sheet:'),sheetMount=body.querySelector('#registerSheet'),planOn=tab==='plan',planMount=body.querySelector('#registerPlan');
+   body.querySelector('.register-toolbar').hidden=sheetOn||planOn;table.hidden=sheetOn||planOn;sheetMount.hidden=!sheetOn;planMount.hidden=!planOn;
+   if(planOn){catsNav.hidden=true;body.querySelector('#submittalBar').hidden=true;if(sheetView){sheetView.destroy();sheetView=null;}
+    if(!planView)planView=createPlanView({api,mount:planMount,code,getMode,rows:prodListRows,tint:rowTint,status:r=>onHold(r)?'On hold':r.pdf?.label||(r.zoho?elementStage(r.zoho).label:'No status'),
+     onOpen:r=>{tab='elements';setKind('production');query=r.controlNos?.[0]||r.mark;body.querySelector('#elementSearch').value=query;render();}});
+    else planView.refresh();
+    footer.textContent=`Plan — the DXF plans in the project folder of ${code}, each element coloured by its status in the list (PDF folder, else Zoho; On hold red). Drag to move, wheel to zoom, click an element for its card.`;return;}
    // Submittals above the Production table and the Mark list: All, then each one of the Excel (marks in it).
    const bar=body.querySelector('#submittalBar');bar.hidden=sheetOn||!subHead||plates;
    if(!bar.hidden){const chips=[{value:null,label:'All submittals',marks:new Set(reg.rows.map(r=>r.mark)).size,rows:reg.rows.length},...submittalList(reg.rows,subHead).map(x=>({...x,label:x.value||'No submittal'}))];
@@ -418,7 +430,7 @@ export function createElementDialog({api,getMode,formatDate,onOpenChat,canMove=(
   // ── Moving PDFs (Admin): pick the PDFs, the folder, see what would happen, then move; recent moves can be moved back ──
   let shownItems=[];
   async function reloadRegister(fresh=false){try{const r=await api('/api/element-files/register?code='+q+(fresh?'&fresh=1':''));reg=r;Object.assign(flags,r.flags||{});Object.assign(drawings,r.drawings||{});for(const x of [...reg.rows,...plateRows()])if(x.pdf)x.pdf.mark=x.mark;}catch{}render();}
-  refreshPdfs=async()=>{sourceToggle?.classList.add('busy');try{await reloadRegister(true);}finally{sourceToggle?.classList.remove('busy');}};
+  refreshPdfs=async()=>{sourceToggle?.classList.add('busy');try{await reloadRegister(true);planView?.reload();}finally{sourceToggle?.classList.remove('busy');}};
   // The status switch of each PDF (Drawn | Ready | In USA | Job use): choosing another status moves the PDF to that
   // folder of its element folder. A PDF of the same name already there is shown under the row with both files' time and
   // size, a compare (overlay) button and Replace; the old one then goes to the Void folder. Moves can be moved back.
@@ -547,7 +559,9 @@ export function createElementDialog({api,getMode,formatDate,onOpenChat,canMove=(
     box.disabled=false;const now=flags[m]?.ovv;for(const el of same('data-tick',m))el.checked=!!now?.on;for(const el of same('data-tick-meta',m))el.title=tickMeta(now)||'Not checked';});
   }
   body.querySelectorAll('[data-register-tab]').forEach(button=>button.onclick=()=>{const t=button.dataset.registerTab;
-   if(t==='plates'){setKind('plates');tab='elements';}else{if(t==='elements'||t==='categories')setKind('production');tab=t;}render();});
+   if(t==='plates'){setKind('plates');tab='elements';}else{if(t==='elements'||t==='categories'||t==='plan')setKind('production');tab=t;}render();});
+  // The Plan tab shows when the project folder has DXF plans (and the Production Excel names the control numbers).
+  if(excel)api('/api/element-files/plans?code='+q).then(r=>{const b=body.querySelector('[data-register-tab="plan"]');if(b&&r.plans?.length)b.hidden=false;}).catch(()=>{});
   body.querySelector('#elementSearch').oninput=event=>{query=event.target.value;limit=500;render();};categorySelect.onchange=()=>{setCategory(categorySelect.value);limit=500;render();};metricSelect.onchange=()=>{selectedMetric=metricSelect.value;render();};
   body.querySelector('#elementGroup').onchange=e=>{groupMode=e.target.value;grouped=groupMode==='mark';limit=500;render();};
   if(search)body.querySelector('#elementSearch').value=search;

@@ -153,7 +153,12 @@ ALTER TABLE team_people ADD COLUMN birthday TEXT;`},
  // assigned to control numbers, or taken off them.
  {id:25,name:'person-notices',sql:({ID})=>`
 CREATE TABLE IF NOT EXISTS person_notices(id ${ID},"user" TEXT NOT NULL,kind TEXT NOT NULL,title TEXT NOT NULL,body TEXT NOT NULL,by_user TEXT,code TEXT,created_at TEXT NOT NULL);
-CREATE INDEX IF NOT EXISTS person_notices_user ON person_notices("user",id);`}
+CREATE INDEX IF NOT EXISTS person_notices_user ON person_notices("user",id);`},
+ // Comments kept on a floor plan (Plan tab of the element list): a pin at a point of one plan file of a project, with the
+ // chat message it was sent as. Removed pins stay (removed_by / removed_at) for the record.
+ {id:26,name:'plan-notes',sql:({ID})=>`
+CREATE TABLE IF NOT EXISTS plan_notes(id ${ID},code TEXT NOT NULL,plan TEXT NOT NULL,x REAL NOT NULL,y REAL NOT NULL,element TEXT,body TEXT NOT NULL,message_id INTEGER,created_by TEXT NOT NULL,created_at TEXT NOT NULL,removed_by TEXT,removed_at TEXT,version INTEGER NOT NULL DEFAULT 1);
+CREATE INDEX IF NOT EXISTS plan_notes_plan ON plan_notes(code,plan,id);`}
 ];
 
 // Brings the database to the latest migration. Returns the ids that ran now.

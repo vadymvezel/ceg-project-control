@@ -2,6 +2,14 @@
 
 Newest first. Each entry says what changed for users, then technical notes.
 
+## 2026-12-11 — Plan tab: floor plans coloured by status, by sector, with comments (prototype)
+- The element window has a new **Plan** tab when the project folder has floor plans exported from Revit as **DXF** (one file per level, e.g. "… - PLAN LEVEL 02A.dxf"). Grids with their names, the structure, and every element (column, double tee…) filled with its status in the list: Drawn, UKR checked, In USA, Job use, On hold, no status. Search a mark or control number; click an element for its card and **Show in Mark list**.
+- **Sectors:** a row of sector chips (06 SUW … 72 SUE) taken from the control numbers (SUW-01-**06**-0133); each shows a bar of its statuses. Choosing one zooms to it and dims the rest; the sector outlines can be hidden.
+- **Zoom in %:** 100% is the whole plan; the wheel zooms by 10%, Shift + wheel by 1%; − / + and a box to type the zoom.
+- **Comments on the plan:** 💬 Comment, click a point or an element, write with @people, and send it either to the **project chat** (Tickets → the element's channel, as comments on marks) or **personally** to each person tagged. **Keep on the plan after sending** leaves a 💬 pin there for everyone; anyone can take a pin off (the chat message stays).
+- Marks renamed in the Excel need no new export: an element is found by the control number next to it, and its mark is taken from the Excel.
+- Technical: `dxf-plan.mjs` reads DXF (blocks with position, rotation, scale; loose closed outlines become elements; read only, nothing outside the project folder; folders starting with ~ are not searched); `public/plan-match.js` pairs tags with elements (nearest first, one to one) and finds the sectors; `public/plan-view.js` draws the SVG. `GET /api/element-files/plans`, `/plan`, `/plan-notes`; `POST /api/element-files/plan-note`, `/plan-note-remove` (every role, like the chat; logged; `version` → 409). Migration 26 adds `plan_notes`. Tests in `tests/dxf-plan.test.mjs`.
+
 ## 2026-12-11 — Sources re-reads the PDF folders
 - Pressing **ⓘ Sources** in the element window now also reads the project's PDF folders again, so a PDF moved on the share (Drawn → In USA…) shows its new status without closing and reopening the window. The button dims while it reads.
 - Technical: `GET /api/element-files/register?fresh=1` skips the one-minute scan cache (a fresh scan at most every 2 s, to spare the share). Still read only. Test in `tests/element-files.test.mjs`.
