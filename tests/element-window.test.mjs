@@ -20,3 +20,10 @@ test('project window: minimise button and a bar to bring it back, as the element
  assert.match(app,/\$\('#minimizeDetail'\)\.onclick=\(\)=>\{if\(!detail\.open\)return;[^\n]*detail\.close\(\);dock\.hidden=false;\}/,'minimise keeps the window and shows the bar');
  assert.match(app,/window-dock-open'\)\.onclick=\(\)=>\{dock\.hidden=true;if\(!detail\.open\)detail\.showModal\(\);\}/,'a click brings it back');
 });
+
+test('minimised windows share one bar side by side; @mentions readable on the dark theme',()=>{
+ const app=readFileSync(new URL('../public/app.js',import.meta.url),'utf8'),css=readFileSync(new URL('../public/studio.css',import.meta.url),'utf8');
+ for(const code of [js,app])assert.match(code,/document\.querySelector\('#windowDocks'\)\|\|document\.body\.appendChild[^\n]*\.append\(dock\)/,'each bar goes into #windowDocks');
+ assert.match(css,/\.window-docks\{position:fixed;[^}]*display:flex;gap:10px/);assert.doesNotMatch(css,/\.window-dock\{position:fixed/,'a bar is not placed on its own');
+ assert.match(css,/html\[data-theme="dark"\] \.chat \.m-bubble p \.dlg-mention[^{]*\{background:rgba\(255,196,60,\.20\);color:#FFD77A\}/);
+});

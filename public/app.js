@@ -393,7 +393,7 @@ $('#detail').addEventListener('close',()=>{if(data&&page==='overview')rows();});
 // it is (tab, scroll, typed edits) in a bar at the bottom while the pages are free to use; a click brings it back.
 {const detail=$('#detail'),dock=document.createElement('div');dock.className='window-dock window-dock-project';dock.hidden=true;dock.setAttribute('role','region');dock.setAttribute('aria-label','Minimised project window');
  dock.innerHTML='<button type="button" class="window-dock-open" title="Open the project window again, as you left it"><span class="window-dock-icon" aria-hidden="true">▢</span><span data-dock-text></span></button><button type="button" class="window-dock-close" aria-label="Close the project window" title="Close">×</button>';
- document.body.append(dock);
+ (document.querySelector('#windowDocks')||document.body.appendChild(Object.assign(document.createElement('div'),{id:'windowDocks',className:'window-docks'}))).append(dock);
  $('#minimizeDetail').onclick=()=>{if(!detail.open)return;dock.querySelector('[data-dock-text]').textContent=[$('#detailCode').textContent,$('#detailTitle').textContent].filter(Boolean).join(' · ');detail.close();dock.hidden=false;};
  dock.querySelector('.window-dock-open').onclick=()=>{dock.hidden=true;if(!detail.open)detail.showModal();};
  dock.querySelector('.window-dock-close').onclick=()=>{dock.hidden=true;};

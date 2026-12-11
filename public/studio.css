@@ -614,7 +614,7 @@ main>header .avatar,.profile-menu .avatar{width:36px;height:36px;border-radius:1
 .submittal-chip small{font-size:10px}
 /* Element window: the minimise button and the bar a minimised window waits in (bottom left, above the page). */
 .element-dialog .close.minimize{font-size:22px;line-height:1}
-.window-dock{position:fixed;left:16px;bottom:14px;z-index:900;display:flex;align-items:stretch;border:1px solid #bccbdb;border-radius:8px;background:#fff;box-shadow:0 6px 20px rgba(20,40,70,.22);overflow:hidden;max-width:min(460px,calc(100vw - 32px))}
+.window-dock{position:relative;display:flex;align-items:stretch;border:1px solid #bccbdb;border-radius:8px;background:#fff;box-shadow:0 6px 20px rgba(20,40,70,.22);overflow:hidden;max-width:min(460px,calc(100vw - 32px))}
 .window-dock[hidden]{display:none}
 .window-dock button{border:0;background:none;cursor:pointer;font-size:12.5px;color:#173d63}
 .window-dock-open{display:flex;gap:8px;align-items:center;padding:8px 12px;min-width:0;font-weight:600}
@@ -623,7 +623,6 @@ main>header .avatar,.profile-menu .avatar{width:36px;height:36px;border-radius:1
 .window-dock-icon{color:#2f527d}
 .window-dock-close{padding:0 12px;border-left:1px solid #dae3ed!important;font-size:16px!important;color:#6b7f93!important}
 .window-dock-close:hover{background:#fbeaea;color:#b3261e!important}
-.window-dock{left:50%;transform:translateX(-50%)}
 
 /* Element list: On hold button (a control number, or all of a type / mark) and tree rows coloured by their furthest element */
 .element-list .hold-btn{font:inherit;font-size:11px;padding:2px 9px;border-radius:10px;border:1px solid #d3dbe5;background:#fff;color:#5d6e82;cursor:pointer;white-space:nowrap}
@@ -638,5 +637,14 @@ main>header .avatar,.profile-menu .avatar{width:36px;height:36px;border-radius:1
 .element-list.tree .tree-row.stage-hold td{background:#F9DEDB}
 
 /* A minimised project window waits above a minimised element window when both are down */
-.window-dock.window-dock-project{bottom:14px}
-.window-dock:not(.window-dock-project):not([hidden])~.window-dock-project{bottom:62px}
+
+/* Minimised windows sit side by side in one bar at the bottom of the screen, never on top of each other */
+.window-docks{position:fixed;left:50%;bottom:14px;transform:translateX(-50%);z-index:900;display:flex;gap:10px;align-items:flex-end;max-width:calc(100vw - 32px)}
+.window-docks:not(:has(.window-dock:not([hidden]))){display:none}
+html[data-theme="dark"] .window-dock{background:#10283D;border-color:#345971;box-shadow:0 6px 20px rgba(0,0,0,.45)}
+html[data-theme="dark"] .window-dock button{color:#E6F3FF}
+html[data-theme="dark"] .window-dock-open:hover{background:#1C4865}
+html[data-theme="dark"] .window-dock-icon{color:#69D3FD}
+html[data-theme="dark"] .window-dock-close{border-left-color:#345971!important;color:#9AB5CB!important}
+/* @mentions in chat bubbles stay readable on the dark theme */
+html[data-theme="dark"] .chat .m-bubble p .dlg-mention,html[data-theme="dark"] .dlg-mention{background:rgba(255,196,60,.20);color:#FFD77A}

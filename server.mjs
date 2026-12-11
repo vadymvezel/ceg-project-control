@@ -348,7 +348,7 @@ async function route(req,res,u,mode,user){
     return send(res,202,cliqJob);}
    if(route==='bundle'&&req.method==='GET'){const id=u.searchParams.get('id'),b=await loadBundle(dir,id),sum=cliqSummary(b),rows=await store.db.all('SELECT id,name,display_name,email,account FROM people ORDER BY id');
     return send(res,200,{id,...sum,people:sum.people.map(p=>({...p,guess:guessPerson(p,rows)})),candidates:(await people.list()).map(p=>({id:p.id,name:p.name,handle:p.handle}))});}
-   if(route==='bundle/download'&&req.method==='GET'){const id=u.searchParams.get('id'),b=await loadBundle(dir,id);return send(res,200,JSON.stringify(b),'application/json; charset=utf-8',{'Content-Disposition':`attachment; filename="cliq-${id}.json"`});}
+   if(route==='bundle/download'&&req.method==='GET'){const id=u.searchParams.get('id'),b=await loadBundle(dir,id);return send(res,200,b,'application/json; charset=utf-8',{'Content-Disposition':`attachment; filename="cliq-${id}.json"`});}
    if(route==='bundle/upload'&&req.method==='POST')return send(res,200,await saveUploaded(dir,await body(req,80*1024*1024)));
    if(route==='import'&&req.method==='POST'){const b=await body(req),me=(await personOf(user)).id,bundle=await loadBundle(dir,b.id),targets=b.targets||{},map=b.people||{};
     const list=await people.list(),known=new Map(list.map(p=>[p.id,p]));const peopleMap={};for(const [k,v] of Object.entries(map))if(v&&known.has(String(v)))peopleMap[k]=String(v);

@@ -46,7 +46,8 @@ export function createElementDialog({api,getMode,formatDate,onOpenChat,canMove=(
  let minimizing=false,under=[];
  const dock=document.createElement('div');dock.className='window-dock';dock.hidden=true;dock.setAttribute('role','region');dock.setAttribute('aria-label','Minimised window');
  dock.innerHTML='<button type="button" class="window-dock-open" title="Open the element window again, as you left it"><span class="window-dock-icon" aria-hidden="true">▢</span><span data-dock-text></span></button><button type="button" class="window-dock-close" aria-label="Close the element window" title="Close">×</button>';
- document.body.append(dock);
+ // Into the bar of minimised windows (shared with the project window, app.js), beside the others.
+ (document.querySelector('#windowDocks')||document.body.appendChild(Object.assign(document.createElement('div'),{id:'windowDocks',className:'window-docks'}))).append(dock);
  const minimize=()=>{if(!dialog.open)return;dock.querySelector('[data-dock-text]').textContent=`${document.querySelector('#elementCode').textContent.replace(' / ELEMENTS','')} · ${document.querySelector('#elementTitle').textContent}`;
   // The windows under it (the project window it was opened from) go along and come back with it, edits kept, so the page
   // itself (Chat…) is free to use.

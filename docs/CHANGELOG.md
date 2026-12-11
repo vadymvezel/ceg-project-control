@@ -2,6 +2,15 @@
 
 Newest first. Each entry says what changed for users, then technical notes.
 
+## 2026-12-11 — a downloaded Cliq bundle opens on another CEG One
+- **Fix:** **Download** of a Cliq bundle saved the bundle as one long text instead of the bundle itself, so **Open a bundle** on another CEG One (development) said it was not a Cliq bundle. It now downloads as it was read.
+- Technical: `/api/cliq/bundle/download` hands the bundle to `send()`, which writes the JSON once (`server.mjs`). Test in `tests/http.test.mjs`.
+
+## 2026-12-11 — minimised windows side by side; @mentions on the dark theme
+- **Fix:** a minimised element window and a minimised project window lay on top of each other, so one was hidden. They now sit side by side in one bar at the bottom; on the dark theme the bar is dark too.
+- **Fix:** on the dark theme an @mention in a chat message was light text on a pale yellow mark and could not be read. It is now amber text on a soft amber mark.
+- Technical: the bars go into `#windowDocks` (`public/elements.js`, `public/app.js`), styles in `public/studio.css`. Test in `tests/element-window.test.mjs`.
+
 ## 2026-12-10 — the grouping of the element list stays after a reload
 - **Fix:** the grouping (one row per mark, Mark → control no., Type → Mark → control no.) went back to No grouping when the page was reloaded or the element window opened again. It is now kept for you, like the columns and filters.
 - Technical: `group` in your `elementList` preference (`cleanElementView()` in `public/element-columns.js`), read when the list opens and kept as it changes (`public/elements.js`). Test in `tests/prefs.test.mjs`.
