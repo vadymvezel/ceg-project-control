@@ -2,6 +2,10 @@
 
 Newest first. Each entry says what changed for users, then technical notes.
 
+## 2026-12-11 — OVV checked is ticked per control number
+- **OVV checked:** a tick in the Mark list now marks only its own row (control number); before, it ticked every row of the same mark. Ticks set earlier on a whole mark still show on its rows until a row is ticked or cleared on its own. In a list grouped by mark, the tick of a mark row sets all of its control numbers.
+- Technical: `public/elements.js` (`ovvOf`, `ovvOn`, per-row `tickHtml`, sent through `/api/element-files/flags` with the row's keys, like On hold). Tests in `tests/element-files.test.mjs`.
+
 ## 2026-12-11 — Activity log no longer quotes chat messages
 - **Privacy:** pinning a message or creating a task with Task@ used to write the first 80 characters of the message to the Activity log, which everyone with the Activity tab can read, so part of a direct message could be seen by others. The log now says only who did it and where ("a direct message", "a private conversation" or the channel name), never the text.
 - Technical: `chat.mjs` `logWhere(c)` used by the pin and task log lines. Test in `tests/chat-messenger.test.mjs`.

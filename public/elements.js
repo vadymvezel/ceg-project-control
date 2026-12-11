@@ -202,7 +202,13 @@ export function createElementDialog({api,getMode,formatDate,onOpenChat,canMove=(
   const dateHtml=all=>{const list=withDate(all);if(!list.length)return '<span class="muted">—</span>';const s=[...list].sort((a,b)=>a.date.localeCompare(b.date)),moved=s.filter(d=>'was' in d);
    return `<span title="${escape(s.length>1?s.map(d=>day(d.date)).join(', '):'')}">${escape(day(s[0].date))}${s.length>1?` <span class="muted">+${s.length-1}</span>`:''}</span>${moved.length?` <span class="date-moved" title="${escape(moved.map(d=>`Was ${day(d.was)} in the previous schedule`).join('\n'))}">↻</span>`:''}`;};
   const tickMeta=f=>f?.on?`${f.by} · ${formatDate(f.at)}`:'';
-  const tickHtml=m=>{const f=flags[m]?.ovv,k=escape(m);return `<label title="${escape(tickMeta(f)||'Not checked')}" data-tick-meta="${k}"><input type="checkbox" data-tick="${k}" aria-label="OVV checked ${k}" ${f?.on?'checked':''}></label>`;};
+  // OVV checked is ticked per control number (the row's keys, like On hold). An older tick on the whole mark still
+  // counts for a control number that has no tick of its own.
+  const ovvOf=(r,k)=>flags[k]?.ovv||flags[r.mark]?.ovv;
+  const ovvOn=r=>{const keys=r.keys?.length?r.keys:[r.mark];return keys.every(k=>ovvOf(r,k)?.on);};
+  const tickHtml=r=>{const keys=r.keys?.length?r.keys:[r.mark],f=keys.length===1?ovvOf(r,keys[0]):null,on=ovvOn(r),label=r.controlNos?.length===1?`${r.mark} · ${r.controlNos[0]}`:r.mark;
+   targets.push({ovv:true,keys,label});const i=targets.length-1;
+   return `<label title="${escape((on&&f?tickMeta(f):'')||(on?'Checked':'Not checked'))}"><input type="checkbox" data-tick="${i}" aria-label="OVV checked ${escape(label)}" ${on?'checked':''}></label>`;};
   const commentsHtml=m=>{const list=talk.comments[m]||[],k=escape(m);
    return `<span class="talk-actions"><button type="button" class="talk-add" data-talk-comment="${k}" title="Comment — it goes to the chat" aria-label="Comment on ${k}">＋</button>${list.length?`<button type="button" class="talk-add" data-talk-open="${k}" title="Open the chat" aria-label="Open the chat of ${k}">↗</button>`:''}</span><div class="talk-row">${list.map(c=>`<div class="talk-line" title="${escape(c.byName||c.by)} · ${escape(formatDate(c.at))}"><b>${escape(c.byName||c.by)}:</b> ${escape(c.text)}</div>`).join('')}</div>`;};
   const noteMeta=n=>n?`${n.byName||n.by} · ${formatDate(n.at)}`:'';
@@ -244,7 +250,7 @@ export function createElementDialog({api,getMode,formatDate,onOpenChat,canMove=(
     {key:'checker',label:'Checker',vals:r=>[r.pdf?.checker],html:r=>cell(r.pdf?.checker)},
     {key:'location',label:'File location',vals:r=>r.pdf?folderLocations(r.pdf.locations).map(f=>f.folder):[],html:r=>locationHtml(r.pdf),cls:'location-cell'},
     {key:'history',label:'Mark history',vals:r=>r.histories.flat(),html:r=>r.histories.length?r.histories.map(h=>`<div>${h.map(escape).join(' → ')}</div>`).join(''):'<span class="muted">—</span>',cls:'mark-history'}]:[]),
-   {key:'ovv',label:'OVV checked',vals:r=>[flags[r.mark]?.ovv?.on?'Yes':'No'],html:r=>tickHtml(r.mark),cls:'tick-cell'},
+   {key:'ovv',label:'OVV checked',vals:r=>[ovvOn(r)?'Yes':'No'],html:r=>tickHtml(r),cls:'tick-cell'},
    {key:'comments',label:'Comments',sub:'→ chat',vals:r=>(talk.comments[r.mark]||[]).map(c=>c.text),html:r=>commentsHtml(r.mark),cls:'talk',
     group:(rows,label)=>{const marks=new Set(rows.map(r=>r.mark)).size;return `<button type="button" class="talk-add wide" data-group-comment="${target(rows,label)}" title="One comment on all ${marks} mark(s) of ${escape(label)} — it goes to the chat; Task@name makes a task">＋ all ${marks}</button>`;}},
    {key:'note',label:'Note',sub:'stays here',vals:r=>[talk.notes[r.mark]?.note],html:r=>noteHtml(r.mark),cls:'talk note-cell'},
@@ -568,10 +574,12 @@ export function createElementDialog({api,getMode,formatDate,onOpenChat,canMove=(
      for(const x of r.items)(flags[x.element]??={}).hold=x;}
     catch(e){alert(e.message);if(e.status===409)await reloadRegister();}
     render();});
-   table.querySelectorAll('[data-tick]').forEach(box=>box.onchange=async()=>{const m=box.dataset.tick,f=flags[m]?.ovv;box.disabled=true;
-    try{const r=await api('/api/element-files/flag',{code,element:m,flag:'ovv',on:box.checked,version:f?.version||0});(flags[m]??={}).ovv=r;}
-    catch(e){box.checked=!!f?.on;alert(e.message);if(e.status===409||/reload/i.test(e.message)){try{Object.assign(flags,(await api('/api/element-files/register?code='+q)).flags);}catch{}}}
-    box.disabled=false;const now=flags[m]?.ovv;for(const el of same('data-tick',m))el.checked=!!now?.on;for(const el of same('data-tick-meta',m))el.title=tickMeta(now)||'Not checked';});
+   // OVV checked: only the control number(s) of this row are ticked or cleared, never the other rows of the mark.
+   table.querySelectorAll('[data-tick]').forEach(box=>box.onchange=async()=>{const t=targets[Number(box.dataset.tick)];if(!t?.ovv)return;const on=box.checked;box.disabled=true;
+    try{const r=await api('/api/element-files/flags',{code,flag:'ovv',on,label:t.label,items:t.keys.map(k=>({element:k,version:flags[k]?.ovv?.version||0}))});
+     for(const x of r.items)(flags[x.element]??={}).ovv=x;}
+    catch(e){box.checked=!on;alert(e.message);if(e.status===409||/reload/i.test(e.message)){try{Object.assign(flags,(await api('/api/element-files/register?code='+q)).flags);}catch{}}}
+    render();});
   }
   body.querySelectorAll('[data-register-tab]').forEach(button=>button.onclick=()=>{const t=button.dataset.registerTab;
    if(t==='plates'){setKind('plates');tab='elements';}else{if(t==='elements'||t==='categories'||t==='plan')setKind('production');tab=t;}render();});

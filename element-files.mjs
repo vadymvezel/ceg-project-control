@@ -11,7 +11,7 @@ import {readFile,stat} from 'node:fs/promises';
 import {basename} from 'node:path';
 import {projectFolder,findPlans,safePlanPath,readPlan} from './dxf-plan.mjs';
 import {cleanShapes} from './public/plan-match.js';
-// Manual flags of the element list: OVV checked (per mark) and On hold (per control number: the key is the control
+// Manual flags of the element list: OVV checked and On hold, per control number (an older OVV tick may be on a whole mark); the key is the control
 // number, or mark:<mark> for a row without one — assignmentKey).
 export const elementFlags={ovv:'OVV checked',hold:'On hold'};
 

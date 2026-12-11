@@ -187,6 +187,13 @@ test('register: Excel rows with mark history, PDFs from ~Production and OVV tick
   await assert.rejects(files.setFlags('live',{by:'me',code,flag:'hold',on:true,items:[]}),/Choose an element/);
   const log2=(await s.db.all("SELECT message FROM events WHERE kind='element-files' ORDER BY id")).map(x=>x.message).join('\n');
   assert.match(log2,/you set On hold on 2 element\(s\) of TEE: C-1, T-002/);assert.match(log2,/me cleared On hold on 2 element/);
+  // OVV checked per control number: ticking one row of a mark leaves the other control numbers of that mark alone.
+  await files.setFlag('live',{by:'me',code,element:'T-001',flag:'ovv',on:true,version:2});
+  const one=await files.setFlags('live',{by:'me',code,flag:'ovv',on:true,label:'T-001 · C-1',items:[{element:'C-1',version:0}]});
+  assert.deepEqual(one.items.map(x=>[x.element,x.on]),[['C-1',true]]);
+  const off=await files.setFlags('live',{by:'me',code,flag:'ovv',on:false,label:'T-001 · C-2',items:[{element:'C-2',version:0}]});
+  assert.equal(off.changed,1,'clearing a control number under an older tick on the mark is kept as its own record');
+  const f2=(await files.register('live',code)).flags;assert.equal(f2['C-1'].ovv.on,true);assert.equal(f2['C-2'].ovv.on,false);assert.equal(f2['T-001'].ovv.on,true,'the mark tick is not changed');
  }finally{await rm(root,{recursive:true,force:true});}
 });
 
@@ -215,7 +222,7 @@ test('moves: preview, move (logged, one batch), list of recent moves, move back;
  const {mkdtemp,mkdir,writeFile,rm}=await import('node:fs/promises'),{tmpdir}=await import('node:os'),{join}=await import('node:path'),{existsSync}=await import('node:fs');
  const {requiredRole}=await import('../auth.mjs');
  for(const p of ['/api/element-files/move','/api/element-files/move-preview','/api/element-files/move-undo','/api/element-files/moves','/api/element-files/move-folders'])assert.equal(requiredRole('POST',p),'Admin',p);
- assert.equal(requiredRole('GET','/api/element-files/register'),'Viewer');assert.equal(requiredRole('POST','/api/element-files/flag'),'Planner');
+ assert.equal(requiredRole('GET','/api/element-files/register'),'Viewer');assert.equal(requiredRole('POST','/api/element-files/flag'),'Planner');assert.equal(requiredRole('POST','/api/element-files/flags'),'Planner');
  const s=await seedPeople(await newStore()),code=(await s.catalog('live'))[0]?.[0];if(!code)return t.skip('no project in the fixture catalog');
  const root=await mkdtemp(join(tmpdir(),'ceg-moves-'));
  try{
@@ -360,4 +367,12 @@ test('Schedule: Location (plant) and Product Code beside the date, also for a fi
  const sch=(await createElementFiles(s).register('live',code)).schedule;
  assert.deepEqual(sch.extras,[{field:'location',label:'Location'},{field:'productCode',label:'Product Code'}]);
  assert.equal(sch.dates['FAB-01-29-0524'].location,'Lithko');
+});
+
+test('the list ticks OVV checked per control number, with an older tick on the mark as the fallback',async()=>{
+ const src=await (await import('node:fs/promises')).readFile(new URL('../public/elements.js',import.meta.url),'utf8');
+ assert.match(src,/const ovvOf=\(r,k\)=>flags\[k\]\?\.ovv\|\|flags\[r\.mark\]\?\.ovv;/);
+ assert.match(src,/api\('\/api\/element-files\/flags',\{code,flag:'ovv',on,label:t\.label,items:t\.keys\.map/);
+ assert.match(src,/vals:r=>\[ovvOn\(r\)\?'Yes':'No'\],html:r=>tickHtml\(r\)/);
+ assert.doesNotMatch(src,/'\/api\/element-files\/flag',\{code,element:m,flag:'ovv'/,'no tick on the whole mark any more');
 });
