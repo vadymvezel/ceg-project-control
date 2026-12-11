@@ -283,16 +283,17 @@ body.page-dialogs .chat-panes,body.page-dialogs .chat-panes.n1,body.page-dialogs
 .chat-pane .pane-spec:focus-visible{outline:2px solid var(--accent,#2f6fb3);outline-offset:2px}
 /* Element list: stage of each element (like the Product Schedule row colours), Comment (→ chat) and Note (stays) */
 /* Solid colours: the first column is sticky and must cover what scrolls under it */
-.element-list tr.stage-drawn td{background:#FCF8EA}
+.element-list tr.stage-drawn td{background:#FCF3DF}
 .element-list tr.stage-ukr td{background:#F1F2C4}
-.element-list tr.stage-usa td{background:#E3EEFA}
+.element-list tr.stage-usa td{background:#DDF1EC}
 .element-list tr.stage-hold td{background:#F9DEDB}
-.element-list tr.stage-jobuse td{background:#EAF6EE}
+.element-list tr.stage-jobuse td{background:#DCEFC9}
 .element-list tbody tr:hover td{background-image:linear-gradient(rgba(30,80,130,.045),rgba(30,80,130,.045))}
 .stage-chip{display:inline-block;font-size:10px;padding:3px 7px;border-radius:10px;white-space:nowrap;font-weight:600;background:rgba(120,135,155,.14);color:#5d6e82}
 .stage-chip.stage-drawn{background:rgba(214,170,40,.14);color:#86630a}
 .stage-chip.stage-ukr{background:rgba(150,160,30,.24);color:#5a5a10}
-.stage-chip.stage-usa{background:rgba(40,110,190,.16);color:#1f4f8a}
+.stage-chip.stage-usa{background:rgba(40,150,135,.16);color:#1d6458}
+.stage-chip.stage-usacheck{background:rgba(20,120,100,.26);color:#0f4f43}
 .stage-chip.stage-hold{background:rgba(196,60,60,.18);color:#9a2f2f}
 .stage-chip.stage-jobuse{background:rgba(50,150,80,.18);color:#2a6b3e}
 .element-list th small{font-weight:400;opacity:.7;text-transform:none}
@@ -630,10 +631,10 @@ main>header .avatar,.profile-menu .avatar{width:36px;height:36px;border-radius:1
 .element-list .hold-btn.on{background:#c94a42;border-color:#c94a42;color:#fff;font-weight:600}
 .element-list .hold-btn.some{background:#F9DEDB;border-color:#e0a39d;color:#9a2f2f}
 .element-list .hold-btn:disabled{opacity:.55;cursor:default}
-.element-list.tree .tree-row.stage-drawn td{background:#FCF8EA}
+.element-list.tree .tree-row.stage-drawn td{background:#FCF3DF}
 .element-list.tree .tree-row.stage-ukr td{background:#F1F2C4}
-.element-list.tree .tree-row.stage-usa td{background:#E3EEFA}
-.element-list.tree .tree-row.stage-jobuse td{background:#EAF6EE}
+.element-list.tree .tree-row.stage-usa td{background:#DDF1EC}
+.element-list.tree .tree-row.stage-jobuse td{background:#DCEFC9}
 .element-list.tree .tree-row.stage-hold td{background:#F9DEDB}
 
 /* A minimised project window waits above a minimised element window when both are down */

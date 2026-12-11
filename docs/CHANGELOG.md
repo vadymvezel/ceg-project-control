@@ -2,6 +2,15 @@
 
 Newest first. Each entry says what changed for users, then technical notes.
 
+## 2026-12-11 — USA checked, and the row colour follows the PDF column
+- **USA checked:** a PDF in *In USA* whose element Zoho marks Checked USA (not yet Job use) now shows **USA checked** in the PDF column, between In USA and Job use. Its row keeps the In USA colour; only its chip is a deeper green-teal. It can be filtered like the other statuses.
+- The row colour now follows the PDF column (the folders are where the status lives), so an *In USA* PDF no longer sits on a yellow Checked UKR row. Zoho's stage colours a row only when it has no PDF. The In USA chip is mint like its row instead of blue.
+- Technical: `usaChecked()` in `public/element-columns.js`; `stageTint` in `public/elements.js`. Tests in `tests/element-window.test.mjs`.
+
+## 2026-12-11 — status colours agreed
+- The row colours of the element list are settled: Drawn sand #FCF3DF, Checked UKR olive #F1F2C4, **In USA mint #DDF1EC** (the pale blue merged with the app's own blue), **Job use green #DCEFC9**, On hold red #F9DEDB.
+- Technical: `public/studio.css`, flat rows and tree group rows. Test in `tests/element-window.test.mjs`.
+
 ## 2026-12-11 — the element list keeps its sort
 - The sort of the element list (e.g. Shop Card to L/T ▲) is kept when you leave the window or reload the page, for production and Plates separately.
 - Technical: saved as `elementList.sort.{production,plates}` in the user's preferences; `cleanElementView` keeps it. Test in `tests/prefs.test.mjs`.

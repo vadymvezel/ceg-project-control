@@ -3,7 +3,7 @@ import {createSheetView} from './sheets.js';
 import {withFolderStages} from './project-info-data.js';
 import {matchElementCategories,elementStage,elementReady,excelCategories} from './project-data.js';
 import {controlKey} from './element-files.js';
-import {filterByColumns,columnValues,activeRule,addTerm,sortRows,nextSort,folderLocations,isRedmark,categoryNav,extraHeaders,typeHeader,assignKey,treeGroups,modellersOf,geometryExtras,submittalHeader,submittalList,rowsOfSubmittal,orderColumns,viewKey,controlGroups,submittalShort} from './element-columns.js';
+import {usaChecked,filterByColumns,columnValues,activeRule,addTerm,sortRows,nextSort,folderLocations,isRedmark,categoryNav,extraHeaders,typeHeader,assignKey,treeGroups,modellersOf,geometryExtras,submittalHeader,submittalList,rowsOfSubmittal,orderColumns,viewKey,controlGroups,submittalShort} from './element-columns.js';
 import {moveInOrder} from './chat-order.js';
 const isRedmarkPath=path=>isRedmark({dir:String(path||'').split('/').slice(0,-1).join('/')});
 const escape=value=>String(value??'').replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
@@ -20,7 +20,7 @@ export function controlRanges(list){const out=[];let a=null,b=null;const flush=(
 // PDF folder status → the colour of the same stage in Zoho.
 // User format: all categories, with a view of its own (columns, their order, filters, grouping, sort) kept for you.
 const USER_FORMAT='@user';
-const pdfTint={drawn:'drawn',ukr:'ukr',ready:'ukr',redmarks:'usa',inusa:'usa',jobuse:'jobuse',onhold:'hold',folder:'none'};
+const pdfTint={drawn:'drawn',ukr:'ukr',ready:'ukr',redmarks:'usa',inusa:'usa',usachecked:'usa',jobuse:'jobuse',onhold:'hold',folder:'none'};
 // Columns hidden until shown (Show geometry, or the Columns menu). Kept in this browser, like Product Schedule's column-visibility.json.
 const geometry=['depth','width','length','weight'],defaultHidden=['group',...geometry],hiddenKey='ceg.elementColumns.hidden';
 // Column order (drag a heading left or right), per list (Mark list / Plates), kept in this browser like hidden columns.
@@ -168,6 +168,7 @@ export function createElementDialog({api,getMode,formatDate,onOpenChat,canMove=(
    if(kind==='plates')return plateRows().map(r=>({mark:r.mark,controlNos:[],dates:[],keys:[assignKey(r.mark,'')],type:'',count:r.count,group:r.category,catId:'excel:'+(String(r.category||'').trim()||'—'),description:r.description,extra:r.extra||{},pdf:r.pdf,histories:[],zoho:zohoByKey.get(keyOf(r.mark))||null}));
    if(!excel)return data.items.map(item=>({mark:markOf(item),controlNos:[],group:item.category,catId:item.categoryId,zoho:item,pdf:null,histories:[]}));
    const rows=prodRows().map(r=>({mark:r.mark,controlNos:r.controlNo?[r.controlNo]:[],dates:datesOf(r.controlNo?[r.controlNo]:[]),keys:[assignKey(r.mark,r.controlNo)],type:typeHead?r.extra?.[typeHead]||'':'',count:r.count,group:r.category,catId:'excel:'+(String(r.category||'').trim()||'—'),depth:r.depth,width:r.width,length:r.length,weight:r.weight,extra:r.extra||{},pdf:r.pdf,histories:r.history?.length?[r.history]:[],zoho:zohoByKey.get(keyOf(r.mark))||null}));
+   for(const x of rows)x.pdf=usaChecked(x.pdf,x.zoho);
    if(!grouped)return rows;
    const byMark=new Map();
    for(const r of rows){const g=byMark.get(r.mark);if(!g){byMark.set(r.mark,{...r,controlNos:[...r.controlNos],dates:[...r.dates],keys:[...r.keys],histories:[...r.histories],pieces:1});continue;}
@@ -180,7 +181,7 @@ export function createElementDialog({api,getMode,formatDate,onOpenChat,canMove=(
   // Compact cells: one line per row. Zoho tasks, who ticked, who wrote a note and when are in the hint (hover).
   const stageHtml=z=>{if(!z)return '<span class="muted">Not in Zoho</span>';const stage=elementStage(z),tasks=z.steps.map(step=>`${step.name}: ${step.status}`).join('\n');
    return `<span class="stage-chip stage-${stage.key}" title="${escape(tasks||'No Zoho tasks')}">${escape(stage.label)}</span>`;};
-  const pdfHtml=p=>p?`<span class="stage-chip stage-${pdfTint[p.status]||'none'}">${escape(p.label)}</span>${p.duplicate?' <span class="pdf-dup" title="PDFs of this mark lie in more than one folder at the same stage, or in two element folders">⚠ Duplicate</span>':''}`:`<span class="muted">${drawings.available?'No PDF':'—'}</span>`;
+  const pdfHtml=p=>p?`<span class="stage-chip stage-${p.status==='usachecked'?'usacheck':pdfTint[p.status]||'none'}">${escape(p.label)}</span>${p.duplicate?' <span class="pdf-dup" title="PDFs of this mark lie in more than one folder at the same stage, or in two element folders">⚠ Duplicate</span>':''}`:`<span class="muted">${drawings.available?'No PDF':'—'}</span>`;
   // File location: only the folder of each PDF (Drawn, Redmarks…), once per folder; the folder with the freshest file is bold.
   // A folder opens its newest PDF; the hint shows the full path, the date and how many PDFs the folder has.
   function locationHtml(p){const list=p?folderLocations(p.locations):[];if(!list.length)return `<span class="muted">${p?'Only redmarks':'—'}</span>`;
@@ -274,7 +275,8 @@ export function createElementDialog({api,getMode,formatDate,onOpenChat,canMove=(
    const k=viewKey(code,kind,category);if(k!==filtersKey){filtersKey=k;filters=JSON.parse(JSON.stringify(view.filters[k]||{}));}};
   const saveHidden=()=>{if(category===USER_FORMAT)view.user.hidden=[...hidden];else view.hidden=[...hidden];saveView();};
   const onHold=r=>(r.keys||[]).some(k=>flags[k]?.hold?.on);
-  function stageTint(r){const s=r.zoho?elementStage(r.zoho).key:'none';return s!=='none'?s:r.pdf?pdfTint[r.pdf.status]||'none':'none';}
+  // The row colour follows the PDF column (the folders are where the status lives); Zoho's stage only without a PDF.
+  function stageTint(r){const p=r.pdf?pdfTint[r.pdf.status]||'none':'none';if(p!=='none')return p;return r.zoho?elementStage(r.zoho).key:'none';}
   // On hold (the button of the row, or its PDF in an On hold folder) is red; otherwise the stage colour.
   function rowTint(r){return onHold(r)?'hold':stageTint(r);}
   // A group (type or mark) is coloured only when all its control numbers have the same status (or are all on hold);

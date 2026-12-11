@@ -156,3 +156,10 @@ export function rowsOfSubmittal(rows,head,value){
  if(!head||value==null)return rows||[];const want=new Set(Array.isArray(value)?value:[value]);if(!want.size)return rows||[];
  return (rows||[]).filter(r=>want.has(submittalOf(r,head)));
 }
+
+// USA checked: a PDF in the In USA folder whose element Zoho marks Checked USA (and not yet Job use) shows as "USA checked",
+// a step of its own between In USA and Job use.
+export function usaChecked(pdf,zoho){
+ if(!pdf||pdf.status!=='inusa'||!zoho?.checkedUsa||zoho.jobUse)return pdf;
+ return {...pdf,status:'usachecked',label:'USA checked'};
+}

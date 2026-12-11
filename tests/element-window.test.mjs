@@ -33,3 +33,25 @@ test('chat list: the + of a sub-channel and of a project is not covered by anoth
  assert.match(css,/\.chat-nav \.chat-subrow>\.chat-add\[data-prod\]\{right:70px\}/,'+ (element channels) left of the 📌');
  assert.match(css,/\.chat-nav \.chat-grow>\.chat-add\[data-members\]\{right:70px\}/,'Members left of the project +');
 });
+
+test('element list: the agreed status colours, In USA not blue',()=>{
+ const css=readFileSync(new URL('../public/studio.css',import.meta.url),'utf8');
+ for(const [stage,hex] of [['drawn','#FCF3DF'],['ukr','#F1F2C4'],['usa','#DDF1EC'],['jobuse','#DCEFC9'],['hold','#F9DEDB']])
+  assert.match(css,new RegExp(`tr\\.stage-${stage} td\\{background:${hex}\\}`),stage);
+});
+
+test('element list: USA checked is its own step after In USA',async()=>{
+ const {usaChecked}=await import('../public/element-columns.js');
+ const pdf={status:'inusa',label:'In USA'};
+ assert.deepEqual(usaChecked(pdf,{checkedUsa:true}),{status:'usachecked',label:'USA checked'});
+ assert.equal(usaChecked(pdf,{checkedUsa:false}),pdf,'not checked yet');
+ assert.equal(usaChecked(pdf,{checkedUsa:true,jobUse:true}),pdf,'Job use is further');
+ assert.equal(usaChecked({status:'drawn',label:'Drawn'},{checkedUsa:true}).status,'drawn','only a PDF in In USA');
+ assert.equal(usaChecked(null,{checkedUsa:true}),null);
+ const css=readFileSync(new URL('../public/studio.css',import.meta.url),'utf8');
+ assert.match(css,/\.stage-chip\.stage-usacheck\{/,'USA checked has its own chip');
+ assert.doesNotMatch(css,/tr\.stage-usacheck/,'its row keeps the In USA colour');
+ const js=readFileSync(new URL('../public/elements.js',import.meta.url),'utf8');
+ assert.match(js,/function stageTint\(r\)\{const p=r\.pdf/,'the row colour follows the PDF column first');
+});
+
