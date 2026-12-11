@@ -2,6 +2,10 @@
 
 Newest first. Each entry says what changed for users, then technical notes.
 
+## 2026-12-11 — the element list keeps its sort
+- The sort of the element list (e.g. Shop Card to L/T ▲) is kept when you leave the window or reload the page, for production and Plates separately.
+- Technical: saved as `elementList.sort.{production,plates}` in the user's preferences; `cleanElementView` keeps it. Test in `tests/prefs.test.mjs`.
+
 ## 2026-12-11 — the + for sub-channels can be clicked again
 - **Fix:** in the chat list the 📌 of a sub-channel (Tickets…) lay exactly over its **+** (add element channels: DT's, Walls…), so sub-channels could not be added there; on a project row the Members button lay under its **+**. Each button now has its own place.
 - Technical: `.chat-subrow>.chat-add[data-prod]` and `.chat-grow>.chat-add[data-members]` move left in `public/studio.css`. Test in `tests/element-window.test.mjs`.

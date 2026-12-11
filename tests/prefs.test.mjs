@@ -58,3 +58,9 @@ test('element list view: hidden and moved columns and the filters of each catego
  await prefs.set('w:olena','elementList',{user:{group:'nonsense',sort:{key:'x',dir:'up'}}});
  assert.deepEqual((await prefs.get('w:olena')).elementList.user,{order:{}});
 });
+test('element list: the sort of each list is kept, nonsense dropped',async()=>{
+ const {cleanElementView}=await import('../public/element-columns.js');
+ assert.deepEqual(cleanElementView({sort:{production:{key:'shop',dir:'asc'},plates:{key:null,dir:'desc'},x:{key:'a',dir:'asc'}}}).sort,{production:{key:'shop',dir:'asc'},plates:{key:null,dir:'desc'}});
+ assert.equal(cleanElementView({sort:{production:{key:'shop',dir:'up'}}}).sort,undefined);
+});
+

@@ -113,6 +113,9 @@ export function cleanElementView(v){
   if(Object.keys(f).length)out.filters[String(key).slice(0,200)]=f;}
  // The grouping of the list (No grouping, one row per mark, Mark → control no., Type → Mark → control no.).
  if(['','mark','type','marks'].includes(v.group))out.group=v.group;
+ // The sort of each list (production, plates), kept when the window is closed or the page reloaded.
+ const okSort=x=>x&&typeof x==='object'&&(x.key==null||str(x.key))&&['asc','desc'].includes(x.dir);
+ for(const k of ['production','plates'])if(okSort(v.sort?.[k])){out.sort??={};out.sort[k]={key:v.sort[k].key==null?null:str(v.sort[k].key),dir:v.sort[k].dir};}
  // User format (a view of its own over all categories): hidden columns, their order, grouping and sort.
  const u=v.user;if(u&&typeof u==='object'&&!Array.isArray(u)){const user={order:{}};if(u.hidden!=null)user.hidden=list(u.hidden);
   for(const k of ['production','plates'])if(Array.isArray(u.order?.[k]))user.order[k]=list(u.order[k]);
