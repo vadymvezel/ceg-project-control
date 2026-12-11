@@ -37,7 +37,9 @@ export function createElementDialog({api,getMode,formatDate,onOpenChat,canMove=(
  const dialog=document.querySelector('#elementDialog'),body=document.querySelector('#elementBody'),source=document.querySelector('#elementSource'),sourceToggle=document.querySelector('#elementSourceToggle'),footer=document.querySelector('#elementFooter');
  // The sources (Zoho, Excel files, PDF folders) open from a button in the head, so the head stays low.
  const showSource=on=>{source.hidden=!on;sourceToggle?.setAttribute('aria-expanded',String(on));sourceToggle?.classList.toggle('on',on);};
- if(sourceToggle)sourceToggle.onclick=e=>{e.stopPropagation();showSource(source.hidden);};
+ // Opening the sources also reads the PDF folders again, so a PDF moved on the share shows without reopening the window.
+ let refreshPdfs=null;
+ if(sourceToggle)sourceToggle.onclick=e=>{e.stopPropagation();const open=source.hidden;showSource(open);if(open)refreshPdfs?.();};
  dialog.addEventListener('click',e=>{if(!source.hidden&&!source.contains(e.target)&&e.target!==sourceToggle)showSource(false);});
  dialog.addEventListener('keydown',e=>{if(e.key==='Escape'&&!source.hidden){e.preventDefault();showSource(false);}});
  document.querySelector('#closeElements').onclick=()=>{dock.hidden=true;dialog.close();};let sequence=0,sheetView=null;
@@ -415,7 +417,8 @@ export function createElementDialog({api,getMode,formatDate,onOpenChat,canMove=(
   }
   // ── Moving PDFs (Admin): pick the PDFs, the folder, see what would happen, then move; recent moves can be moved back ──
   let shownItems=[];
-  async function reloadRegister(){try{const r=await api('/api/element-files/register?code='+q);reg=r;Object.assign(flags,r.flags||{});Object.assign(drawings,r.drawings||{});for(const x of [...reg.rows,...plateRows()])if(x.pdf)x.pdf.mark=x.mark;}catch{}render();}
+  async function reloadRegister(fresh=false){try{const r=await api('/api/element-files/register?code='+q+(fresh?'&fresh=1':''));reg=r;Object.assign(flags,r.flags||{});Object.assign(drawings,r.drawings||{});for(const x of [...reg.rows,...plateRows()])if(x.pdf)x.pdf.mark=x.mark;}catch{}render();}
+  refreshPdfs=async()=>{sourceToggle?.classList.add('busy');try{await reloadRegister(true);}finally{sourceToggle?.classList.remove('busy');}};
   // The status switch of each PDF (Drawn | Ready | In USA | Job use): choosing another status moves the PDF to that
   // folder of its element folder. A PDF of the same name already there is shown under the row with both files' time and
   // size, a compare (overlay) button and Replace; the old one then goes to the Void folder. Moves can be moved back.

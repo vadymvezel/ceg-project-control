@@ -2,6 +2,10 @@
 
 Newest first. Each entry says what changed for users, then technical notes.
 
+## 2026-12-11 — Sources re-reads the PDF folders
+- Pressing **ⓘ Sources** in the element window now also reads the project's PDF folders again, so a PDF moved on the share (Drawn → In USA…) shows its new status without closing and reopening the window. The button dims while it reads.
+- Technical: `GET /api/element-files/register?fresh=1` skips the one-minute scan cache (a fresh scan at most every 2 s, to spare the share). Still read only. Test in `tests/element-files.test.mjs`.
+
 ## 2026-12-11 — USA checked, and the row colour follows the PDF column
 - **USA checked:** a PDF in *In USA* whose element Zoho marks Checked USA (not yet Job use) now shows **USA checked** in the PDF column, between In USA and Job use. Its row keeps the In USA colour; only its chip is a deeper green-teal. It can be filtered like the other statuses.
 - The row colour now follows the PDF column (the folders are where the status lives), so an *In USA* PDF no longer sits on a yellow Checked UKR row. Zoho's stage colours a row only when it has no PDF. The In USA chip is mint like its row instead of blue.

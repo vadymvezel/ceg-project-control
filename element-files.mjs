@@ -93,7 +93,7 @@ export function createElementFiles(store,{projectsRoot=process.env.CEG_DRAWINGS_
   // The element list of a project as Product Schedule shows it: the rows of the Active Production Excel with the mark
   // history over all its files (same control number, another mark), the PDFs found for each mark in ~Production and
   // the manual ticks. null rows when no Production Excel is added yet.
-  async register(mode,code){await known(mode,code);
+  async register(mode,code,{fresh=false}={}){await known(mode,code);
    const files=await db.all("SELECT id,name,status,rows_json FROM element_files WHERE code=? AND kind='production' AND status<>'inactive' ORDER BY id",code);
    const active=files.find(f=>f.status==='active');
    const flags={};for(const r of await db.all('SELECT element,flag,value,updated_by,updated_at,version FROM element_flags WHERE code=? ORDER BY element,flag',code))(flags[r.element]??={})[r.flag]={on:!!Number(r.value),by:r.updated_by,at:r.updated_at,version:Number(r.version)};
@@ -102,7 +102,7 @@ export function createElementFiles(store,{projectsRoot=process.env.CEG_DRAWINGS_
    const rows=JSON.parse(active.rows_json),history=markHistories(files.map(f=>JSON.parse(f.rows_json)));
    const last=files.length>1?JSON.parse(files[files.length-2].rows_json):[];
    const now=new Set(rows.map(r=>r.controlNo).filter(Boolean)),removed=files[files.length-1]===active?last.filter(r=>r.controlNo&&!now.has(r.controlNo)&&!isPlaceholderMark(r.mark)).length:0;
-   const drawings=await api.drawings(code);
+   const drawings=await api.drawings(code,{fresh});
    const pdf=drawings.available?matchDrawings(rows.map(r=>r.mark),drawings.files):{};
    // Plates (embeds): the Active Plates Excel, each mark with its PDFs from the plates folder of ~Production (~Plates).
    const plateFiles=drawings.available?platesOnly(drawings.files):[],platePdf=plateFile&&plateFiles.length?matchDrawings(plateFile.rows.map(r=>r.mark),plateFiles):{};
@@ -121,8 +121,9 @@ export function createElementFiles(store,{projectsRoot=process.env.CEG_DRAWINGS_
    const label=f.columns.find(c=>c.field==='date')?.header||'Date',tail=h=>String(h).includes('.')?String(h).slice(String(h).lastIndexOf('.')+1):String(h);
    const extras=scheduleExtraFields.map(([field])=>f.columns.find(c=>c.field===field)).filter(Boolean).map(c=>({field:c.field,label:tail(c.header).trim()||c.field}));
    return {file:{id:files[i].id,name:files[i].name},label,extras,dates:scheduleDates(f.rows,prev)};},
-  // The drawing PDFs of a project (cached for a minute). Read only: nothing is ever written to the share.
-  async drawings(code){const hit=scans.get(code);if(hit&&Date.now()-hit.time<60000)return hit;
+  // The drawing PDFs of a project (cached for a minute; fresh reads the folders again, at most every 2 s). Read only:
+  // nothing is ever written to the share.
+  async drawings(code,{fresh=false}={}){const hit=scans.get(code);if(hit&&Date.now()-hit.time<(fresh?2000:60000))return hit;
    const where=await roots();let dir=null;try{dir=await productionFolder(where,code);}catch{}
    const result=dir?{available:true,dir,files:await scanDrawings(dir),at:new Date().toISOString(),time:Date.now()}:{available:false,reason:where.length?`No ~Production folder of ${code} was found under ${where.join(' or ')}.`:'No project folders are set (Zoho connection page → Project folders).',files:[],time:Date.now()};
    scans.set(code,result);return result;},

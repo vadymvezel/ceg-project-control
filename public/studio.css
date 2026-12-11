@@ -656,3 +656,6 @@ html[data-theme="dark"] .chat .m-bubble p .dlg-mention,html[data-theme="dark"] .
 .chat-nav .chat-subrow>.chat-add[data-prod]{right:70px}
 .chat-nav .chat-grow>.chat-add[data-members]:not(:hover):not(:focus-visible){opacity:0}
 .chat-nav .chat-grow:hover>.chat-add[data-members],.chat-nav .chat-grow:focus-within>.chat-add[data-members]{opacity:1}
+
+/* Sources reads the PDF folders again: the button dims while it does. */
+.source-toggle.busy{opacity:.6;cursor:progress}

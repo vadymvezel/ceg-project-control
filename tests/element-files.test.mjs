@@ -285,6 +285,11 @@ test('project folders: an Admin sets them in the app (logged, 409 on a stale ver
   assert.equal(r.source,'saved');assert.equal(r.version,1);assert.equal(r.updatedBy,'you');
   assert.deepEqual(r.folders.map(f=>f.ok),[true,false,true],'each folder: found or not');
   assert.equal((await files.drawings(code)).dir,join(finished,code+' Test','~Production'),'a project in the second folder is found');
+  // A PDF added on the share: the cached scan does not see it, a fresh one (Sources) does, at most every 2 s.
+  const count=async o=>(await files.drawings(code,o)).files.length,before=await count();
+  await writeFile(join(finished,code+' Test','~Production','TEE','Drawn','T-002.pdf'),'%PDF');
+  assert.equal(await count(),before,'cached for a minute');assert.equal(await count({fresh:true}),before,'not again within 2 s');
+  await new Promise(r=>setTimeout(r,2100));assert.equal(await count({fresh:true}),before+1,'Sources reads the folders again');
   await assert.rejects(files.saveProjectFolders({by:'master',folders:[progress],version:0}),e=>e.status===409);
   await assert.rejects(files.saveProjectFolders({by:'you',folders:['relative'],version:1}),/full path/);
   await assert.rejects(files.saveProjectFolders({by:'you',folders:[],version:1}),/at least one/);
