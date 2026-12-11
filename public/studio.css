@@ -648,3 +648,10 @@ html[data-theme="dark"] .window-dock-icon{color:#69D3FD}
 html[data-theme="dark"] .window-dock-close{border-left-color:#345971!important;color:#9AB5CB!important}
 /* @mentions in chat bubbles stay readable on the dark theme */
 html[data-theme="dark"] .chat .m-bubble p .dlg-mention,html[data-theme="dark"] .dlg-mention{background:rgba(255,196,60,.20);color:#FFD77A}
+
+/* Buttons that shared one place: the Members button of a project sat under its "+", and the 📌 of a sub-channel covered
+   its "+" (add element channels: DT's, Walls…). Each now has its own place, right to left: actions, 📌 or +, the other. */
+.chat-nav .chat-grow>.chat-add[data-members]{right:70px}
+.chat-nav .chat-subrow>.chat-add[data-prod]{right:70px}
+.chat-nav .chat-grow>.chat-add[data-members]:not(:hover):not(:focus-visible){opacity:0}
+.chat-nav .chat-grow:hover>.chat-add[data-members],.chat-nav .chat-grow:focus-within>.chat-add[data-members]{opacity:1}

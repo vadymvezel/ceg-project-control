@@ -27,3 +27,9 @@ test('minimised windows share one bar side by side; @mentions readable on the da
  assert.match(css,/\.window-docks\{position:fixed;[^}]*display:flex;gap:10px/);assert.doesNotMatch(css,/\.window-dock\{position:fixed/,'a bar is not placed on its own');
  assert.match(css,/html\[data-theme="dark"\] \.chat \.m-bubble p \.dlg-mention[^{]*\{background:rgba\(255,196,60,\.20\);color:#FFD77A\}/);
 });
+
+test('chat list: the + of a sub-channel and of a project is not covered by another button',()=>{
+ const css=readFileSync(new URL('../public/studio.css',import.meta.url),'utf8');
+ assert.match(css,/\.chat-nav \.chat-subrow>\.chat-add\[data-prod\]\{right:70px\}/,'+ (element channels) left of the 📌');
+ assert.match(css,/\.chat-nav \.chat-grow>\.chat-add\[data-members\]\{right:70px\}/,'Members left of the project +');
+});

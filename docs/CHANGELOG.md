@@ -2,6 +2,10 @@
 
 Newest first. Each entry says what changed for users, then technical notes.
 
+## 2026-12-11 — the + for sub-channels can be clicked again
+- **Fix:** in the chat list the 📌 of a sub-channel (Tickets…) lay exactly over its **+** (add element channels: DT's, Walls…), so sub-channels could not be added there; on a project row the Members button lay under its **+**. Each button now has its own place.
+- Technical: `.chat-subrow>.chat-add[data-prod]` and `.chat-grow>.chat-add[data-members]` move left in `public/studio.css`. Test in `tests/element-window.test.mjs`.
+
 ## 2026-12-11 — a downloaded Cliq bundle opens on another CEG One
 - **Fix:** **Download** of a Cliq bundle saved the bundle as one long text instead of the bundle itself, so **Open a bundle** on another CEG One (development) said it was not a Cliq bundle. It now downloads as it was read.
 - Technical: `/api/cliq/bundle/download` hands the bundle to `send()`, which writes the JSON once (`server.mjs`). Test in `tests/http.test.mjs`.
