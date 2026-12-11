@@ -2,6 +2,11 @@
 
 Newest first. Each entry says what changed for users, then technical notes.
 
+## 2026-12-11 — Modeller from the PDF when nobody was assigned
+- **Modeller column:** where nobody was assigned, the list now shows who saved the mark's drawn PDF, in a dashed chip marked **PDF** (the Windows account that owns the file on the projects share: the modeller who printed it). Checker copies (UKR Redmarks, Redmarks, `_OOZ`) are not used; a folder without a stage such as "Sent to Tindall" only when there is nothing else. It is only shown: nothing is assigned, it is not in Tickets and nobody gets a message. **Assign…** still sets the modeller, and an assigned one always wins. The Modeller filter and the plan labels show it too.
+- If a PDF was copied (not moved) into the folder by someone else, that person is shown.
+- Technical: new `pdf-owners.mjs` (owners through one PowerShell process, remembered by path and time; a first read waits at most 4 s and finishes in the background), `drawnFile` in `drawings.mjs`, `drawnBy` on each PDF in `element-files.mjs` `register`, `people.byAccount`, `modellersWithPdf` in `public/element-columns.js`, `.modeller-cell.from-pdf`. Tests in `tests/pdf-owners.test.mjs`.
+
 ## 2026-12-11 — OVV checked is ticked per control number
 - **OVV checked:** a tick in the Mark list now marks only its own row (control number); before, it ticked every row of the same mark. Ticks set earlier on a whole mark still show on its rows until a row is ticked or cleared on its own. In a list grouped by mark, the tick of a mark row sets all of its control numbers.
 - Technical: `public/elements.js` (`ovvOf`, `ovvOn`, per-row `tickHtml`, sent through `/api/element-files/flags` with the row's keys, like On hold). Tests in `tests/element-files.test.mjs`.

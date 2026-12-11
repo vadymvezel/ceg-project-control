@@ -44,6 +44,8 @@ export function createPeople(store){
   list:async()=>(await db.all(`SELECT ${COLS} FROM people ORDER BY name`)).map(shape),
   has:async id=>!!(await db.get('SELECT 1 x FROM people WHERE id=?',String(id||''))),
   name:async id=>{const r=await db.get('SELECT name,display_name FROM people WHERE id=?',String(id||''));return r?r.display_name||r.name:id;},
+  // The person behind a sign-in account ("windows:ceg-ukr\\osm"), or null.
+  async byAccount(account){return shape(await db.get(`SELECT ${COLS} FROM people WHERE LOWER(account)=LOWER(?) ORDER BY id`,String(account||'')))||null;},
   // The person an @handle (or their original id) points to: @vadim and @ovv are both the same person after a rename.
   async byHandle(h){const k=String(h||'').toLowerCase();return shape(await db.get(`SELECT ${COLS} FROM people WHERE id=? OR handle=? ORDER BY id`,k,k));},
   // Administrator: the name shown everywhere and the @handle used in mentions and Task@. Empty name = the sign-in name.

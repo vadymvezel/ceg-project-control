@@ -94,6 +94,12 @@ export function treeGroups(rows,top){
  const t=new Map();for(const r of rows){const k=top(r)||'—';if(!t.has(k))t.set(k,[]);t.get(k).push(r);}
  return [...t].sort((a,b)=>natural.compare(a[0],b[0])).map(([name,rows])=>({key:'t:'+name,name,rows,marks:byMark(rows)}));
 }
+// The modellers of rows: the people assigned, and for control numbers nobody was assigned, who saved the mark's drawn
+// PDF (pdf.drawnBy, the Windows owner of the file). Those are shown apart and never go to Tickets.
+// {names:[assigned], pdf:[from the PDF], none: control numbers with neither}.
+export function modellersWithPdf(rows,assignments){const names=new Set(),pdf=new Set();let none=0;
+ for(const r of rows||[])for(const k of r.keys||[]){const a=assignments?.[k];if(a){names.add(a.toName||a.to);continue;}const d=r.pdf?.drawnBy;if(d)pdf.add(d.name||d.login);else none++;}
+ return {names:[...names].sort(),pdf:[...pdf].sort(),none};}
 // Who has these control numbers: {names:[…unique], none:count without a modeller}.
 export function modellersOf(keys,assignments){const names=new Set();let none=0;for(const k of keys){const a=assignments?.[k];if(a)names.add(a.toName||a.to);else none++;}return {names:[...names].sort(),none};}
 

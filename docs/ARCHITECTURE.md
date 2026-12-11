@@ -60,6 +60,8 @@ Comments are kept per section (`erection:<stage>`, `phase:<id>`, `masters`, `pro
 
 `activity.mjs` looks at the ~Production folder of every project with an Active Production Excel every 10 minutes (and when the tab is opened after 2 minutes without a look), through `element-files.mjs` → `drawings.mjs`, read only. `drawing_seen` keeps each PDF last seen (path, mark, status, size, time); the difference with the new look is written to `drawing_events`: **new** (a mark of the Excel whose PDF appears for the first time), **updated** (a PDF in Drawn or UKR Redmarks replaced, or another file added for a known mark), **checked** (a new PDF of the mark in UKR Redmarks, a second check too; the checker is the "_OOM" at the end of the name). The first look at a project only records a baseline (meta `activity.baseline.<code>`). Who drew comes from Zoho time logs (most minutes on the element's root task and subtasks, checking subtasks left out). `GET /api/activity?days=&code=`; the page is `public/news.js` (tab key `news`, closable in Users & access).
 
+**Who drew a mark by its PDF.** `pdf-owners.mjs` reads the Windows owner of each mark's drawn PDF (`drawnFile` in `drawings.mjs`: not a checker copy; Drawn, Ready, In USA, Job use, then a folder without a stage; the oldest) through one PowerShell process, remembered by path and time. `register` puts it on the mark's PDF as `drawnBy {login, id, name}` (the person whose sign-in account is `windows:<domain\login>`). The list shows it in Modeller only where nobody was assigned, as a dashed chip marked PDF; it is never stored as an assignment, so it is never in Tickets and nobody gets a message.
+
 ## Data
 
 | Table | Content | Source |

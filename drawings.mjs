@@ -85,6 +85,14 @@ export function matchDrawings(marks,files){
  }
  return result;
 }
+// The PDF that tells who drew a mark: not a checker's copy (UKR Redmarks, Redmarks, "_OOZ" at the end); the earliest
+// stage first (Drawn, Ready, In USA, Job use; a folder that says no stage, such as "Sent to Tindall", last), then the
+// oldest. null when there is none.
+const drawnOrder=['drawn','ready','inusa','jobuse','onhold','folder'];
+export function drawnFile(locations){
+ const list=(locations||[]).filter(l=>drawnOrder.includes(l.status)&&!l.checker);
+ return list.sort((a,b)=>drawnOrder.indexOf(a.status)-drawnOrder.indexOf(b.status)||String(a.modified||'').localeCompare(String(b.modified||''))||a.path.localeCompare(b.path))[0]||null;
+}
 // A PDF path inside the folder, checked so nothing outside ~Production (or not a PDF) can be read.
 export function safePdfPath(dir,rel){
  const full=resolve(dir,String(rel||'').replace(/\//g,sep));

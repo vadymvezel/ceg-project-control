@@ -4,7 +4,7 @@ import {createPlanView} from './plan-view.js';
 import {withFolderStages} from './project-info-data.js';
 import {matchElementCategories,elementStage,elementReady,excelCategories} from './project-data.js';
 import {controlKey} from './element-files.js';
-import {usaChecked,filterByColumns,columnValues,activeRule,addTerm,sortRows,nextSort,folderLocations,isRedmark,categoryNav,extraHeaders,typeHeader,assignKey,treeGroups,modellersOf,geometryExtras,submittalHeader,submittalList,rowsOfSubmittal,orderColumns,viewKey,controlGroups,submittalShort} from './element-columns.js';
+import {usaChecked,filterByColumns,columnValues,activeRule,addTerm,sortRows,nextSort,folderLocations,isRedmark,categoryNav,extraHeaders,typeHeader,assignKey,treeGroups,modellersOf,modellersWithPdf,geometryExtras,submittalHeader,submittalList,rowsOfSubmittal,orderColumns,viewKey,controlGroups,submittalShort} from './element-columns.js';
 import {moveInOrder} from './chat-order.js';
 const isRedmarkPath=path=>isRedmark({dir:String(path||'').split('/').slice(0,-1).join('/')});
 const escape=value=>String(value??'').replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
@@ -216,9 +216,12 @@ export function createElementDialog({api,getMode,formatDate,onOpenChat,canMove=(
   // A modeller cell (one row or a whole group): who has it, or + Assign; a click opens the list of people.
   const target=(rows,label)=>{const items=[],seen=new Set();for(const r of rows)for(const k of r.keys||[])if(!seen.has(k)){seen.add(k);items.push({key:k,mark:r.mark,version:assignments[k]?.version||0});}
    targets.push({items,label,marks:[...new Set(rows.map(r=>r.mark))],category:rows[0]?.group||''});return targets.length-1;};
-  const modellerHtml=(rows,label)=>{const keys=rows.flatMap(r=>r.keys||[]),m=modellersOf(keys,assignments),i=target(rows,label);
-   const text=!m.names.length?'<span class="muted">+ Assign</span>':m.names.length===1&&!m.none?escape(m.names[0]):`Mixed · ${escape(m.names.join(', '))}${m.none?` · ${m.none} free`:''}`;
-   return `<button type="button" class="modeller-cell${m.names.length?' set':''}" data-assign="${i}" title="Modeller of ${escape(label)} (${keys.length} control no.) — click to choose">${text}</button>`;};
+  // Nobody assigned but the drawn PDF was saved by someone: that person, in a dashed chip marked "PDF" (not in Tickets).
+  const modellerHtml=(rows,label)=>{const keys=rows.flatMap(r=>r.keys||[]),m=modellersWithPdf(rows,assignments),i=target(rows,label);
+   const onlyPdf=!m.names.length&&m.pdf.length===1&&!m.none,all=[...m.names.map(escape),...m.pdf.map(n=>`${escape(n)} <small>PDF</small>`)];
+   const text=!all.length?'<span class="muted">+ Assign</span>':onlyPdf?`${escape(m.pdf[0])} <small>PDF</small>`:m.names.length===1&&!m.pdf.length&&!m.none?escape(m.names[0]):`Mixed · ${all.join(', ')}${m.none?` · ${m.none} free`:''}`;
+   const pdfNote=m.pdf.length?` · ${m.pdf.join(', ')}: saved the drawn PDF, nobody was assigned (not in Tickets)`:'';
+   return `<button type="button" class="modeller-cell${m.names.length?' set':onlyPdf?' from-pdf':''}" data-assign="${i}" title="Modeller of ${escape(label)} (${keys.length} control no.)${escape(pdfNote)} — click to choose">${text}</button>`;};
   // On hold: a button per control number, or for every control number of a type or mark at once.
   const holdHtml=(rows,label)=>{const keys=[...new Set(rows.flatMap(r=>r.keys||[]))];if(!keys.length)return '';const n=keys.filter(k=>flags[k]?.hold?.on).length;
    targets.push({hold:true,keys,label});const i=targets.length-1,all=n===keys.length,last=keys.length===1?flags[keys[0]]?.hold:null;
@@ -232,7 +235,7 @@ export function createElementDialog({api,getMode,formatDate,onOpenChat,canMove=(
      // Location (plant) and Product Code from the same schedule.
      ...(schedule.extras||[]).map(x=>({key:'sch:'+x.field,label:x.label,sub:'Customer',vals:r=>uniq(r.dates.map(d=>d[x.field])),html:r=>cell(uniq(r.dates.map(d=>d[x.field])).join(', ')||null)}))]:[]),
     {key:'qty',label:'Qty',vals:r=>[r.count],html:r=>cell(r.count)},
-    {key:'modeller',label:'Modeller',vals:r=>{const m=modellersOf(r.keys||[],assignments);return m.names.length?m.names:[''];},html:r=>modellerHtml([r],r.controlNos.length===1?`${r.mark} · ${r.controlNos[0]}`:r.mark),
+    {key:'modeller',label:'Modeller',vals:r=>{const m=modellersWithPdf([r],assignments),all=[...m.names,...m.pdf];return all.length?all:[''];},html:r=>modellerHtml([r],r.controlNos.length===1?`${r.mark} · ${r.controlNos[0]}`:r.mark),
      group:(rows,label)=>modellerHtml(rows,label),cls:'modeller-td'},
     {key:'hold',label:'On hold',vals:r=>[onHold(r)?'On hold':'No'],html:r=>holdHtml([r],r.controlNos.length===1?`${r.mark} · ${r.controlNos[0]}`:r.mark),group:(rows,label)=>holdHtml(rows,label),cls:'hold-td'},
     {key:'group',label:'Excel group',vals:r=>[r.group],html:r=>cell(r.group)},
@@ -324,10 +327,10 @@ export function createElementDialog({api,getMode,formatDate,onOpenChat,canMove=(
     const shownKeys=()=>new Set(filterByColumns(baseRows(prodListRows()),filters,valuesOf).map(r=>r.keys[0]));
     if(!planView)planView=createPlanView({api,mount:planMount,code,getMode,rows:()=>prodListRows(true),shown:shownKeys,tint:rowTint,status:r=>onHold(r)?'On hold':r.pdf?.label||(r.zoho?elementStage(r.zoho).label:'No status'),
      onOpen:r=>{tab='elements';setKind('production');query=r.controlNos?.[0]||r.mark;body.querySelector('#elementSearch').value=query;render();},
-     modeller:r=>{const m=modellersOf(r.keys,assignments);return m.names.join(', ');},
+     modeller:r=>{const m=modellersWithPdf([r],assignments);return [...m.names,...m.pdf].join(', ');},
      note:r=>talk.notes?.[r.mark]||null,
      // The lines that can be shown next to each element on the plan (the person ticks which).
-     fields:[{key:'modeller',label:'Modeller',icon:'👤',on:true,value:r=>modellersOf(r.keys,assignments).names.join(', ')},
+     fields:[{key:'modeller',label:'Modeller',icon:'👤',on:true,value:r=>{const m=modellersWithPdf([r],assignments);return [...m.names,...m.pdf].join(', ');}},
       ...(schedule?[{key:'date',label:schedule.label||'Date',icon:'📅',on:true,value:r=>{const d=withDate(r.dates||[]).map(x=>x.date).sort()[0],t=d?new Date(String(d).slice(0,10)+'T12:00:00'):null;return t&&!isNaN(t)?t.toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'}):d||'';}}]:[]),
       {key:'status',label:'Status',icon:'●',value:r=>onHold(r)?'On hold':r.pdf?.label||(r.zoho?elementStage(r.zoho).label:'')},
       ...(subHead?[{key:'submittal',label:'Submittal',icon:'▣',value:r=>r.extra?.[subHead]||''}]:[]),

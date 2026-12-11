@@ -894,6 +894,8 @@ body[data-env="test"]::before{background:#7c3aed}
 .element-list.tree .tree-leaf-2>td:first-child{padding-left:52px}
 .modeller-cell{max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:2px 8px;border:1px dashed #bccbdb;border-radius:6px;background:transparent;color:#3e6087;font-size:11px;cursor:pointer}
 .modeller-cell.set{border-style:solid;border-color:#c9b8ef;background:#f2edfd;color:#4a3590}
+.modeller-cell.from-pdf{border-color:#c9b8ef;background:#faf8fe;color:#6a5aa8}
+.modeller-cell small{font-size:9px;color:#8a7cc0;letter-spacing:.03em}
 .talk-add.wide{white-space:nowrap}
 .assign-pop .assign-list{display:flex;flex-direction:column;max-height:300px;overflow:auto;border:1px solid #e1e8f0;border-radius:6px}
 .assign-person{text-align:left;padding:6px 10px;background:none;border:0;border-bottom:1px solid #eef2f7;cursor:pointer;font-size:12px;color:#1f3248}

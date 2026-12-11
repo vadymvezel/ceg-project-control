@@ -5,10 +5,11 @@
 import {createHash} from 'node:crypto';
 import {readWorkbook} from './xlsx.mjs';
 import {parseElementWorkbook,summarizeRows,fileKinds,fileStatuses,maxFileBytes,isPlaceholderMark,markHistories,parseProjectFolders,scheduleDates,scheduleExtraFields,matchScheduleDates} from './public/element-files.js';
-import {drawingStages,markKey,productionFolder,scanDrawings,matchDrawings,safePdfPath,defaultProjectsRoot,projectRoots,listFolders,planMoves,moveDrawing,replaceDrawing,asidePath} from './drawings.mjs';
+import {drawingStages,markKey,productionFolder,scanDrawings,matchDrawings,safePdfPath,defaultProjectsRoot,projectRoots,listFolders,planMoves,moveDrawing,replaceDrawing,asidePath,drawnFile} from './drawings.mjs';
+import {createOwnerReader} from './pdf-owners.mjs';
 import {randomUUID} from 'node:crypto';
 import {readFile,stat} from 'node:fs/promises';
-import {basename} from 'node:path';
+import {basename,join} from 'node:path';
 import {projectFolder,findPlans,safePlanPath,readPlan} from './dxf-plan.mjs';
 import {cleanShapes} from './public/plan-match.js';
 // Manual flags of the element list: OVV checked and On hold, per control number (an older OVV tick may be on a whole mark); the key is the control
@@ -38,14 +39,22 @@ export function ticketMessages({by,code,project,label,to,changed}){
  return out;
 }
 
-// people: who can be chosen as modeller (people.get(id) → the person or null).
-export function createElementFiles(store,{projectsRoot=process.env.CEG_DRAWINGS_ROOT||'',people=null}={}){
+// people: who can be chosen as modeller (people.get(id) → the person or null). owners: who saved PDFs (pdf-owners.mjs).
+export function createElementFiles(store,{projectsRoot=process.env.CEG_DRAWINGS_ROOT||'',people=null,owners=createOwnerReader()}={}){
  const folderKey='project-folders';
  const savedFolders=async()=>{try{const v=JSON.parse(await store.meta(folderKey)||'null');return v&&Array.isArray(v.folders)?v:null;}catch{return null;}};
  const roots=async()=>projectsRoot?projectRoots(projectsRoot):(await savedFolders())?.folders||projectRoots(defaultProjectsRoot());
  const planScans=new Map(),planCache=new Map(); // floor plans: the list per project (5 minutes), the last plans read (by file and time)
  const scans=new Map(); // code → {at, dir, files}: the drawings folder is read at most once a minute per project
  const {db}=store,now=()=>new Date().toISOString();
+ // Who drew each mark by its PDF: the Windows owner of its drawn PDF (drawnFile), as {login:"OSM", id, name} on pdf[mark]
+ // (id and name when that account has signed in to CEG One). Only shown in the list; never an assignment or a ticket.
+ const drawnBy=async(dir,pdf)=>{const pick=Object.values(pdf).map(p=>[p,drawnFile(p.locations)]).filter(x=>x[1]).map(([p,f])=>[p,join(dir,...f.path.split('/')),f.modified]);
+  let found={};try{found=await owners(pick.map(([,full,modified])=>({full,modified})));}catch{}
+  const who=new Map();
+  for(const [p,full] of pick){const login=found[full];if(!login)continue;
+   if(!who.has(login)){let person=null;try{person=await people?.byAccount?.('windows:'+login)||null;}catch{}who.set(login,person);}
+   const person=who.get(login);p.drawnBy={login:login.split('\\').pop().toUpperCase(),id:person?.id||null,name:person?.name||null};}};
  const known=async(mode,code)=>{if(!(await store.catalog(mode)).some(p=>p[0]===code))throw bad('Unknown project',404);return code;};
  const row=async id=>{const r=await db.get('SELECT id,code,kind,name,size,sha256,row_count,columns_json,summary_json,status,uploaded_by,uploaded_at,version FROM element_files WHERE id=?',Number(id));if(!r)throw bad('File not found',404);return r;};
  const shape=r=>({id:r.id,code:r.code,kind:r.kind,name:r.name,size:Number(r.size),rows:Number(r.row_count),status:r.status,uploadedBy:r.uploaded_by,uploadedAt:r.uploaded_at,version:Number(r.version),
@@ -108,6 +117,7 @@ export function createElementFiles(store,{projectsRoot=process.env.CEG_DRAWINGS_
    const now=new Set(rows.map(r=>r.controlNo).filter(Boolean)),removed=files[files.length-1]===active?last.filter(r=>r.controlNo&&!now.has(r.controlNo)&&!isPlaceholderMark(r.mark)).length:0;
    const drawings=await api.drawings(code,{fresh});
    const pdf=drawings.available?matchDrawings(rows.map(r=>r.mark),drawings.files):{};
+   if(drawings.available)await drawnBy(drawings.dir,pdf);
    // Plates (embeds): the Active Plates Excel, each mark with its PDFs from the plates folder of ~Production (~Plates).
    const plateFiles=drawings.available?platesOnly(drawings.files):[],platePdf=plateFile&&plateFiles.length?matchDrawings(plateFile.rows.map(r=>r.mark),plateFiles):{};
    const plates=plateFile?{file:{id:plateFile.id,name:plateFile.name},folder:plateFiles[0]?.category||'',rows:plateFile.rows.map(r=>({...r,pdf:platePdf[r.mark]||null}))}:null;
