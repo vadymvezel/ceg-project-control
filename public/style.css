@@ -988,9 +988,14 @@ body.view-only-tab .view-only-note{display:inline-flex}
 .plan-svg .plan-gridtag{stroke:#7f93a8}
 .plan-svg .plan-struct{stroke:#7d8b9a}
 .plan-svg .plan-tagline{stroke:#c3ccd6}
-.plan-svg text{fill:#3b4c5e;font-family:inherit;pointer-events:none}
+.plan-svg text{pointer-events:none}
+/* Marks and control numbers in a framed box with a background, so they stay readable on any colour and over lines. */
+.plan-svg .plan-texts text{fill:#1f2d3d;font-family:inherit;font-weight:600}
+.plan-svg .plan-tagbox{fill:#fff;fill-opacity:.94;stroke:#8fa3b8;stroke-width:1px;vector-effect:non-scaling-stroke}
+.plan-svg .plan-tagbox.ctl{fill:#f3f7fb;stroke:#b5c4d4}
+.plan-svg.no-ctl .plan-tagbox.ctl{display:none}
 .plan-svg .plan-gridname{fill:#2b4462;font-weight:600}
-.plan-svg .plan-ctl{fill:#7a8899}
+.plan-svg .plan-texts .plan-ctl{fill:#3d5a7a;font-weight:500}
 .plan-svg.no-ctl .plan-ctl{display:none}
 .plan-el{cursor:pointer}
 .plan-el path{stroke:#2f3f50}
@@ -1003,7 +1008,7 @@ body.view-only-tab .view-only-note{display:inline-flex}
 .plan-el.t-jobuse rect,.plan-key.t-jobuse i{background:#9DD27A;fill:#9DD27A;stroke:#9DD27A}
 .plan-el.t-hold rect,.plan-key.t-hold i{background:#EC8E84;fill:#EC8E84;stroke:#EC8E84}
 .plan-el.t-unknown rect,.plan-key.t-unknown i{background:#E4E8ED;fill:#E4E8ED;stroke:#E4E8ED}
-.plan-card{position:absolute;z-index:3;max-height:calc(100% - 16px);overflow:auto;box-sizing:border-box;display:flex;flex-direction:column;gap:4px;min-width:180px;max-width:320px;padding:10px 12px;background:#fff;border:1px solid #cfd8e3;border-radius:8px;box-shadow:0 6px 18px rgba(20,40,70,.16);font-size:12px}
+.plan-card{position:absolute;z-index:3;overflow:visible;box-sizing:border-box;display:flex;flex-direction:column;gap:4px;min-width:180px;max-width:320px;padding:10px 12px;background:#fff;border:1px solid #cfd8e3;border-radius:8px;box-shadow:0 6px 18px rgba(20,40,70,.16);font-size:12px}
 .plan-card[hidden]{display:none}
 .plan-card b{font-size:14px}
 .plan-card .stage-chip{align-self:flex-start}
@@ -1035,3 +1040,38 @@ body.view-only-tab .view-only-note{display:inline-flex}
 .plan-send{display:flex;flex-direction:column;gap:2px;margin:0;padding:0;border:0;font-size:12px}
 .plan-card-buttons{display:flex;align-items:center;gap:8px}
 .plan-pin-text{margin:2px 0;white-space:pre-wrap;font-size:13px;color:#1f3248}
+/* Plan: the element card, labels next to the elements, markup. */
+.plan-ta{position:relative}
+.plan-card .mention-list{top:100%;bottom:auto}
+.plan-card-head{display:flex;align-items:center;gap:8px;justify-content:space-between}
+.plan-card-ctl{font-weight:600;color:#2b4462;font-size:13px;word-break:break-all}
+.plan-card-row{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12.5px}
+.plan-card-label{display:flex;flex-direction:column;gap:3px;font-size:12px;color:#40546a}
+.plan-card-small{font-size:11px}
+.plan-card textarea.saved{border-color:#7fbf8f}
+.plan-sector-hint{align-self:center;font-size:11px;color:#8a97a6;margin-left:4px}
+.plan-labelpick{position:relative;display:inline-flex}
+.plan-labels-menu{position:absolute;top:100%;left:0;z-index:6;display:flex;flex-direction:column;gap:5px;min-width:190px;margin-top:4px;padding:8px 10px;background:#fff;border:1px solid #d3dce6;border-radius:8px;box-shadow:0 6px 18px rgba(20,40,70,.16);font-size:12px}
+.plan-labels-menu[hidden]{display:none}
+.plan-labels-menu .muted{font-size:11px}
+.plan-labels{position:absolute;inset:0;pointer-events:none;overflow:hidden}
+.plan-label{position:absolute;display:flex;flex-direction:column;align-items:flex-start;gap:2px;max-width:170px}
+/* Each line a small chip: the modeller as in the list (lavender), On hold red as the list's Hold button. */
+.plan-label span{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:1px 6px;border:1px solid #c9d4e0;border-radius:6px;background:#fff;font-size:10.5px;line-height:13px;color:#1f3248}
+.plan-label .l-modeller{border-color:#c9b8ef;background:#f2edfd;color:#4a3590}
+.plan-label .l-hold{border-color:#c94a42;background:#c94a42;color:#fff;font-weight:600;border-radius:10px}
+.plan-labels-hint{position:absolute;right:10px;bottom:8px;padding:2px 8px;background:rgba(255,255,255,.9);border-radius:4px;font-size:11px;color:#5a6b7d}
+.plan-mk{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:6px 10px;background:#0f1d30;border-bottom:1px solid #2a3d57}
+.plan-mk[hidden]{display:none}
+.plan-mk-hint{color:#c9d6e5;font-size:12px;flex:1}
+.plan-mk .tool-button{height:30px}
+.plan-markup.on{background:#2f6fd6;color:#fff;border-color:#2f6fd6}
+.plan-svg.marking{cursor:crosshair}
+.plan-svg.no-kept .plan-kept{display:none}
+.plan-svg .plan-kept,.plan-svg .plan-marks{pointer-events:none}
+/* The list's toolbar over the Plan: its filters stay, the list-only buttons go. */
+.register-toolbar.on-plan #elementGroup,.register-toolbar.on-plan #elementGeometry,.register-toolbar.on-plan #elementColumns,.register-toolbar.on-plan #elementMove{display:none}
+/* A comment pin shows its text in the bubble (three lines at most; the whole text on a click). */
+.plan-pin{display:flex;align-items:flex-start;gap:4px;max-width:220px;text-align:left}
+.plan-pin i{font-style:normal}
+.plan-pin span{font-size:11.5px;line-height:15px;color:#1f3248;overflow:hidden;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;white-space:normal;word-break:break-word}

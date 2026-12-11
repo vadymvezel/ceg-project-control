@@ -2,6 +2,15 @@
 
 Newest first. Each entry says what changed for users, then technical notes.
 
+## 2026-12-11 — Plan: element card, labels, markups, list filters, several sectors
+- **Clearer marks:** marks and control numbers on the plan sit in a framed box with a background, control numbers are shown by default, and tags that lay over a column, a beam or each other are moved above or below it (marks above, control numbers below).
+- **Element card:** a click on an element shows its full control number, status, modeller with **Assign…**, the mark's **note** (Enter saves it) and **💬 Comment to chat**.
+- **🏷 Labels:** a small list of lines to show next to each element when zoomed in, as small chips (the modeller in the list's lavender, On hold red): modeller, the schedule date (e.g. from the factory schedule), status, submittal, note. Your choice is kept in this browser.
+- **✎ Markup:** draw on the plan (pen, line, arrow, box, text, colour, thickness, undo). **Send…** posts a picture of the view with your marks to the project chat or personally to the people tagged, and can keep the marks on the plan.
+- **Filters:** the Mark list's search, category, status, submittal and column filters now work on the Plan too (what they leave out is dimmed). **Several sectors** at once: Ctrl / Shift + click on the chips.
+- **Comments:** @ to tag people now works in the plan's comment box; a comment pin shows its text in the bubble.
+- Technical: `public/plan-view.js` (`spreadTags`, `shapeSvg`, labels, card, markup, snapshot), `public/plan-match.js` (`cleanShapes`), `public/elements.js` (toolbar on the Plan, card actions, label fields), `element-files.mjs` (`shapes` on plan notes), `schema.mjs` migration 27 `plan-note-shapes` (additive column), `public/style.css`. Tests in `tests/dxf-plan.test.mjs`.
+
 ## 2026-12-11 — no red numbers on a project's Tasks and Issues
 - In the chat list a project's **Tasks** and **Issues** no longer show a red number: it is the count of open tasks and issues, not new messages, and looked like a notification. The count is in the hint (hover).
 - Technical: `public/chat.js` (project rows). Test in `tests/element-window.test.mjs`.

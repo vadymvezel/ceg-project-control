@@ -34,6 +34,16 @@ export function matchPlan(plan,rows){
  const missing=tags.ctl.filter((x,ti)=>!taken.has(ti)).map(x=>x.row);
  return {byElement,tags:tags.ctl.length+tags.mark.length,matched:byElement.filter(r=>r>=0).length,missing};}
 
+// A markup kept on a plan: up to 200 shapes (pen, line, arrow, box, text) in plan units, checked the same way in the
+// browser and on the server. Anything else is dropped; a pen keeps up to 2000 points.
+const markupKinds=new Set(['pen','line','arrow','rect','text']);
+export function cleanShapes(list){if(list==null)return [];if(!Array.isArray(list))throw new Error('The markup is not valid');
+ const num=v=>{const n=Number(v);if(!Number.isFinite(n))throw new Error('The markup is not valid');return Math.round(n*100)/100;},pt=p=>{if(!Array.isArray(p)||p.length<2)throw new Error('The markup is not valid');return [num(p[0]),num(p[1])];};
+ if(list.length>200)throw new Error('Too many marks in one markup (200 at most)');
+ return list.filter(s=>s&&markupKinds.has(s.tool)).map(s=>{const out={tool:s.tool,color:/^#[0-9a-f]{6}$/i.test(String(s.color))?String(s.color).toLowerCase():'#e53935',w:Math.max(0,num(s.w??1))};
+  if(s.tool==='pen'){if(!Array.isArray(s.pts))throw new Error('The markup is not valid');out.pts=s.pts.slice(0,2000).map(pt);}else{out.a=pt(s.a);if(s.tool!=='text')out.b=pt(s.b);}
+  if(s.tool==='text'){out.text=String(s.text??'').slice(0,300);out.fs=Math.max(0,num(s.fs??10));}return out;});}
+
 // The sector of a control number ZONE-LEVEL-SECTOR-NUMBER (SUW-01-06-0133 → SUW 06; FAB-02A-27-0012 → FAB 27); null for
 // other numbers.
 export function sectorOf(controlNo){const m=String(controlNo||'').trim().toUpperCase().match(/^([A-Z]+)-([0-9A-Z]+)-(\d{1,3})-\d+$/);

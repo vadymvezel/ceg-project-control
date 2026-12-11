@@ -180,8 +180,9 @@ export function createElementDialog({api,getMode,formatDate,onOpenChat,canMove=(
    return [...byMark.values()].map(g=>({...g,count:g.count??g.pieces}));
   }
   // One row per control number of the Production Excel (the Mark list ungrouped; the Plan tab colours by these).
-  function prodListRows(){
-   const rows=prodRows().map(r=>({mark:r.mark,controlNos:r.controlNo?[r.controlNo]:[],dates:datesOf(r.controlNo?[r.controlNo]:[]),keys:[assignKey(r.mark,r.controlNo)],type:typeHead?r.extra?.[typeHead]||'':'',count:r.count,group:r.category,catId:'excel:'+(String(r.category||'').trim()||'—'),depth:r.depth,width:r.width,length:r.length,weight:r.weight,extra:r.extra||{},pdf:r.pdf,histories:r.history?.length?[r.history]:[],zoho:zohoByKey.get(keyOf(r.mark))||null}));
+  // all: every row of the Excel, whatever submittal is chosen (the plan matches against all and dims what is filtered out).
+  function prodListRows(all=false){
+   const rows=(all?(excel?reg.rows:[]):prodRows()).map(r=>({mark:r.mark,controlNos:r.controlNo?[r.controlNo]:[],dates:datesOf(r.controlNo?[r.controlNo]:[]),keys:[assignKey(r.mark,r.controlNo)],type:typeHead?r.extra?.[typeHead]||'':'',count:r.count,group:r.category,catId:'excel:'+(String(r.category||'').trim()||'—'),depth:r.depth,width:r.width,length:r.length,weight:r.weight,extra:r.extra||{},pdf:r.pdf,histories:r.history?.length?[r.history]:[],zoho:zohoByKey.get(keyOf(r.mark))||null}));
    for(const x of rows)x.pdf=usaChecked(x.pdf,x.zoho);
    return rows;
   }
@@ -292,8 +293,8 @@ export function createElementDialog({api,getMode,formatDate,onOpenChat,canMove=(
   // one not drawn or at another stage leaves it plain.
   function groupTint(rows){const t=new Set(rows.map(rowTint));return t.size===1?[...t][0]:'none';}
   // Rows before the column filters: Zoho category, Zoho status and the search box.
-  function baseRows(){const qq=query.toLowerCase().trim();
-   return listRows().filter(r=>(!category||category===USER_FORMAT||r.catId===category)&&(selectedMetric==='total'||(folderStages?stageByMark.get(keyOf(r.mark))?.[selectedMetric]:r.zoho?.[selectedMetric])===true)
+  function baseRows(list=listRows()){const qq=query.toLowerCase().trim();
+   return list.filter(r=>(!category||category===USER_FORMAT||r.catId===category)&&(selectedMetric==='total'||(folderStages?stageByMark.get(keyOf(r.mark))?.[selectedMetric]:r.zoho?.[selectedMetric])===true)
     &&(!qq||`${r.mark} ${r.controlNos.join(' ')} ${r.group} ${r.description||''} ${r.zoho?.category||''} ${r.zoho?.status||''}`.toLowerCase().includes(qq)));}
   function render(){
    closePopup();syncFilters();keepUserFormat();{const g=body.querySelector('#elementGroup');if(g&&g.value!==groupMode)g.value=groupMode;}
@@ -301,12 +302,7 @@ export function createElementDialog({api,getMode,formatDate,onOpenChat,canMove=(
    const plates=kind==='plates';body.querySelector('#elementGroup').hidden=!excel||plates;geometryButton.hidden=!excel||plates;
    // A sheet tab: the grid instead of the list (its own toolbar; it saves and refreshes by itself).
    const sheetOn=tab.startsWith('sheet:'),sheetMount=body.querySelector('#registerSheet'),planOn=tab==='plan',planMount=body.querySelector('#registerPlan');
-   body.querySelector('.register-toolbar').hidden=sheetOn||planOn;table.hidden=sheetOn||planOn;sheetMount.hidden=!sheetOn;planMount.hidden=!planOn;
-   if(planOn){catsNav.hidden=true;body.querySelector('#submittalBar').hidden=true;if(sheetView){sheetView.destroy();sheetView=null;}
-    if(!planView)planView=createPlanView({api,mount:planMount,code,getMode,rows:prodListRows,tint:rowTint,status:r=>onHold(r)?'On hold':r.pdf?.label||(r.zoho?elementStage(r.zoho).label:'No status'),
-     onOpen:r=>{tab='elements';setKind('production');query=r.controlNos?.[0]||r.mark;body.querySelector('#elementSearch').value=query;render();}});
-    else planView.refresh();
-    footer.textContent=`Plan — the DXF plans in the project folder of ${code}, each element coloured by its status in the list (PDF folder, else Zoho; On hold red). Drag to move, wheel to zoom, click an element for its card.`;return;}
+   body.querySelector('.register-toolbar').hidden=sheetOn;body.querySelector('.register-toolbar').classList.toggle('on-plan',planOn);table.hidden=sheetOn||planOn;sheetMount.hidden=!sheetOn;planMount.hidden=!planOn;
    // Submittals above the Production table and the Mark list: All, then each one of the Excel (marks in it).
    const bar=body.querySelector('#submittalBar');bar.hidden=sheetOn||!subHead||plates;
    if(!bar.hidden){const chips=[{value:null,label:'All submittals',marks:new Set(reg.rows.map(r=>r.mark)).size,rows:reg.rows.length},...submittalList(reg.rows,subHead).map(x=>({...x,label:x.value||'No submittal'}))];
@@ -315,6 +311,25 @@ export function createElementDialog({api,getMode,formatDate,onOpenChat,canMove=(
    if(sheetOn){catsNav.hidden=true;const sid=Number(tab.slice(6)),sh=sheetList.find(s=>s.id===sid);if(!sh){tab='elements';render();return;}
     if(sheetView?.id!==sid){sheetView?.destroy();sheetView=createSheetView({api,mount:sheetMount,sheet:sh,getMode,canEdit:canEdit(),source:sheetSource,onGone:async()=>{alert(`Sheet “${sh.name}” was deleted by someone else.`);await reloadSheets();tab='elements';render();}});}
     footer.textContent=`Sheet “${sh.name}” — saved for everyone in ${code} as you type; others' changes come in every 15 seconds. Double-click its tab to rename it; right-click for Delete.`;return;}
+   // The Plan tab: the list's filters (search, category, status, submittal, column filters) dim what they leave out.
+   if(planOn){catsNav.hidden=true;if(sheetView){sheetView.destroy();sheetView=null;}
+    for(const el of [metricSelect,categorySelect,tools])el.classList.remove('off');
+    const active=Object.entries(filters).filter(([,r])=>activeRule(r)).map(([k])=>k);clearButton.hidden=!active.length;clearButton.textContent=`✕ Clear ${active.length} column filter${active.length===1?'':'s'}`;
+    const shownKeys=()=>new Set(filterByColumns(baseRows(prodListRows()),filters,valuesOf).map(r=>r.keys[0]));
+    if(!planView)planView=createPlanView({api,mount:planMount,code,getMode,rows:()=>prodListRows(true),shown:shownKeys,tint:rowTint,status:r=>onHold(r)?'On hold':r.pdf?.label||(r.zoho?elementStage(r.zoho).label:'No status'),
+     onOpen:r=>{tab='elements';setKind('production');query=r.controlNos?.[0]||r.mark;body.querySelector('#elementSearch').value=query;render();},
+     modeller:r=>{const m=modellersOf(r.keys,assignments);return m.names.join(', ');},
+     note:r=>talk.notes?.[r.mark]||null,
+     // The lines that can be shown next to each element on the plan (the person ticks which).
+     fields:[{key:'modeller',label:'Modeller',icon:'👤',on:true,value:r=>modellersOf(r.keys,assignments).names.join(', ')},
+      ...(schedule?[{key:'date',label:schedule.label||'Date',icon:'📅',on:true,value:r=>{const d=withDate(r.dates||[]).map(x=>x.date).sort()[0],t=d?new Date(String(d).slice(0,10)+'T12:00:00'):null;return t&&!isNaN(t)?t.toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'}):d||'';}}]:[]),
+      {key:'status',label:'Status',icon:'●',value:r=>onHold(r)?'On hold':r.pdf?.label||(r.zoho?elementStage(r.zoho).label:'')},
+      ...(subHead?[{key:'submittal',label:'Submittal',icon:'▣',value:r=>r.extra?.[subHead]||''}]:[]),
+      {key:'note',label:'Note',icon:'✎',value:r=>talk.notes?.[r.mark]?.note||''}],
+     saveNote:async(r,text)=>{await api('/api/chat/element-note',{code,element:r.mark,note:text,version:talk.notes?.[r.mark]?.version||0});talk=await api('/api/chat/element-notes?code='+q);},
+     assign:(r,anchor)=>openAssign({items:r.keys.map(k=>({key:k,mark:r.mark,version:assignments[k]?.version||0})),label:r.mark,marks:[r.mark],category:r.group},anchor)});
+    else planView.refresh();
+    footer.textContent=`Plan — the DXF plans in the project folder of ${code}, each element coloured by its status in the list (PDF folder, else Zoho; On hold red). The list's filters above dim what they leave out. Drag to move, wheel to zoom, click an element for its card.`;return;}
    if(sheetView){sheetView.destroy();sheetView=null;}metricSelect.classList.toggle('off',tab!=='elements');tools.classList.toggle('off',tab!=='elements');categorySelect.classList.toggle('off',tab!=='elements');
    const scroll=table.scrollTop,scrollLeft=table.scrollLeft;
    drawCategoryNav();

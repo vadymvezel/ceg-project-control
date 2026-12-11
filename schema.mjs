@@ -158,7 +158,9 @@ CREATE INDEX IF NOT EXISTS person_notices_user ON person_notices("user",id);`},
  // chat message it was sent as. Removed pins stay (removed_by / removed_at) for the record.
  {id:26,name:'plan-notes',sql:({ID})=>`
 CREATE TABLE IF NOT EXISTS plan_notes(id ${ID},code TEXT NOT NULL,plan TEXT NOT NULL,x REAL NOT NULL,y REAL NOT NULL,element TEXT,body TEXT NOT NULL,message_id INTEGER,created_by TEXT NOT NULL,created_at TEXT NOT NULL,removed_by TEXT,removed_at TEXT,version INTEGER NOT NULL DEFAULT 1);
-CREATE INDEX IF NOT EXISTS plan_notes_plan ON plan_notes(code,plan,id);`}
+CREATE INDEX IF NOT EXISTS plan_notes_plan ON plan_notes(code,plan,id);`},
+ // A markup kept on a plan: its shapes (JSON, plan units) with the comment of the same pin.
+ {id:27,name:'plan-note-shapes',sql:()=>`ALTER TABLE plan_notes ADD COLUMN shapes TEXT;`}
 ];
 
 // Brings the database to the latest migration. Returns the ids that ran now.

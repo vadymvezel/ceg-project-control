@@ -6,11 +6,11 @@ import {mkdtemp,mkdir,writeFile,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {readDxf,buildPlan,layerClass,plainText,levelName,findPlans,safePlanPath,projectFolder,outlines} from '../dxf-plan.mjs';
-import {matchPlan,sectorOf,planSectors} from '../public/plan-match.js';
+import {matchPlan,sectorOf,planSectors,cleanShapes} from '../public/plan-match.js';
 import {newStore,seedPeople} from './fixtures.mjs';
 import {createElementFiles} from '../element-files.mjs';
 import {requiredRole} from '../auth.mjs';
-import {pathOf} from '../public/plan-view.js';
+import {pathOf,spreadTags,shapeSvg} from '../public/plan-view.js';
 
 // A DXF from group-code pairs: one pair per two lines, as the format has it.
 const dxf=parts=>parts.flat(Infinity).map(String).join('\n')+'\n';
@@ -124,6 +124,42 @@ test('dxf plan: every role may comment on a plan (as in the chat); other element
 test('dxf plan: the Plan tab colours by the list rows (one per control number) and its markup has no inline styles', async()=>{
  const {readFile}=await import('node:fs/promises');
  const list=await readFile(new URL('../public/elements.js',import.meta.url),'utf8'),view=await readFile(new URL('../public/plan-view.js',import.meta.url),'utf8');
- assert.match(list,/data-register-tab="plan" hidden/);assert.match(list,/createPlanView\(\{api,mount:planMount,code,getMode,rows:prodListRows,tint:rowTint/);
+ assert.match(list,/data-register-tab="plan" hidden/);assert.match(list,/createPlanView\(\{api,mount:planMount,code,getMode,rows:\(\)=>prodListRows\(true\),shown:shownKeys,tint:rowTint/);
  assert.doesNotMatch(view,/style="/,'CSP: geometry through el.style only');
  assert.match(view,/value="group" checked> Project chat/);assert.match(view,/value="dm"> Personal chat/);assert.match(view,/class="plan-keep" checked/);});
+
+test('dxf plan: tags over an element or over each other move above or below it; others stay', ()=>{
+ const t=(text,x,y,a=5)=>({t:text,x,y,h:10,a,k:'tag'}),col=[90,20,110,60];
+ const out=spreadTags([t('C48-1518GL',100,50),t('C43-15236',104,50),t('FAB-03-29-0289',100,35),t('FAB-03-29-0256',104,35),t('C10-1',600,50),{t:'A',x:100,y:50,h:10,k:'grid'}],[col]);
+ const box=o=>[o.x-o.t.length*3.4,o.y-5,o.x+o.t.length*3.4,o.y+5],hit=(a,b)=>a[0]<b[2]&&b[0]<a[2]&&a[1]<b[3]&&b[1]<a[3];
+ for(const o of out.slice(0,4)){assert.ok(!hit(box(o),col),`${o.t} is off the column`);assert.equal(o.x,o.t.startsWith('C48')||o.t.endsWith('0289')?100:104,'x stays');}
+ for(let a=0;a<4;a++)for(let b=a+1;b<4;b++)assert.ok(!hit(box(out[a]),box(out[b])),`${out[a].t} and ${out[b].t} do not overlap`);
+ assert.ok(out[0].y>60&&out[1].y>60,'the marks go above');assert.ok(out[2].y<20&&out[3].y<20,'the control numbers go below');
+ assert.deepEqual([out[4].x,out[4].y],[600,50],'a free tag is not moved');assert.deepEqual([out[5].x,out[5].y],[100,50],'grid names stay');
+ const turned=spreadTags([{...t('X1',0,0),rot:90},{...t('X2',1,0),rot:90}],[[-5,-5,5,5]]);assert.deepEqual(turned.map(x=>x.y),[0,0]);});
+
+test('dxf plan: a markup kept on a plan — shapes checked the same on both sides, saved with the pin, drawn as SVG', async()=>{
+ assert.deepEqual(cleanShapes([{tool:'arrow',color:'#E53935',w:'2',a:[1,2],b:[3.456,4]},{tool:'script',a:[0,0]},{tool:'text',color:'red',a:[5,6],text:'x'.repeat(400),fs:12}]),
+  [{tool:'arrow',color:'#e53935',w:2,a:[1,2],b:[3.46,4]},{tool:'text',color:'#e53935',w:1,a:[5,6],text:'x'.repeat(300),fs:12}]);
+ assert.throws(()=>cleanShapes([{tool:'line',a:[1,'x'],b:[1,2]}]),/not valid/);assert.throws(()=>cleanShapes('x'),/not valid/);
+ assert.throws(()=>cleanShapes(Array(201).fill({tool:'pen',pts:[[0,0],[1,1]]})),/200 at most/);
+ assert.match(shapeSvg({tool:'text',color:'#111111',a:[0,0],text:'<b>',fs:10}),/&lt;b&gt;/);
+ assert.match(shapeSvg({tool:'rect',color:'#1e88e5',w:2,a:[0,0],b:[-5,4]}),/x="-5" y="0" width="5" height="4"/);
+ const s=await seedPeople(await newStore()),files=createElementFiles(s),code=(await s.catalog('live'))[0][0],plan='Temp/A - PLAN LEVEL 01.dxf';
+ const n=await files.addPlanNote('live',{by:'you',code,plan,x:1,y:2,body:'',shapes:[{tool:'pen',color:'#43a047',w:3,pts:[[0,0],[5,5]]}]});
+ assert.deepEqual([n.body,n.shapes],['',[{tool:'pen',color:'#43a047',w:3,pts:[[0,0],[5,5]]}]]);
+ assert.deepEqual((await files.planNotes('live',code,plan))[0].shapes.length,1);
+ const c=await files.addPlanNote('live',{by:'you',code,plan,x:1,y:2,body:'plain'});assert.deepEqual(c.shapes,[]);
+ await assert.rejects(files.addPlanNote('live',{by:'you',code,plan,x:1,y:2,body:'',shapes:[]}),/Write a comment/);
+ await assert.rejects(files.addPlanNote('live',{by:'you',code,plan,x:1,y:2,body:'a',shapes:[{tool:'line',a:[1],b:[1,2]}]}),e=>e.status===400);
+ const log=(await s.db.all("SELECT message FROM events WHERE kind='element-files' ORDER BY id")).map(r=>r.message).join('\n');
+ assert.match(log,/you kept a markup \(1 mark\) on the plan “A - PLAN LEVEL 01\.dxf”/);});
+
+test('dxf plan: the card has the note, the modeller and a chat comment; labels, sectors and the list filters wired', async()=>{
+ const {readFile}=await import('node:fs/promises');
+ const list=await readFile(new URL('../public/elements.js',import.meta.url),'utf8'),view=await readFile(new URL('../public/plan-view.js',import.meta.url),'utf8'),css=await readFile(new URL('../public/style.css',import.meta.url),'utf8');
+ for(const x of ['data-card-note','data-card-assign','data-card-comment','plan-labels-menu','data-mk-post','Ctrl + click'])assert.ok(view.includes(x),x);
+ assert.match(view,/e\.ctrlKey\|\|e\.metaKey\|\|e\.shiftKey/,'several sectors with Ctrl / Shift');
+ assert.match(list,/saveNote:async\(r,text\)=>\{await api\('\/api\/chat\/element-note'/);assert.match(list,/key:'modeller',label:'Modeller'/);
+ assert.match(css,/\.plan-card \.mention-list\{top:100%;bottom:auto\}/,'the @ list opens below the box, inside the card');
+ assert.match(css,/\.plan-tagbox\{fill:#fff/,'marks sit in a framed box with a background');assert.match(css,/\.l-modeller\{border-color:#c9b8ef;background:#f2edfd/,'the modeller chip as in the list');});

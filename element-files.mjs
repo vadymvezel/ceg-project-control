@@ -10,6 +10,7 @@ import {randomUUID} from 'node:crypto';
 import {readFile,stat} from 'node:fs/promises';
 import {basename} from 'node:path';
 import {projectFolder,findPlans,safePlanPath,readPlan} from './dxf-plan.mjs';
+import {cleanShapes} from './public/plan-match.js';
 // Manual flags of the element list: OVV checked (per mark) and On hold (per control number: the key is the control
 // number, or mark:<mark> for a row without one — assignmentKey).
 export const elementFlags={ovv:'OVV checked',hold:'On hold'};
@@ -50,7 +51,7 @@ export function createElementFiles(store,{projectsRoot=process.env.CEG_DRAWINGS_
  const shape=r=>({id:r.id,code:r.code,kind:r.kind,name:r.name,size:Number(r.size),rows:Number(r.row_count),status:r.status,uploadedBy:r.uploaded_by,uploadedAt:r.uploaded_at,version:Number(r.version),
   columns:JSON.parse(r.columns_json||'[]'),summary:JSON.parse(r.summary_json||'{}')});
  const log=(mode,code,message)=>store.log(mode,code,'element-files',message);
- const planNote=r=>({id:Number(r.id),plan:r.plan,x:Number(r.x),y:Number(r.y),element:r.element||null,body:r.body,messageId:r.message_id==null?null:Number(r.message_id),by:r.created_by,at:r.created_at,version:Number(r.version)});
+ const planNote=r=>({id:Number(r.id),plan:r.plan,x:Number(r.x),y:Number(r.y),element:r.element||null,body:r.body,messageId:r.message_id==null?null:Number(r.message_id),shapes:r.shapes?JSON.parse(r.shapes):[],by:r.created_by,at:r.created_at,version:Number(r.version)});
   // A Schedule file read from its original ({rows, columns}), kept per file id; the stored rows if it cannot be read.
   const schedules=new Map();
   const scheduleFile=async id=>{if(!schedules.has(id)){const r=await db.get('SELECT data,rows_json,columns_json FROM element_files WHERE id=?',id);let p;
@@ -142,13 +143,13 @@ export function createElementFiles(store,{projectsRoot=process.env.CEG_DRAWINGS_
    return planCache.get(key);},
   // Comments kept on a plan: the pins of one plan file, oldest first (removed ones left out).
   async planNotes(mode,code,plan){await known(mode,code);
-   return (await db.all('SELECT id,plan,x,y,element,body,message_id,created_by,created_at,version FROM plan_notes WHERE code=? AND plan=? AND removed_at IS NULL ORDER BY id',code,String(plan||''))).map(planNote);},
+   return (await db.all('SELECT id,plan,x,y,element,body,message_id,shapes,created_by,created_at,version FROM plan_notes WHERE code=? AND plan=? AND removed_at IS NULL ORDER BY id',code,String(plan||''))).map(planNote);},
   // A comment already sent to the chat (messageId), kept on the plan at x, y (the plan's own units).
-  async addPlanNote(mode,{by,code,plan,x,y,element,body,messageId}){await known(mode,code);const p=String(plan||'').slice(0,400),text=String(body??'').trim().slice(0,3500);
-   if(!/\.dxf$/i.test(p))throw bad('Choose a plan');if(!text)throw bad('Write a comment first');if(!Number.isFinite(Number(x))||!Number.isFinite(Number(y)))throw bad('Choose a point on the plan');
+  async addPlanNote(mode,{by,code,plan,x,y,element,body,messageId,shapes}){await known(mode,code);const p=String(plan||'').slice(0,400),text=String(body??'').trim().slice(0,3500);
+   if(!/\.dxf$/i.test(p))throw bad('Choose a plan');let marks;try{marks=cleanShapes(shapes);}catch(e){throw bad(e.message);}if(!text&&!marks.length)throw bad('Write a comment first');if(!Number.isFinite(Number(x))||!Number.isFinite(Number(y)))throw bad('Choose a point on the plan');
    const el=String(element||'').slice(0,80)||null;
-   return db.tx(async()=>{const id=await db.insert('INSERT INTO plan_notes(code,plan,x,y,element,body,message_id,created_by,created_at,version) VALUES(?,?,?,?,?,?,?,?,?,?)',code,p,Number(x),Number(y),el,text,Number(messageId)||null,by,now(),1);
-    await log(mode,code,`${by} kept a comment on the plan “${p.split('/').pop()}”${el?` at ${el}`:''}: ${text.slice(0,120)}`);
+   return db.tx(async()=>{const id=await db.insert('INSERT INTO plan_notes(code,plan,x,y,element,body,message_id,shapes,created_by,created_at,version) VALUES(?,?,?,?,?,?,?,?,?,?,?)',code,p,Number(x),Number(y),el,text,Number(messageId)||null,marks.length?JSON.stringify(marks):null,by,now(),1);
+    await log(mode,code,`${by} kept a ${marks.length?`markup (${marks.length} mark${marks.length===1?'':'s'})`:'comment'} on the plan “${p.split('/').pop()}”${el?` at ${el}`:''}${text?`: ${text.slice(0,120)}`:''}`);
     return planNote(await db.get('SELECT * FROM plan_notes WHERE id=?',id));});},
   // Takes a pin off the plan (anyone who can comment; the chat message stays). version as shown, 409 otherwise.
   async removePlanNote(mode,{by,code,id,version}){await known(mode,code);
