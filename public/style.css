@@ -1078,3 +1078,15 @@ body.view-only-tab .view-only-note{display:inline-flex}
 .plan-pin{display:flex;align-items:flex-start;gap:4px;max-width:220px;text-align:left}
 .plan-pin i{font-style:normal}
 .plan-pin span{font-size:11.5px;line-height:15px;color:#1f3248;overflow:hidden;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;white-space:normal;word-break:break-word}
+/* Expand table (focus): the status buttons stay, as one low row above the table; the other cards are hidden. */
+.table-focus #overview #kpis{display:block;margin:0 0 8px}
+.table-focus #kpis>.kpi:not(.kpi-status){display:none}
+.table-focus #kpis .kpi-status{padding:6px 8px}
+.table-focus #kpis .kpi-status>label{display:none}
+.table-focus #kpis .status-counts{margin-top:0;flex-wrap:nowrap;overflow-x:auto}
+.table-focus #kpis .status-count{flex:0 0 auto;flex-direction:row;align-items:baseline;gap:6px;padding:4px 10px}
+.table-focus #kpis .status-count strong{font-size:15px}
+.table-focus #overview{display:flex;flex-direction:column;height:calc(100vh - 24px)}
+.table-focus #overview .portfolio{height:auto;flex:1;min-height:0}
+@media(max-width:1150px){.table-focus #overview{height:calc(100vh - 16px)}}
+.table-focus #overview[hidden]{display:none}

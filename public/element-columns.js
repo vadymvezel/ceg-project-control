@@ -128,6 +128,9 @@ export function cleanElementView(v){
   if(['','mark','type','marks'].includes(u.group))user.group=u.group;
   if(u.sort&&typeof u.sort==='object'&&(u.sort.key==null||str(u.sort.key))&&['asc','desc'].includes(u.sort.dir))user.sort={key:u.sort.key==null?null:str(u.sort.key),dir:u.sort.dir};
   out.user=user;}
+ // The submittals chosen above the Production table and the Mark list, per project ('' = no submittal; none = all).
+ if(v.submittals&&typeof v.submittals==='object'&&!Array.isArray(v.submittals))for(const [code,subs] of Object.entries(v.submittals).slice(-100)){
+  const l=list(subs,100);if(l.length)(out.submittals??={})[String(code).slice(0,32)]=l;}
  return out;
 }
 // The group of a control number: its leading letters (FAB-01-29-0524 → FAB, SUE-…, SUW-…). Groups in the order the

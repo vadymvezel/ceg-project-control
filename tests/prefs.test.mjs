@@ -64,3 +64,18 @@ test('element list: the sort of each list is kept, nonsense dropped',async()=>{
  assert.equal(cleanElementView({sort:{production:{key:'shop',dir:'up'}}}).sort,undefined);
 });
 
+
+// The submittals chosen in a project's element window come back next time (per person, per project).
+test('element list: chosen submittals are kept per project, checked',async()=>{
+ const {cleanElementView}=await import('../public/element-columns.js');
+ assert.deepEqual(cleanElementView({submittals:{26545:['FAB SUB#1','',{x:1},'FAB SUB#1'],26566:[],bad:'x'}}).submittals,{26545:['FAB SUB#1','']},'repeats and nonsense dropped; an empty choice is all');
+ assert.equal(cleanElementView({}).submittals,undefined);
+ const s=await newStore(),prefs=createPrefs(s);
+ await prefs.set('w:olena','elementList',{submittals:{26545:['SUE SUB#2']}});
+ assert.deepEqual((await prefs.get('w:olena')).elementList.submittals,{26545:['SUE SUB#2']});
+ const {readFileSync}=await import('node:fs'),el=readFileSync(new URL('../public/elements.js',import.meta.url),'utf8'),css=readFileSync(new URL('../public/style.css',import.meta.url),'utf8');
+ assert.match(el,/setSubmittal\(v==='\*'\?null:v\);keepSubmittal\(\)/,'saved when a submittal is clicked');
+ assert.match(el,/view\.submittals\?\.\[code\]/,'restored when the window opens');
+ assert.match(css,/\.table-focus #overview #kpis\{display:block/,'Expand table keeps the status buttons');
+ assert.match(css,/\.table-focus #overview\[hidden\]\{display:none\}/,'and does not show Project overview on other pages');
+});

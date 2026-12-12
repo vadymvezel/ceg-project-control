@@ -86,6 +86,9 @@ export function createElementDialog({api,getMode,formatDate,onOpenChat,canMove=(
   // control numbers. Only when the Production Excel has a SUBMITTAL column.
   // Several can be chosen: each click adds or takes away one; All submittals clears the choice.
   const subHead=excel?submittalHeader(reg.rows):null;let submittal=null;
+  // The choice is kept for you per project (your elementList setting) and comes back when the window opens again;
+  // a submittal no longer in the Excel is dropped.
+  const keepSubmittal=()=>{const all={...(view.submittals||{})};if(submittal)all[code]=submittal;else delete all[code];if(Object.keys(all).length)view.submittals=all;else delete view.submittals;saveView();};
   const groupSub={};// each group table's own submittals: group name → list (none = all of that group)
   const subLabel=()=>submittal.map(v=>v||'(none)').join(', ');
   const prodRows=()=>excel?rowsOfSubmittal(reg.rows,subHead,submittal):[];
@@ -98,6 +101,8 @@ export function createElementDialog({api,getMode,formatDate,onOpenChat,canMove=(
   // With the PDF folders read, a mark counts as far as Zoho or its PDF folder says, as in the project window.
   const folderStages=excel&&!!reg.drawings?.available;if(folderStages){prodCats.items=withFolderStages(prodCats.items,reg.rows);if(hasPlates)plateCats.items=withFolderStages(plateCats.items,plateRows());}
   const setSubmittal=v=>{if(v==null)submittal=null;else{const now=new Set(submittal||[]);now.has(v)?now.delete(v):now.add(v);submittal=now.size?submittalList(reg.rows,subHead).map(x=>x.value).filter(x=>now.has(x)):null;}prodCats=excelCategories(prodRows(),data.items,data.available);if(folderStages)prodCats.items=withFolderStages(prodCats.items,prodRows());if(kind==='production')cats=prodCats;limit=500;};
+  if(subHead&&view.submittals?.[code]){const have=new Set(submittalList(reg.rows,subHead).map(x=>x.value)),kept=view.submittals[code].filter(v=>have.has(v));
+   if(kept.length){submittal=submittalList(reg.rows,subHead).map(x=>x.value).filter(v=>kept.includes(v));prodCats=excelCategories(prodRows(),data.items,data.available);if(folderStages)prodCats.items=withFolderStages(prodCats.items,prodRows());cats=prodCats;}}
   const stageByMark=new Map(folderStages?[...plateCats.items,...prodCats.items].map(i=>[keyOf(i.name),i]):[]);
   if(excel&&initialCategory&&!initialCategory.startsWith('excel:'))initialCategory=matchElementCategories(cats.categories,data.categories.find(c=>c.id===initialCategory)?.name||'')[0]||'';
   if(!data.available&&!excel){body.innerHTML=`<div class="register-empty"><h3>No element list yet</h3><p>${escape(data.reason||'Import this project or connect Zoho to inspect its elements.')}</p><p>Or add the Production Excel (from Revit) in the project window.</p></div>`;return;}
@@ -324,7 +329,7 @@ export function createElementDialog({api,getMode,formatDate,onOpenChat,canMove=(
    const bar=body.querySelector('#submittalBar');bar.hidden=sheetOn||!subHead||plates;
    if(!bar.hidden){const chips=[{value:null,label:'All submittals',marks:new Set(reg.rows.map(r=>r.mark)).size,rows:reg.rows.length},...submittalList(reg.rows,subHead).map(x=>({...x,label:x.value||'No submittal'}))];
     bar.innerHTML=chips.map(x=>`<button type="button" class="submittal-chip${(x.value==null?submittal==null:!!submittal?.includes(x.value))?' on':''}" data-submittal="${x.value==null?'*':escape(x.value)}" aria-pressed="${x.value==null?submittal==null:!!submittal?.includes(x.value)}" title="${x.marks} marks · ${x.rows} control numbers">${escape(x.label)} <small>${x.marks}</small></button>`).join('');
-    bar.querySelectorAll('[data-submittal]').forEach(b=>b.onclick=()=>{const v=b.dataset.submittal;setSubmittal(v==='*'?null:v);render();});}
+    bar.querySelectorAll('[data-submittal]').forEach(b=>b.onclick=()=>{const v=b.dataset.submittal;setSubmittal(v==='*'?null:v);keepSubmittal();render();});}
    if(sheetOn){catsNav.hidden=true;const sid=Number(tab.slice(6)),sh=sheetList.find(s=>s.id===sid);if(!sh){tab='elements';render();return;}
     if(sheetView?.id!==sid){sheetView?.destroy();sheetView=createSheetView({api,mount:sheetMount,sheet:sh,getMode,canEdit:canEdit(),source:sheetSource,onGone:async()=>{alert(`Sheet “${sh.name}” was deleted by someone else.`);await reloadSheets();tab='elements';render();}});}
     footer.textContent=`Sheet “${sh.name}” — saved for everyone in ${code} as you type; others' changes come in every 15 seconds. Double-click its tab to rename it; right-click for Delete.`;return;}

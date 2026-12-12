@@ -2,6 +2,11 @@
 
 Newest first. Each entry says what changed for users, then technical notes.
 
+## 2026-12-12 — Chosen submittals are remembered; status buttons stay in Expand table
+- **Submittals:** the submittals you choose above the Production table and the Mark list (FAB SUB#1, SUE SUB#3…) are kept for you, per project, and come back when you open the project again, on any computer. A submittal no longer in the Production Excel is dropped; **All submittals** clears the choice.
+- **Project overview, Expand table:** the "Projects by status" buttons no longer disappear in Expand table mode; they stay as one low row above the table (the other cards are still hidden). The status filter itself was already kept for each person.
+- Technical: `submittals` (`{code: [values]}`) in your `elementList` setting, checked by `cleanElementView` in `public/element-columns.js`; `keepSubmittal` and the restore in `public/elements.js`; `.table-focus #kpis` rules in `public/style.css`. Tests in `tests/prefs.test.mjs`.
+
 ## 2026-12-12 — Pinned tabs in the left bar
 - **Pin a tab:** in a project's element window, the **Pin** button (right of ＋ Sheet) puts the tab you are looking at — Mark list, Production, Plates, Plan or a sheet — into the left bar as a small button with the project number and the tab's icon (hover shows "26545 · Mark list"). One click opens the project straight on that tab, from any page, Chat included. Click **Pinned** to unpin.
 - Pins are your own: nobody else sees them; they follow you to any computer. Drag a pin up or down to change the order; right-click it to unpin. At most 12. A pin of a project you can no longer see is not shown; a pinned sheet that was deleted opens the Mark list.
