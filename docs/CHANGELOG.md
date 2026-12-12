@@ -2,6 +2,11 @@
 
 Newest first. Each entry says what changed for users, then technical notes.
 
+## 2026-12-12 — Pinned tabs in the left bar
+- **Pin a tab:** in a project's element window, the **Pin** button (right of ＋ Sheet) puts the tab you are looking at — Mark list, Production, Plates, Plan or a sheet — into the left bar as a small button with the project number and the tab's icon (hover shows "26545 · Mark list"). One click opens the project straight on that tab, from any page, Chat included. Click **Pinned** to unpin.
+- Pins are your own: nobody else sees them; they follow you to any computer. Drag a pin up or down to change the order; right-click it to unpin. At most 12. A pin of a project you can no longer see is not shown; a pinned sheet that was deleted opens the Mark list.
+- Technical: `public/pins.js` (`cleanPins`, `togglePin`, `movePin`, `visiblePins`, `pinLabel`), `public/pin-rail.js` (the buttons under Team, `#navPins`), the `pins` setting in `prefs.mjs` (checked on save), `open(…, {tab})` and `#registerPin` in `public/elements.js`, both modules served by `server.mjs`. No migration (the `user_prefs` table). Tests in `tests/pins.test.mjs`.
+
 ## 2026-12-11 — Plan: small sector numbers, labels that stay by their element
 - **Sectors:** a sector's number is now small and sits above the top-left corner of its dashed box; a long sector (such as 09) used to get a number as big as the screen, drawn over the elements.
 - **Labels** (modeller, date, status…) always touch their element: right of it, else left, below or above, wherever they cover no mark frame or other label. Before, a label that met frames was pushed down step by step and could end up far below the plan. While the plan moves or zooms the labels are hidden and come back when it stops, so they no longer jump behind the drawing.

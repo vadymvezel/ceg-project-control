@@ -20,6 +20,13 @@
 .sidebar.rail .nav-label{position:absolute;left:56px;top:50%;transform:translateY(-50%);background:#071B2E;color:#E8F6FF;border:1px solid #1E4A6B;font-size:11.5px;font-weight:600;letter-spacing:0;padding:6px 9px;border-radius:7px;white-space:nowrap;pointer-events:none;opacity:0;transition:opacity .12s;box-shadow:0 8px 20px rgba(0,6,18,.35);z-index:5}
 .sidebar.rail .nav:hover .nav-label,.sidebar.rail .nav:focus-visible .nav-label{opacity:1}
 .sidebar.rail .nav-count{position:absolute;top:1px;right:-2px;margin:0;font-size:9.5px;line-height:15px;padding:0 5px;min-width:16px;text-align:center;box-shadow:0 0 0 2px #071E32}
+/* Pinned tabs (public/pin-rail.js): under Team, after a thin line; the project code with the tab's icon. */
+.sidebar.rail .nav-pins{margin-top:12px;padding-top:12px;border-top:1px solid #16395A;width:44px;gap:7px}
+.sidebar.rail .nav-pins[hidden]{display:none}
+.sidebar.rail .nav.pin{flex-direction:column;gap:2px;height:42px;border:1px solid #1B4566;cursor:pointer}
+.sidebar.rail .nav.pin .pin-code{font-size:10px;font-weight:700;line-height:1;letter-spacing:.2px;color:#CFE9F8}
+.sidebar.rail .nav.pin .pin-ico{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+.sidebar.rail .nav.pin:hover .pin-code{color:#fff}
 .sidebar.rail .sidebottom{margin-top:auto;padding:0;width:100%;display:block}
 main{margin-left:70px;overflow-x:clip}
 

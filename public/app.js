@@ -6,6 +6,7 @@ import {createChat} from './chat.js';
 import './date-field.js';
 import {packageStatuses,healthStatuses,submissionKeys,statusTone,healthLabel,packageStatus,nextSubmission,productionMinutes,clientName,filterProjects,ticketRemaining,editManualField,customPhases,phaseInfo,isPhaseKey,phaseStatus,phaseDate,deliveredStatuses,isHoldStatus,isClosedPackage,shownPackageStatus,projectHold,packageStatusOf} from './project-data.js';
 import {createElementDialog} from './elements.js';
+import {createPinRail} from './pin-rail.js';
 import {createPdfOverlay} from './pdf-overlay.js';
 import {createMembersDialog} from './members.js';
 import {createConnectionPanel} from './connection.js';
@@ -100,7 +101,7 @@ async function saveStatus(){try{await api('/api/profile/status',{status:$('#stat
 $('#statusPick')?.addEventListener('change',saveStatus);$('#statusText')?.addEventListener('change',saveStatus);$('#statusText')?.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();e.target.blur();}});
 $('#photoFile')?.addEventListener('change',async e=>{const f=e.target.files?.[0];e.target.value='';if(!f)return;try{await savePhoto(await squarePhoto(f));}catch(err){toast(err.message);}});
 $('#photoRemove')?.addEventListener('click',()=>savePhoto(null).catch(err=>toast(err.message)));
-async function load(){data=await api('/api/state');if(!overviewRestored){overviewRestored=true;restoreOverview(data.prefs?.overview);}renderUser();render();if(page==='activity')events();if(page==='schedule')schedulePanel.show(data.projects);if(page==='team')teamPanel.show();}
+async function load(){data=await api('/api/state');if(!overviewRestored){overviewRestored=true;restoreOverview(data.prefs?.overview);}renderUser();pinRail.load(data.prefs?.pins);render();if(page==='activity')events();if(page==='schedule')schedulePanel.show(data.projects);if(page==='team')teamPanel.show();}
 function render(){
  const imported=data.projects.filter(p=>p.auto.sourceKind==='chatgpt-zoho-import');
  $('#modeBadge').textContent=syncing||data.busy?'⇄ SYNCING…':data.connected?'⇄ ZOHO / CONNECTED':'CONNECT ZOHO';$('#modeBadge').className='badge sync-badge '+(data.connected?'live':'amber');$('#modeBadge').disabled=syncing||!!data.busy;$('#modeBadge').title=data.connected?'Click to update from Zoho now':'Open the Zoho connection';
@@ -436,7 +437,9 @@ $('#tableFocus').onclick=()=>setTableFocus(!document.body.classList.contains('ta
 setTableFocus(focusPreference,false);renderStatusFilter();
 $('#search').value=new URLSearchParams(location.search).get('project')||'';
 // Moving PDFs on the projects share is for Admin (the single-PC version has no sign-in: the person at the PC may).
-const openElements=createElementDialog({api,getMode:()=>mode,formatDate:when,onOpenChat:v=>dialogsPanel.openConversation(v),canMove:()=>!data?.user||data.user.role==='Admin',canEdit:()=>canWrite('overview'),openOverlay:createPdfOverlay({formatDate:when,api})});
+// Tabs of the element window each person pinned to the left bar (public/pin-rail.js).
+const pinRail=createPinRail({api,container:()=>$('#navPins'),projects:()=>data?.projects||[],open:(p,tab)=>openElements(p,'total','','',{tab}).catch(e=>toast(e.message))});
+const openElements=createElementDialog({api,pins:pinRail,getMode:()=>mode,formatDate:when,onOpenChat:v=>dialogsPanel.openConversation(v),canMove:()=>!data?.user||data.user.role==='Admin',canEdit:()=>canWrite('overview'),openOverlay:createPdfOverlay({formatDate:when,api})});
 const openMembers=createMembersDialog({api,formatDate:when,formatDay:date,formatMinutes:fmt,openReal:()=>{showPage('connection');}});
 const tableControls=createTableControls({getProjects:()=>data?.projects||[],getView:()=>view,onChange:()=>{$('.tablewrap').scrollTop=0;rows();}});
 tableControls.reset();

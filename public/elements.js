@@ -6,6 +6,7 @@ import {matchElementCategories,elementStage,elementReady,excelCategories} from '
 import {controlKey} from './element-files.js';
 import {usaChecked,filterByColumns,columnValues,activeRule,addTerm,sortRows,nextSort,folderLocations,isRedmark,categoryNav,extraHeaders,typeHeader,assignKey,treeGroups,modellersOf,modellersWithPdf,geometryExtras,submittalHeader,submittalList,rowsOfSubmittal,orderColumns,viewKey,controlGroups,submittalShort} from './element-columns.js';
 import {moveInOrder} from './chat-order.js';
+import {pinLabel} from './pins.js';
 const isRedmarkPath=path=>isRedmark({dir:String(path||'').split('/').slice(0,-1).join('/')});
 const escape=value=>String(value??'').replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
 const value=x=>x==null?'—':escape(x);
@@ -27,7 +28,7 @@ const geometry=['depth','width','length','weight'],defaultHidden=['group',...geo
 // Column order (drag a heading left or right), per list (Mark list / Plates), kept in this browser like hidden columns.
 const orderKey=k=>'ceg.elementColumns.order.'+k,loadOrder=k=>{try{const v=JSON.parse(localStorage.getItem(orderKey(k)));if(Array.isArray(v))return v.map(String);}catch{}return [];};
 const loadHidden=()=>{try{const v=JSON.parse(localStorage.getItem(hiddenKey));if(Array.isArray(v))return new Set(v);}catch{}return new Set(defaultHidden);};
-export function createElementDialog({api,getMode,formatDate,onOpenChat,canMove=()=>false,canEdit=()=>true,openOverlay=null}) {
+export function createElementDialog({api,getMode,formatDate,onOpenChat,canMove=()=>false,canEdit=()=>true,openOverlay=null,pins=null}) {
  // Your view (hidden and moved columns, filters of each category), kept on the server for you; read once. The first
  // time it starts from what this browser kept before.
  let view=null,viewTimer=null;
@@ -66,8 +67,9 @@ export function createElementDialog({api,getMode,formatDate,onOpenChat,canMove=(
  // A click outside an open column filter or columns menu closes it.
  dialog.addEventListener('mousedown',e=>{const pop=dialog.querySelector('.colfilter-pop');if(pop&&!pop.contains(e.target)&&!e.target.closest('[data-filter-col],#elementColumns'))pop.remove();});
  // channelName (from Chat): a Production sub-channel opens its own category, the Production channel all of them.
- // search: text for the search box (a ticket opens the list on its mark).
- return async function open(project,metric='total',initialCategory='',channelName='',{search=''}={}){
+ // search: text for the search box (a ticket opens the list on its mark). tab: the tab to open on (a pinned button in
+ // the left bar): elements, categories, plates, plan or sheet:<id>.
+ return async function open(project,metric='total',initialCategory='',channelName='',{search='',tab:startTab=''}={}){
   const turn=++sequence,code=project.code,q=encodeURIComponent(code);document.querySelector('#elementCode').textContent=code+' / ELEMENTS';document.querySelector('#elementTitle').textContent=project.name;
   body.innerHTML='<div class="empty">Loading the element register…</div>';source.textContent='';showSource(false);footer.textContent='';dock.hidden=true;under=[];if(!dialog.open)dialog.showModal();
   // Zoho (stages), the project's Production Excel with the drawing PDFs and ticks, comments (→ chat) and notes (stay here).
@@ -119,9 +121,14 @@ export function createElementDialog({api,getMode,formatDate,onOpenChat,canMove=(
   const matched=channelName&&!platesAsked?matchElementCategories(cats.categories,channelName):[];
   if(platesAsked){tab='elements';kind='plates';cats=plateCats;category='';}
   else if(matched.length===1){tab='elements';category=matched[0];}else if(matched.length>1)selected=new Set(matched);
+  // A pinned tab: opened as it was pinned, when the project still has it (a deleted sheet opens the Mark list).
+  if(startTab==='plates'&&hasPlates){tab='elements';kind='plates';cats=plateCats;category='';}
+  else if(startTab==='categories'&&(data.available||excel))tab='categories';
+  else if(startTab==='plan'&&excel)tab='plan';
+  else if(startTab==='elements'||/^sheet:/.test(startTab)){tab=sheetList.some(s=>'sheet:'+s.id===startTab)?startTab:'elements';}
   listSort=savedSort(kind);
   const metrics=[['total','All elements'],['drawn','Drawn'],['checked','Checked'],['jobUse','Submitted']];
-  body.innerHTML=`<div class="register-tabs"><button type="button" data-register-tab="plates" ${hasPlates?'':'hidden'} title="Plates (embeds) from the Plates Excel, with their PDFs in ~Production / ~Plates">Plates</button><button type="button" data-register-tab="categories" ${data.available||excel?'':'hidden'} title="Totals by category">Production</button><button type="button" data-register-tab="elements" title="Every mark and control number">Mark list</button><button type="button" data-register-tab="plan" hidden title="Floor plans (DXF exports of the Revit plan views in the project folder), every element coloured by its status">Plan</button><span id="sheetTabs" class="sheet-tabs"></span><button type="button" class="sheet-add" id="sheetAdd" title="Add a sheet — an Excel-like table everyone in the project can edit">＋ Sheet</button></div><div class="register-toolbar"><label class="search"><span>⌕</span><input id="elementSearch" aria-label="Search elements" placeholder="Search mark, control number or category…"></label><select id="elementCategory" aria-label="Category" ${data.available||excel?'':'hidden'}><option value="">${excel?'All categories':'All Zoho categories'}</option><option value="${USER_FORMAT}">User format</option>${cats.categories.map(item=>`<option value="${escape(item.id)}">${escape(item.name)}</option>`).join('')}</select><select id="elementMetric" aria-label="Element status">${metrics.map(([key,label])=>`<option value="${key}">${label}</option>`).join('')}</select><span class="list-tools"><select id="elementGroup" aria-label="Group the list" ${excel?'':'hidden'}><option value="">No grouping</option><option value="mark">One row per mark</option><option value="marks">Mark → control no.</option>${excel?`<option value="type">${typeHead?'Type':'Group'} → Mark → control no.</option>`:''}</select><button type="button" class="tool-button" id="elementGeometry" ${excel?'':'hidden'}>Show geometry</button><button type="button" class="tool-button" id="elementColumns">Columns ▾</button><button type="button" class="tool-button" id="elementMove" hidden title="Move the PDFs of the marks shown to another folder (Admin)">⇄ Move PDFs</button><button type="button" class="tool-button clear-filters" id="elementClearFilters" hidden></button></span></div><div id="submittalBar" class="submittal-bar" role="group" aria-label="Submittal" hidden></div><div class="register-main"><nav id="registerCats" class="register-cats" aria-label="Categories" hidden></nav><div id="registerTable" class="register-table"></div><div id="registerSheet" class="register-sheet" hidden></div><div id="registerPlan" class="register-plan" hidden></div></div>`;
+  body.innerHTML=`<div class="register-tabs"><button type="button" data-register-tab="plates" ${hasPlates?'':'hidden'} title="Plates (embeds) from the Plates Excel, with their PDFs in ~Production / ~Plates">Plates</button><button type="button" data-register-tab="categories" ${data.available||excel?'':'hidden'} title="Totals by category">Production</button><button type="button" data-register-tab="elements" title="Every mark and control number">Mark list</button><button type="button" data-register-tab="plan" hidden title="Floor plans (DXF exports of the Revit plan views in the project folder), every element coloured by its status">Plan</button><span id="sheetTabs" class="sheet-tabs"></span><button type="button" class="sheet-add" id="sheetAdd" title="Add a sheet — an Excel-like table everyone in the project can edit">＋ Sheet</button><button type="button" class="register-pin" id="registerPin" ${pins?'':'hidden'}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3.5h6l-1 5.5 3.5 3.5v1.5h-11V12.5L10 9z"/><path d="M12 14v6.5"/></svg><span>Pin</span></button></div><div class="register-toolbar"><label class="search"><span>⌕</span><input id="elementSearch" aria-label="Search elements" placeholder="Search mark, control number or category…"></label><select id="elementCategory" aria-label="Category" ${data.available||excel?'':'hidden'}><option value="">${excel?'All categories':'All Zoho categories'}</option><option value="${USER_FORMAT}">User format</option>${cats.categories.map(item=>`<option value="${escape(item.id)}">${escape(item.name)}</option>`).join('')}</select><select id="elementMetric" aria-label="Element status">${metrics.map(([key,label])=>`<option value="${key}">${label}</option>`).join('')}</select><span class="list-tools"><select id="elementGroup" aria-label="Group the list" ${excel?'':'hidden'}><option value="">No grouping</option><option value="mark">One row per mark</option><option value="marks">Mark → control no.</option>${excel?`<option value="type">${typeHead?'Type':'Group'} → Mark → control no.</option>`:''}</select><button type="button" class="tool-button" id="elementGeometry" ${excel?'':'hidden'}>Show geometry</button><button type="button" class="tool-button" id="elementColumns">Columns ▾</button><button type="button" class="tool-button" id="elementMove" hidden title="Move the PDFs of the marks shown to another folder (Admin)">⇄ Move PDFs</button><button type="button" class="tool-button clear-filters" id="elementClearFilters" hidden></button></span></div><div id="submittalBar" class="submittal-bar" role="group" aria-label="Submittal" hidden></div><div class="register-main"><nav id="registerCats" class="register-cats" aria-label="Categories" hidden></nav><div id="registerTable" class="register-table"></div><div id="registerSheet" class="register-sheet" hidden></div><div id="registerPlan" class="register-plan" hidden></div></div>`;
   const catsNav=body.querySelector('#registerCats'),table=body.querySelector('#registerTable'),categorySelect=body.querySelector('#elementCategory'),metricSelect=body.querySelector('#elementMetric'),tools=body.querySelector('.list-tools'),clearButton=body.querySelector('#elementClearFilters'),geometryButton=body.querySelector('#elementGeometry');metricSelect.value=selectedMetric;categorySelect.value=category;
   const sum=(rows,key)=>rows.some(row=>row[key]==null)?null:rows.reduce((n,row)=>n+Number(row[key]),0);
   // By category: Ready = checked in UKR but not yet sent to the USA (Zoho); OVV checked = the manual ticks of the list.
@@ -308,6 +315,7 @@ export function createElementDialog({api,getMode,formatDate,onOpenChat,canMove=(
   function render(){
    closePopup();syncFilters();keepUserFormat();{const g=body.querySelector('#elementGroup');if(g&&g.value!==groupMode)g.value=groupMode;}
    body.querySelectorAll('[data-register-tab]').forEach(button=>button.classList.toggle('selected',button.dataset.registerTab===(tab==='elements'&&kind==='plates'?'plates':tab)));
+   drawPin();
    const plates=kind==='plates';body.querySelector('#elementGroup').hidden=!excel||plates;geometryButton.hidden=!excel||plates;
    // A sheet tab: the grid instead of the list (its own toolbar; it saves and refreshes by itself).
    const sheetOn=tab.startsWith('sheet:'),sheetMount=body.querySelector('#registerSheet'),planOn=tab==='plan',planMount=body.querySelector('#registerPlan');
@@ -385,6 +393,11 @@ export function createElementDialog({api,getMode,formatDate,onOpenChat,canMove=(
     excel?'Stage and the Drawn / Checked / Submitted columns come from Zoho by mark; PDF from the ~Production folders (read only).':'Counts use root elements and their linked Drawing / Check tasks.','Click ⏷ in a heading to filter it; right-click a heading to show or hide columns.'].filter(Boolean).join(' · ');
    wire();
   }
+  // Pin: the tab shown now (this project) as a button in the left bar, for this person only; clicked again, unpinned.
+  function shownPin(){const t=tab==='elements'&&kind==='plates'?'plates':tab,pin={code,tab:t};if(t.startsWith('sheet:'))pin.name=sheetList.find(s=>'sheet:'+s.id===t)?.name||'';return pin;}
+  function drawPin(){const b=body.querySelector('#registerPin');if(!b||!pins)return;const pin=shownPin(),on=pins.has(pin);
+   b.classList.toggle('on',on);b.setAttribute('aria-pressed',String(on));b.querySelector('span').textContent=on?'Pinned':'Pin';
+   b.title=on?`“${pinLabel(pin)}” is pinned to the left bar — click to unpin`:`Pin “${pinLabel(pin)}” to the left bar: one click opens it from anywhere (only for you)`;}
   // Sheet tabs: as many as the team needs. Click opens; double-click renames; right-click offers Rename and Delete.
   async function reloadSheets(){try{sheetList=await api('/api/sheets?code='+q);}catch{}drawSheetTabs();}
   function drawSheetTabs(){const holder=body.querySelector('#sheetTabs');
@@ -595,6 +608,7 @@ export function createElementDialog({api,getMode,formatDate,onOpenChat,canMove=(
   const moveButton=body.querySelector('#elementMove');moveButton.hidden=!mover;moveButton.onclick=()=>openMove(shownItems);
   body.querySelector('#elementColumns').onclick=e=>{const open=popup?.isConnected&&popup.classList.contains('columns-pop');closePopup();if(!open)openColumns(e.currentTarget);};
   clearButton.onclick=()=>{filters={};limit=500;render();};
+  body.querySelector('#registerPin').onclick=async()=>{try{await pins.toggle(shownPin());}catch(e){alert(e.message);}drawPin();};
   render();
  };
 }

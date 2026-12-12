@@ -909,6 +909,7 @@ body[data-env="test"]::before{background:#7c3aed}
 /* Sheets: Excel-like tabs of a project in the element window (public/sheets.js). */
 .sheet-tabs{display:contents}
 .register-tabs .sheet-add{margin-left:auto;color:#2f527d;font-weight:600}
+.register-tabs .register-pin{display:inline-flex;align-items:center;gap:5px;margin-left:6px;color:#5a6f86}.register-tabs .register-pin svg{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linejoin:round}.register-tabs .register-pin.on{color:#066c9e;background:#e3f4fc;border-color:#9fd3ef}.register-tabs .register-pin.on svg{fill:#9fd3ef}.register-tabs .register-pin[hidden]{display:none}
 .register-sheet{flex:1;min-width:0;min-height:0;display:flex;flex-direction:column;border-top:1px solid #dce4ee;position:relative}
 .register-sheet[hidden],.register-table[hidden],.register-toolbar[hidden]{display:none}
 .sheet-tools{display:flex;align-items:center;gap:6px;padding:8px 16px;border-bottom:1px solid #e3e9f1;flex-wrap:wrap}
