@@ -302,6 +302,9 @@ export async function createChat(store,people=createPeople(store)){
   async canOpen(by,id){try{await access(by,await channel(id));return true;}catch{return false;}},
   // Members of a project chat (or the workspace chat): only the administrator sets them. An empty list leaves a project
   // chat to the administrator alone and opens the workspace chat to everyone.
+  // The people of a project's chat (members of its top channel), for the lists of people in that project's windows.
+  // [] when the project has no chat or its chat has no members yet.
+  async projectMembers(code){const root=await db.get("SELECT id FROM chat_channels WHERE code=? AND parent_id IS NULL AND kind='channel' ORDER BY id",String(code||''));return root?membersOf(root.id):[];},
   async members(by,id){await user(by);const c=await channel(id);if(c.kind!=='channel')throw bad('Choose a chat');const root=await rootOf(c);await access(by,root);
    const rows=await db.all('SELECT "user",role FROM chat_members WHERE channel_id=? ORDER BY "user"',root.id);
    return {id:root.id,name:root.name,code:root.code||'',roles:memberRoles,maxRoles:MAX_ROLES,members:await Promise.all(rows.map(async r=>{const list=rolesOf(r.role);return {id:r.user,name:await userName(r.user),roles:list,role:list.join(' · ')};})),canManage:await isManager(by)};},

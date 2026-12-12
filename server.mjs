@@ -198,6 +198,8 @@ async function route(req,res,u,mode,user){
    // My tickets in every project; a mark Drawn in Zoho or with a PDF in a stage folder is done and left out.
    if(req.method==='GET'&&route==='/tickets')return send(res,200,elementFiles.tickets(mode,by,{zohoDrawn:async code=>{const auto=await store.auto(code);if(!auto.lastSynced||!auto.sourceKind)return new Set();
     const r=ticketRegister(await store.records(code,'tasks'),await store.records(code,'lists'),auto.ticketMapping||settings().projects[code]||{});return new Set(r.items.filter(i=>i.drawn).map(i=>markKey(i.name.replace(/^\d{5}_/,''))));}}));
+   // Who can be chosen in this project (Modeller): the members of the project's chat; none set = everyone, with a note.
+   if(req.method==='GET'&&route==='/people')return send(res,200,(async()=>{const code=u.searchParams.get('code');await knownProject(mode,code);const members=await chat.projectMembers(code);return {members:members.length?members:null};})());
    if(req.method==='GET'&&route==='/plans')return send(res,200,elementFiles.plans(mode,u.searchParams.get('code'),{fresh:u.searchParams.get('fresh')==='1'}));
    if(req.method==='GET'&&route==='/plan-notes')return send(res,200,(async()=>{const notes=await elementFiles.planNotes(mode,u.searchParams.get('code'),u.searchParams.get('plan'));for(const n of notes)n.byName=await people.name?.(n.by)||n.by;return notes;})());
    if(req.method==='GET'&&route==='/plan')return send(res,200,elementFiles.plan(mode,u.searchParams.get('code'),u.searchParams.get('path')));

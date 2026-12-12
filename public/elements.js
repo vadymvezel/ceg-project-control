@@ -75,7 +75,9 @@ export function createElementDialog({api,getMode,formatDate,onOpenChat,canMove=(
   // Zoho (stages), the project's Production Excel with the drawing PDFs and ticks, comments (→ chat) and notes (stay here).
   let [data,reg,talk0]=await Promise.all([api('/api/elements?code='+q).catch(error=>({available:false,reason:error.message,items:[],categories:[]})),
    api('/api/element-files/register?code='+q).catch(()=>null),api('/api/chat/element-notes?code='+q).catch(()=>({notes:{},comments:{}}))]);
-  const [people,sheetList0]=await Promise.all([api('/api/dialogs/users').catch(()=>[]),api('/api/sheets?code='+q).catch(()=>[]),loadView()]);let sheetList=sheetList0;
+  const [everyone,sheetList0,chatPeople]=await Promise.all([api('/api/dialogs/users').catch(()=>[]),api('/api/sheets?code='+q).catch(()=>[]),api('/api/element-files/people?code='+q).catch(()=>({members:null})),loadView()]);let sheetList=sheetList0;
+  // Modeller: only the people of this project's chat (everyone while the chat has no members yet).
+  const chatMembers=chatPeople?.members?new Set(chatPeople.members):null,people=chatMembers?everyone.filter(p=>chatMembers.has(p.id)):everyone;
   sheetView?.destroy();sheetView=null;
   let talk=talk0;
   if(turn!==sequence||!dialog.open)return;
@@ -538,7 +540,7 @@ export function createElementDialog({api,getMode,formatDate,onOpenChat,canMove=(
   function openAssign(t,anchor){
    closePopup();popup=document.createElement('div');popup.className='colfilter-pop assign-pop';popup.setAttribute('role','dialog');popup.setAttribute('aria-label','Choose the modeller');
    const now=modellersOf(t.items.map(i=>i.key),assignments);
-   popup.innerHTML=`<h4>Modeller · ${escape(t.label)}</h4><p class="colfilter-help">${t.items.length} control number(s) of ${t.marks.length} mark(s). The person gets a message, and the marks are in their Task list › Tickets until drawn.</p><p class="talk-error" role="alert"></p><input type="search" data-assign-find placeholder="Find a person" aria-label="Find a person"><div class="assign-list">${people.map(p=>`<button type="button" class="assign-person${now.names.length===1&&!now.none&&now.names[0]===p.name?' on':''}" data-assign-to="${escape(p.id)}">${escape(p.name)}${p.me?' <small>(me)</small>':''}</button>`).join('')}</div><div class="colfilter-buttons"><button type="button" class="tool-button" data-assign-to="">Nobody</button><button type="button" class="tool-button" data-assign-close>Close</button></div>`;
+   popup.innerHTML=`<h4>Modeller · ${escape(t.label)}</h4><p class="colfilter-help">${t.items.length} control number(s) of ${t.marks.length} mark(s). The person gets a message, and the marks are in their Task list › Tickets until drawn.</p><p class="colfilter-help">${chatMembers?'People of the project chat '+escape(code)+' (add someone in Chat › members to see them here).':'The project chat has no members yet, so everyone is listed. Add the team in Chat › members.'}</p><p class="talk-error" role="alert"></p><input type="search" data-assign-find placeholder="Find a person" aria-label="Find a person"><div class="assign-list">${people.map(p=>`<button type="button" class="assign-person${now.names.length===1&&!now.none&&now.names[0]===p.name?' on':''}" data-assign-to="${escape(p.id)}">${escape(p.name)}${p.me?' <small>(me)</small>':''}</button>`).join('')}</div><div class="colfilter-buttons"><button type="button" class="tool-button" data-assign-to="">Nobody</button><button type="button" class="tool-button" data-assign-close>Close</button></div>`;
    dialog.append(popup);
    popup.querySelector('[data-assign-find]').oninput=e=>{const k=e.target.value.toLowerCase().trim();popup.querySelectorAll('.assign-person').forEach(b=>{b.hidden=!!k&&!b.textContent.toLowerCase().includes(k);});};
    popup.querySelectorAll('[data-assign-to]').forEach(b=>b.onclick=async()=>{b.disabled=true;

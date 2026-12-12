@@ -81,3 +81,16 @@ test('members carry up to two roles: from the list or the administrator\'s own w
  await s.db.run('UPDATE chat_members SET role=? WHERE channel_id=?','Modeller',g.id);
  assert.deepEqual((await chat.members('you',g.id)).members[0].roles,['Modeller'],'a single plain role from before still reads');
 });
+
+// The Modeller list of a project shows only the people of that project's chat (everyone while it has no members).
+test('project members: the people of the project chat, for the lists of people in the project',async()=>{
+ const {s,chat}=await make(),g=(await chat.tree('you')).groups.find(x=>x.code);
+ assert.ok(g,'the seeded project chat');
+ assert.deepEqual(await chat.projectMembers(g.code),[],'no members yet');
+ await chat.setMembers({user:'you',id:g.id,members:['master','vadym']});
+ assert.deepEqual(await chat.projectMembers(g.code),['master','vadym']);
+ assert.deepEqual(await chat.projectMembers('99999'),[],'a project without a chat');
+ const {readFileSync}=await import('node:fs'),el=readFileSync(new URL('../public/elements.js',import.meta.url),'utf8'),server=readFileSync(new URL('../server.mjs',import.meta.url),'utf8');
+ assert.match(server,/route==='\/people'\)return send\(res,200,\(async\(\)=>\{const code=u\.searchParams\.get\('code'\);await knownProject/);
+ assert.match(el,/people=chatMembers\?everyone\.filter\(p=>chatMembers\.has\(p\.id\)\):everyone/,'the Modeller list is narrowed to the chat');
+});
