@@ -67,6 +67,7 @@ Comments are kept per section (`erection:<stage>`, `phase:<id>`, `masters`, `pro
 | Table | Content | Source |
 |---|---|---|
 | `catalog`, `auto` | Zoho projects, tasks, time logs, derived totals | Zoho sync (overwritten) |
+| `manual_projects` | Projects added by hand, not in Zoho (`manual-projects.mjs`, migration 28): number, name, client, team, who added it, `archived_at`, `version`. `store.catalog()` lists them with the Zoho projects (a Zoho project with the same number wins); the Zoho sync walks only Zoho's (`catalog(mode,{withManual:false})`) and never touches this table. | Planners (＋ Project) |
 | `manual` | Statuses, dates, client override, health (`version` for conflicts) | Users |
 | `comments` | Project notes | Users |
 | `calendar_forecasts` | Forecast periods per section | Users |

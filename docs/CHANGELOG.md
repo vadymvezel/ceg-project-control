@@ -2,6 +2,14 @@
 
 Newest first. Each entry says what changed for users, then technical notes.
 
+## 2026-12-12 — Add a project that is not in Zoho
+- **＋ Project** (Project overview, next to Print / PDF): add a project by its five-digit number, name, client and team when it is not in Zoho Projects yet. It shows in Project overview, Team, Calendar, Chat and the element window (Production Excel, PDFs, Plan) like any other, with a small **MANUAL** badge under its name.
+- Click **MANUAL** to change the name, client or team, or to remove the project from the list; its fields, notes, Team planning and files are kept and come back if the number is added again.
+- When the same number appears in Zoho later, the Zoho project takes its place (Zoho's name and client, Zoho hours and tickets); what was added by hand is kept but no longer shown. A number already in Zoho cannot be added.
+- **From the projects folder:** the window first lists the project folders on the server (the project folders set in Zoho connection › Project folders, by default `Z:\01) Projects in Progress`) that are not in the list yet; choosing one fills in its number and name. They can still be typed by hand.
+- Planners and admins only (a change of Project overview: closed for view-only); every addition, change and removal is in the Activity log.
+- Technical: table `manual_projects` (migration 28), `manual-projects.mjs`, `public/manual-project.js` (shared check), `public/manual-project-dialog.js`; `store.catalog(mode,{withManual})` and `store.catalogData()` (client, `manualProject`) in `store.mjs`; the Zoho sync in `zoho.mjs` asks for Zoho's projects only; routes `POST /api/projects/manual`, `/update`, `/archive` (version, 409). Folders: `projectFolderList()` in `element-files.mjs` (read only), `GET /api/projects/folders`. Tests in `tests/manual-projects.test.mjs`.
+
 ## 2026-12-12 — Chosen submittals are remembered; status buttons stay in Expand table
 - **Submittals:** the submittals you choose above the Production table and the Mark list (FAB SUB#1, SUE SUB#3…) are kept for you, per project, and come back when you open the project again, on any computer. A submittal no longer in the Production Excel is dropped; **All submittals** clears the choice.
 - **Project overview, Expand table:** the "Projects by status" buttons no longer disappear in Expand table mode; they stay as one low row above the table (the other cards are still hidden). The status filter itself was already kept for each person.

@@ -80,8 +80,8 @@ export class Zoho {
   const projects=await this.all(`/portal/${portal}/projects`,'projects');
   const scope=this.c.syncProjectCodes||[];
   await store.registerProjects(scope.length?projects.filter(p=>scope.some(code=>this.c.projects[code]?.zohoId?String(p.id)===String(this.c.projects[code].zohoId):new RegExp(`^${code}(?:\\D|$)`).test(p.name))):projects);let ok=0;
-  const synced=new Map();for(const [code] of await store.catalog())synced.set(code,!!(await store.auto(code)).lastSynced);
-  const catalog=(await store.catalog()).filter(([code])=>!scope.length||scope.includes(code)).sort((a,b)=>Number(synced.get(a[0]))-Number(synced.get(b[0])));
+  const synced=new Map();for(const [code] of await store.catalog('live',{withManual:false}))synced.set(code,!!(await store.auto(code)).lastSynced);
+  const catalog=(await store.catalog('live',{withManual:false})).filter(([code])=>!scope.length||scope.includes(code)).sort((a,b)=>Number(synced.get(a[0]))-Number(synced.get(b[0])));
   for(const [code] of catalog){
    try {
     const map=this.c.projects[code]||{};const matches=projects.filter(p=>map.zohoId?String(p.id)===String(map.zohoId):code.startsWith('Z')?String(p.id)===code.slice(1):new RegExp(`^${code}(?:\\D|$)`).test(p.name));

@@ -160,7 +160,10 @@ CREATE INDEX IF NOT EXISTS person_notices_user ON person_notices("user",id);`},
 CREATE TABLE IF NOT EXISTS plan_notes(id ${ID},code TEXT NOT NULL,plan TEXT NOT NULL,x REAL NOT NULL,y REAL NOT NULL,element TEXT,body TEXT NOT NULL,message_id INTEGER,created_by TEXT NOT NULL,created_at TEXT NOT NULL,removed_by TEXT,removed_at TEXT,version INTEGER NOT NULL DEFAULT 1);
 CREATE INDEX IF NOT EXISTS plan_notes_plan ON plan_notes(code,plan,id);`},
  // A markup kept on a plan: its shapes (JSON, plan units) with the comment of the same pin.
- {id:27,name:'plan-note-shapes',sql:()=>`ALTER TABLE plan_notes ADD COLUMN shapes TEXT;`}
+ {id:27,name:'plan-note-shapes',sql:()=>`ALTER TABLE plan_notes ADD COLUMN shapes TEXT;`},
+ // Projects added by hand, not in Zoho (manual-projects.mjs). archived_at: taken out of the list, its data kept.
+ {id:28,name:'manual-projects',sql:()=>`
+CREATE TABLE IF NOT EXISTS manual_projects(code TEXT PRIMARY KEY,name TEXT NOT NULL,client TEXT NOT NULL DEFAULT '',team TEXT NOT NULL DEFAULT '',created_by TEXT NOT NULL,created_at TEXT NOT NULL,archived_at TEXT,version INTEGER NOT NULL DEFAULT 1);`}
 ];
 
 // Brings the database to the latest migration. Returns the ids that ran now.

@@ -24,7 +24,11 @@ export async function createStore(target) {
  // events.actor: the signed-in person who made the change (null for Zoho sync, backups and the single-PC version).
  const log=(mode,code,kind,message)=>db.run('INSERT INTO events(at,mode,code,kind,message,actor) VALUES(?,?,?,?,?,?)',new Date().toISOString(),mode,code,kind,message,currentActor());
  return { db,log,rev:0,touch(){this.rev++;},
-  async catalog(mode='live') {return (mode==='demo'?[...pilots]: [...new Map([...pilots,...(await db.all('SELECT code,name FROM catalog ORDER BY code')).map(r=>[r.code,r.name])].map(p=>[p[0],p])).values()]).sort((a,b)=>newestProjectFirst({code:a[0]},{code:b[0]}));},
+  // [code, name] of every project: the pilots, the projects added by hand (manual_projects, not archived) and Zoho's;
+  // a Zoho project wins over one added by hand with the same number. withManual:false = only what the Zoho sync fetches.
+  async catalog(mode='live',{withManual=true}={}) {if(mode==='demo')return [...pilots].sort((a,b)=>newestProjectFirst({code:a[0]},{code:b[0]}));
+   const manual=withManual?(await db.all('SELECT code,name FROM manual_projects WHERE archived_at IS NULL ORDER BY code')).map(r=>[r.code,r.name]):[];
+   return [...new Map([...pilots,...manual,...(await db.all('SELECT code,name FROM catalog ORDER BY code')).map(r=>[r.code,r.name])].map(p=>[p[0],p])).values()].sort((a,b)=>newestProjectFirst({code:a[0]},{code:b[0]}));},
   async registerProjects(projects) {
    this.touch();
    await db.tx(async()=>{for(const p of projects){const number=p.name.match(/^(\d{5})(?:\D|$)/)?.[1];let code=number||'Z'+p.id;
@@ -33,7 +37,10 @@ export async function createStore(target) {
     await db.run('INSERT INTO catalog(code,name,json) VALUES(?,?,?) ON CONFLICT(code) DO UPDATE SET name=excluded.name,json=excluded.json',code,number?p.name.replace(/^\d{5}[\s-]*/, ''):p.name,JSON.stringify(p));
    }});
   },
-  async catalogData(code) {const r=await db.get('SELECT json FROM catalog WHERE code=?',code);return r?JSON.parse(r.json):{};},
+  // Zoho's project record; for a project added by hand, its client and team, with manualProject (version, who added it).
+  async catalogData(code) {const r=await db.get('SELECT json FROM catalog WHERE code=?',code);if(r)return JSON.parse(r.json);
+   const m=await db.get('SELECT code,name,client,team,created_by,created_at,version FROM manual_projects WHERE code=? AND archived_at IS NULL',code);
+   return m?{name:m.name,client_company:m.client?{name:m.client}:null,manualProject:{team:m.team||null,createdBy:m.created_by,createdAt:m.created_at,version:Number(m.version)}}:{};},
   async manual(mode,code) {
    const r=await db.get('SELECT * FROM manual WHERE mode=? AND code=?',mode,code);
    const defaults={clientOverride:'',submissionDates:Object.fromEntries(submissionKeys.map(s=>[s,''])),erection:Object.fromEntries(stages.map(s=>[s,'Unknown'])),erectionStatus:'Unknown',productionStatus:'Unknown',masters:'Unknown',submitted:null,expectedFinish:'',startOverride:'',risk:'Unknown',comment:'',phases:{},actualSubmissions:Object.fromEntries(submissionKeys.map(s=>[s,'']))};

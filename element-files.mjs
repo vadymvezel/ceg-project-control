@@ -8,7 +8,7 @@ import {parseElementWorkbook,summarizeRows,fileKinds,fileStatuses,maxFileBytes,i
 import {drawingStages,markKey,productionFolder,scanDrawings,matchDrawings,safePdfPath,defaultProjectsRoot,projectRoots,listFolders,planMoves,moveDrawing,replaceDrawing,asidePath,drawnFile} from './drawings.mjs';
 import {createOwnerReader} from './pdf-owners.mjs';
 import {randomUUID} from 'node:crypto';
-import {readFile,stat} from 'node:fs/promises';
+import {readFile,stat,readdir} from 'node:fs/promises';
 import {basename,join} from 'node:path';
 import {projectFolder,findPlans,safePlanPath,readPlan} from './dxf-plan.mjs';
 import {cleanShapes} from './public/plan-match.js';
@@ -233,6 +233,12 @@ export function createElementFiles(store,{projectsRoot=process.env.CEG_DRAWINGS_
    return {tickets,done};},
   // ── Moving PDFs between folders of ~Production (Admin only: auth.mjs) ──
   // The project folders (Admin): where they come from, whether each can be read now, and who saved them last.
+  // Project folders on the share (each "26601 Riverside PG" in the project folders): number and name, for ＋ Project.
+  // Only read; a number in two places is listed once (the first folder wins).
+  async projectFolderList(){const seen=new Map();
+   for(const root of await roots()){let entries;try{entries=await readdir(root,{withFileTypes:true});}catch{continue;}
+    for(const e of entries){const m=e.isDirectory()&&e.name.match(/^(\d{5})(?:[\s_-]+(.*))?$/);if(m&&!seen.has(m[1]))seen.set(m[1],{code:m[1],name:(m[2]||'').trim()||m[1],folder:join(root,e.name)});}}
+   return [...seen.values()].sort((a,b)=>b.code.localeCompare(a.code));},
   async projectFolders(){const saved=await savedFolders(),fixed=!!projectsRoot,list=await roots();
    const folders=await Promise.all(list.map(async path=>{try{return {path,ok:(await stat(path)).isDirectory()};}catch{return {path,ok:false};}}));
    return {folders,source:fixed?'server':saved?'saved':'default',version:Number(saved?.version||0),updatedBy:saved?.by||null,updatedAt:saved?.at||null};},

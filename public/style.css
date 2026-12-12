@@ -1090,3 +1090,11 @@ body.view-only-tab .view-only-note{display:inline-flex}
 .table-focus #overview .portfolio{height:auto;flex:1;min-height:0}
 @media(max-width:1150px){.table-focus #overview{height:calc(100vh - 16px)}}
 .table-focus #overview[hidden]{display:none}
+/* Projects added by hand (public/manual-project-dialog.js) */
+.manual-badge{margin:3px 0 0 30px;padding:1px 6px;border:1px dashed #b6a6e6;border-radius:5px;background:#faf8fe;color:#6a5aa8;font-size:9px;font-weight:700;letter-spacing:.5px;cursor:pointer}
+.manual-badge:hover{background:#f0ebfc}
+.manual-project-dialog{width:min(480px,94vw)}.manual-project-dialog .dialogbody{padding:14px 22px;display:grid;gap:10px}
+.manual-project-dialog .field{display:grid;gap:4px;font-size:12px;color:#4a607a}.manual-project-dialog .field input,.manual-project-dialog .field select{font:inherit;font-size:14px;padding:7px 9px}
+.mp-note{margin:0;font-size:12px;line-height:1.5;color:#5a6f86}.mp-error{margin:0;color:#b42318;font-size:12.5px}.mp-error[hidden]{display:none}
+.manual-project-dialog .dialogfoot{display:flex;gap:8px;align-items:center;padding:12px 22px 18px}.manual-project-dialog .mp-space{flex:1}.manual-project-dialog .mp-archive{color:#b42318}
+.mp-pick{padding:10px 12px;border:1px solid #cfe3f2;border-radius:8px;background:#f5fafe}.mp-pick-note{font-size:11px;color:#6a7f95}
