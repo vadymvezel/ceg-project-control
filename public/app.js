@@ -8,6 +8,7 @@ import {packageStatuses,healthStatuses,submissionKeys,statusTone,healthLabel,pac
 import {createElementDialog} from './elements.js';
 import {createPinRail} from './pin-rail.js';
 import {createManualProjectDialog} from './manual-project-dialog.js';
+import {createProductionTables} from './production-tables.js';
 import {createPdfOverlay} from './pdf-overlay.js';
 import {createMembersDialog} from './members.js';
 import {createConnectionPanel} from './connection.js';
@@ -197,6 +198,9 @@ function compactRows(ps){
 }
 function rows(){
  saveOverview();
+ // Production tables: project tabs with the element window in the page instead of the table (public/production-tables.js).
+ {const pt=view==='ptables';$('.tablewrap').hidden=pt;$('#prodTables').hidden=!pt;document.body.classList.toggle('view-ptables',pt);
+  if(pt){let ps=tableControls.apply(filterProjects(data.projects,{query:$('#search').value,team,statuses:[...selectedStatuses]}));$('#count').textContent=String(ps.length).padStart(2,'0');prodTables.show(ps).catch(e=>toast(e.message));return;}}
  $('.tablewrap').classList.toggle('project-ledger',view==='all');$('.tablewrap').classList.toggle('compact-table',view==='compact');
  let ps=filterProjects(data.projects,{query:$('#search').value,team,statuses:[...selectedStatuses]});
  ps=tableControls.apply(ps);
@@ -446,7 +450,9 @@ const openManualProject=createManualProjectDialog({api,toast,onSaved:()=>load()}
 $('#addProject').onclick=()=>openManualProject(null);
 // Tabs of the element window each person pinned to the left bar (public/pin-rail.js).
 const pinRail=createPinRail({api,container:()=>$('#navPins'),projects:()=>data?.projects||[],open:(p,tab)=>openElements(p,'total','','',{tab}).catch(e=>toast(e.message))});
-const openElements=createElementDialog({api,pins:pinRail,getMode:()=>mode,formatDate:when,onOpenChat:v=>dialogsPanel.openConversation(v),canMove:()=>!data?.user||data.user.role==='Admin',canEdit:()=>canWrite('overview'),openOverlay:createPdfOverlay({formatDate:when,api})});
+const elementOptions={api,pins:pinRail,getMode:()=>mode,formatDate:when,onOpenChat:v=>dialogsPanel.openConversation(v),canMove:()=>!data?.user||data.user.role==='Admin',canEdit:()=>canWrite('overview'),openOverlay:createPdfOverlay({formatDate:when,api})};
+const openElements=createElementDialog(elementOptions);
+const prodTables=createProductionTables({api,container:()=>$('#prodTables'),makeWindow:host=>createElementDialog({...elementOptions,host}),savedTab:()=>data?.prefs?.productionTab||null});
 const openMembers=createMembersDialog({api,formatDate:when,formatDay:date,formatMinutes:fmt,openReal:()=>{showPage('connection');}});
 const tableControls=createTableControls({getProjects:()=>data?.projects||[],getView:()=>view,onChange:()=>{$('.tablewrap').scrollTop=0;rows();}});
 tableControls.reset();

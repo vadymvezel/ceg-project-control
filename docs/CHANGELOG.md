@@ -2,6 +2,11 @@
 
 Newest first. Each entry says what changed for users, then technical notes.
 
+## 2026-12-12 — Production tables in Project overview
+- **Project overview › Production tables** (a new view next to Production & hours): every project with a Production Excel is a tab in one row; the chosen project's Production table opens right on the page, with its submittals, and the window's own tabs (Plates, Mark list, Plan, sheets) work there too, without opening the project.
+- The tabs follow the overview's search, team and status filter. The project you chose last is kept for you and comes back next time.
+- Technical: `public/production-tables.js` (`tablesProjects`, `chosenTab`); `createElementDialog({host})` in `public/elements.js` places the same element window in a page (`[data-el-*]` parts, never opens the dialog); `productionCodes()` in `element-files.mjs` and `GET /api/element-files/production-codes`; the `productionTab` setting in `prefs.mjs`. Tests in `tests/production-tables.test.mjs`.
+
 ## 2026-12-12 — Add a project that is not in Zoho
 - **＋ Project** (Project overview, next to Print / PDF): add a project by its five-digit number, name, client and team when it is not in Zoho Projects yet. It shows in Project overview, Team, Calendar, Chat and the element window (Production Excel, PDFs, Plan) like any other, with a small **MANUAL** badge under its name.
 - Click **MANUAL** to change the name, client or team, or to remove the project from the list; its fields, notes, Team planning and files are kept and come back if the number is added again.

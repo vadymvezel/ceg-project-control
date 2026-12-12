@@ -46,7 +46,7 @@ test('wiring: the left bar holds the pins, the element window opens on a pinned 
  const html=readFileSync(new URL('../public/index.html',import.meta.url),'utf8'),app=readFileSync(new URL('../public/app.js',import.meta.url),'utf8'),
   el=readFileSync(new URL('../public/elements.js',import.meta.url),'utf8');
  assert.match(html,/Team<\/span><\/button><\/nav><nav class="nav-pins" id="navPins"/,'right under Team');
- assert.match(app,/pinRail\.load\(data\.prefs\?\.pins\)/);assert.match(app,/createElementDialog\(\{api,pins:pinRail,/);
+ assert.match(app,/pinRail\.load\(data\.prefs\?\.pins\)/);assert.match(app,/const elementOptions=\{api,pins:pinRail,/);
  assert.match(el,/\{search='',tab:startTab=''\}/);assert.match(el,/id="registerPin"/);
  assert.match(readFileSync(new URL('../server.mjs',import.meta.url),'utf8'),/'\/pins\.js':'pins\.js'.*'\/pin-rail\.js':'pin-rail\.js'/,'the browser can load both modules');
  assert.doesNotMatch(readFileSync(new URL('../public/pin-rail.js',import.meta.url),'utf8'),/style="/,'no inline styles (CSP)');

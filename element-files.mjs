@@ -235,6 +235,8 @@ export function createElementFiles(store,{projectsRoot=process.env.CEG_DRAWINGS_
   // The project folders (Admin): where they come from, whether each can be read now, and who saved them last.
   // Project folders on the share (each "26601 Riverside PG" in the project folders): number and name, for ＋ Project.
   // Only read; a number in two places is listed once (the first folder wins).
+  // Projects with an Active Production Excel (Project overview › Production tables gives each of them a tab).
+  async productionCodes(){return (await db.all("SELECT DISTINCT code FROM element_files WHERE kind='production' AND status='active' ORDER BY code")).map(r=>r.code);},
   async projectFolderList(){const seen=new Map();
    for(const root of await roots()){let entries;try{entries=await readdir(root,{withFileTypes:true});}catch{continue;}
     for(const e of entries){const m=e.isDirectory()&&e.name.match(/^(\d{5})(?:[\s_-]+(.*))?$/);if(m&&!seen.has(m[1]))seen.set(m[1],{code:m[1],name:(m[2]||'').trim()||m[1],folder:join(root,e.name)});}}

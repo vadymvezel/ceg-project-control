@@ -28,7 +28,7 @@ const geometry=['depth','width','length','weight'],defaultHidden=['group',...geo
 // Column order (drag a heading left or right), per list (Mark list / Plates), kept in this browser like hidden columns.
 const orderKey=k=>'ceg.elementColumns.order.'+k,loadOrder=k=>{try{const v=JSON.parse(localStorage.getItem(orderKey(k)));if(Array.isArray(v))return v.map(String);}catch{}return [];};
 const loadHidden=()=>{try{const v=JSON.parse(localStorage.getItem(hiddenKey));if(Array.isArray(v))return new Set(v);}catch{}return new Set(defaultHidden);};
-export function createElementDialog({api,getMode,formatDate,onOpenChat,canMove=()=>false,canEdit=()=>true,openOverlay=null,pins=null}) {
+export function createElementDialog({api,getMode,formatDate,onOpenChat,canMove=()=>false,canEdit=()=>true,openOverlay=null,pins=null,host=null}) {
  // Your view (hidden and moved columns, filters of each category), kept on the server for you; read once. The first
  // time it starts from what this browser kept before.
  let view=null,viewTimer=null;
@@ -36,7 +36,11 @@ export function createElementDialog({api,getMode,formatDate,onOpenChat,canMove=(
   if(!v){v={order:{},filters:{}};try{const h=JSON.parse(localStorage.getItem(hiddenKey));if(Array.isArray(h))v.hidden=h;}catch{}for(const k of ['production','plates']){const o=loadOrder(k);if(o.length)v.order[k]=o;}}
   v.order=v.order||{};v.filters=v.filters||{};return view=v;};
  const saveView=()=>{clearTimeout(viewTimer);viewTimer=setTimeout(()=>api('/api/prefs',{key:'elementList',value:view}).catch(()=>{}),600);};
- const dialog=document.querySelector('#elementDialog'),body=document.querySelector('#elementBody'),source=document.querySelector('#elementSource'),sourceToggle=document.querySelector('#elementSourceToggle'),footer=document.querySelector('#elementFooter');
+ // host: the same window placed in a page (Project overview › Production tables) instead of the dialog: its parts are
+ // [data-el-code], [data-el-title], [data-el-source-toggle], [data-el-source], [data-el-body], [data-el-footer].
+ const inline=!!host,part=(id,key)=>inline?host.querySelector(`[data-el-${key}]`):document.querySelector('#'+id);
+ const dialog=host||document.querySelector('#elementDialog'),body=part('elementBody','body'),source=part('elementSource','source'),sourceToggle=part('elementSourceToggle','source-toggle'),footer=part('elementFooter','footer'),codeEl=part('elementCode','code'),titleEl=part('elementTitle','title');
+ const isOpen=()=>inline?host.isConnected:dialog.open;
  // The sources (Zoho, Excel files, PDF folders) open from a button in the head, so the head stays low.
  const showSource=on=>{source.hidden=!on;sourceToggle?.setAttribute('aria-expanded',String(on));sourceToggle?.classList.toggle('on',on);};
  // Opening the sources also reads the PDF folders again, so a PDF moved on the share shows without reopening the window.
@@ -44,15 +48,15 @@ export function createElementDialog({api,getMode,formatDate,onOpenChat,canMove=(
  if(sourceToggle)sourceToggle.onclick=e=>{e.stopPropagation();const open=source.hidden;showSource(open);if(open)refreshPdfs?.();};
  dialog.addEventListener('click',e=>{if(!source.hidden&&!source.contains(e.target)&&e.target!==sourceToggle)showSource(false);});
  dialog.addEventListener('keydown',e=>{if(e.key==='Escape'&&!source.hidden){e.preventDefault();showSource(false);}});
- document.querySelector('#closeElements').onclick=()=>{dock.hidden=true;dialog.close();};let sequence=0,sheetView=null;
+ if(!inline)document.querySelector('#closeElements').onclick=()=>{dock.hidden=true;dialog.close();};let sequence=0,sheetView=null;
  // Minimise, as in a browser: the window leaves the screen as it is (tab, filters, scroll, an open sheet) and waits in a
  // bar at the bottom of the screen; a click there brings it back, × there closes it for good.
  let minimizing=false,under=[];
  const dock=document.createElement('div');dock.className='window-dock';dock.hidden=true;dock.setAttribute('role','region');dock.setAttribute('aria-label','Minimised window');
  dock.innerHTML='<button type="button" class="window-dock-open" title="Open the element window again, as you left it"><span class="window-dock-icon" aria-hidden="true">▢</span><span data-dock-text></span></button><button type="button" class="window-dock-close" aria-label="Close the element window" title="Close">×</button>';
  // Into the bar of minimised windows (shared with the project window, app.js), beside the others.
- (document.querySelector('#windowDocks')||document.body.appendChild(Object.assign(document.createElement('div'),{id:'windowDocks',className:'window-docks'}))).append(dock);
- const minimize=()=>{if(!dialog.open)return;dock.querySelector('[data-dock-text]').textContent=`${document.querySelector('#elementCode').textContent.replace(' / ELEMENTS','')} · ${document.querySelector('#elementTitle').textContent}`;
+ if(!inline)(document.querySelector('#windowDocks')||document.body.appendChild(Object.assign(document.createElement('div'),{id:'windowDocks',className:'window-docks'}))).append(dock);
+ const minimize=()=>{if(!dialog.open)return;dock.querySelector('[data-dock-text]').textContent=`${codeEl.textContent.replace(' / ELEMENTS','')} · ${titleEl.textContent}`;
   // The windows under it (the project window it was opened from) go along and come back with it, edits kept, so the page
   // itself (Chat…) is free to use.
   under=[...document.querySelectorAll('dialog[open]')].filter(d=>d!==dialog);for(const d of under)d.close();
@@ -60,7 +64,7 @@ export function createElementDialog({api,getMode,formatDate,onOpenChat,canMove=(
  const restore=()=>{dock.hidden=true;for(const d of under)if(!d.open&&d.isConnected)d.showModal();under=[];if(!dialog.open)dialog.showModal();};
  dock.querySelector('.window-dock-open').onclick=restore;
  dock.querySelector('.window-dock-close').onclick=()=>{dock.hidden=true;under=[];sheetView?.destroy();sheetView=null;};
- document.querySelector('#minimizeElements').onclick=minimize;
+ if(!inline)document.querySelector('#minimizeElements').onclick=minimize;
  // An open sheet stops asking for changes when the window closes.
  // The close event comes a moment later: a minimised window keeps its sheet.
  dialog.addEventListener('close',()=>{if(minimizing){minimizing=false;return;}sheetView?.destroy();sheetView=null;});
@@ -70,8 +74,8 @@ export function createElementDialog({api,getMode,formatDate,onOpenChat,canMove=(
  // search: text for the search box (a ticket opens the list on its mark). tab: the tab to open on (a pinned button in
  // the left bar): elements, categories, plates, plan or sheet:<id>.
  return async function open(project,metric='total',initialCategory='',channelName='',{search='',tab:startTab=''}={}){
-  const turn=++sequence,code=project.code,q=encodeURIComponent(code);document.querySelector('#elementCode').textContent=code+' / ELEMENTS';document.querySelector('#elementTitle').textContent=project.name;
-  body.innerHTML='<div class="empty">Loading the element register…</div>';source.textContent='';showSource(false);footer.textContent='';dock.hidden=true;under=[];if(!dialog.open)dialog.showModal();
+  const turn=++sequence,code=project.code,q=encodeURIComponent(code);codeEl.textContent=code+' / ELEMENTS';titleEl.textContent=project.name;
+  body.innerHTML='<div class="empty">Loading the element register…</div>';source.textContent='';showSource(false);footer.textContent='';dock.hidden=true;under=[];if(!inline&&!dialog.open)dialog.showModal();
   // Zoho (stages), the project's Production Excel with the drawing PDFs and ticks, comments (→ chat) and notes (stay here).
   let [data,reg,talk0]=await Promise.all([api('/api/elements?code='+q).catch(error=>({available:false,reason:error.message,items:[],categories:[]})),
    api('/api/element-files/register?code='+q).catch(()=>null),api('/api/chat/element-notes?code='+q).catch(()=>({notes:{},comments:{}}))]);
@@ -80,7 +84,7 @@ export function createElementDialog({api,getMode,formatDate,onOpenChat,canMove=(
   const chatMembers=chatPeople?.members?new Set(chatPeople.members):null,people=chatMembers?everyone.filter(p=>chatMembers.has(p.id)):everyone;
   sheetView?.destroy();sheetView=null;
   let talk=talk0;
-  if(turn!==sequence||!dialog.open)return;
+  if(turn!==sequence||!isOpen())return;
   const excel=!!reg?.file;const typeHead=excel?typeHeader(reg.rows):null;
   // Categories: the Production Excel's own (FAMILY / CATEGORY column, one element per mark, stages from Zoho by mark);
   // without an Excel, the Zoho task lists. A Zoho category asked for from outside opens the Excel one with that name.
