@@ -2,6 +2,7 @@
 // cells — and, for the administrator, Team: everyone's week, a person unfolds to their work. Rules and the export order
 // are in timesheet.js; the server is timesheet.mjs.
 import {createTimesheetSummary} from './timesheet-summary.js';
+import {filterProjects} from './project-data.js';
 import {workName,categoryName,worksFor,dayClosed,monthWeeks,monthOf,addMonths,WORKS,STAGES,noMarks,SOURCES,SHEET_CATEGORIES,DAYS,needsSource,parseHours,formatHours,total,isSpecial,specialOrder,FIXED_LABEL,addDays,weekStart,personCode} from './timesheet.js';
 
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -45,7 +46,7 @@ export function createTimesheetPanel({root,api,toast,projects=()=>[]}){
    ?`<button type="button" class="button" data-ts-week="-7" aria-label="Previous week">‹</button><button type="button" class="button${week===weekStart()?' selected':''}" data-ts-week="0">This week</button><button type="button" class="button" data-ts-week="7" aria-label="Next week">›</button><b>${dayLabel(week)} – ${dayLabel(end)} ${end.slice(0,4)}</b>`
    :`<button type="button" class="button" data-ts-month="-1" aria-label="Previous month">‹</button><button type="button" class="button${month===thisMonth?' selected':''}" data-ts-month="0">This month</button><button type="button" class="button" data-ts-month="1" aria-label="Next month">›</button><b>${MONTH_NAMES[Number(month.slice(5,7))-1]} ${month.slice(0,4)}</b>`;
   const reminder=remind&&period==='week'?`<div class="ts-remind">⏰ ${esc(remind.day)}: ${formatHours(remind.minutes)||'0'} of 7:00 logged. <button type="button" class="ts-plus" data-ts-goto="${esc(remind.week)}">Open that week</button></div>`:'';
-  if(view==='projects')return `<div class="ts-head"><div class="ts-week"><b>Projects: marks, who drew and checked them, hours</b></div><div class="ts-tools">${viewSwitch()}</div></div>`;
+  if(view==='projects')return `<div class="ts-head"><div class="ts-week">${filtersHtml()}</div><div class="ts-tools">${viewSwitch()}</div></div>`;
   return reminder+`<div class="ts-head"><div class="ts-week"><div class="ts-views"><button type="button" class="button${period==='week'?' selected':''}" data-ts-period="week">Week</button><button type="button" class="button${period==='month'?' selected':''}" data-ts-period="month">Month</button></div>${nav}</div>`
   +`<div class="ts-tools">${timer?timerChip():''}${viewSwitch()}`
   +(view==='mine'&&period==='week'?`<button type="button" class="button" data-ts-copy>Copy last week</button><button type="button" class="primary" data-ts-add aria-expanded="${picker?'true':'false'}">${picker?'× Close':'＋ Add work'}</button>`:'')
@@ -77,6 +78,17 @@ export function createTimesheetPanel({root,api,toast,projects=()=>[]}){
  const dayHead=()=>DAYS.map((d,i)=>`<th class="ts-day${today()===addDays(week,i)?' today':''}">${d}<small>${dayLabel(addDays(week,i))}</small></th>`).join('');
 
  // My week: project › category · work › marks; Vacation and Others at the bottom.
+ // Timesheet › Projects: the filters of Project overview (search, team, status, sort), kept in this browser.
+ const STATUS_PICKS=[['On track','On track'],['At risk','At risk'],['On hold','HOLD (CEG)'],['HOLD (Sub)','HOLD (Sub)'],['HOLD (A/E)','HOLD (A/E)'],['Blocked','Blocked'],['Complete','Completed']];
+ let pf={q:'',team:'',statuses:[],sort:'code'};try{pf={...pf,...JSON.parse(localStorage.getItem('ts.projects.filter')||'{}')};}catch{}
+ const savePf=()=>{try{localStorage.setItem('ts.projects.filter',JSON.stringify(pf));}catch{}};
+ const filteredProjects=()=>{const list=filterProjects(projects(),{query:pf.q,team:pf.team,statuses:pf.statuses}).map(p=>({code:String(p.code),name:p.name}));
+  return list.sort(pf.sort==='name'?(a,b)=>String(a.name).localeCompare(String(b.name)):pf.sort==='newest'?(a,b)=>b.code.localeCompare(a.code):(a,b)=>a.code.localeCompare(b.code));};
+ const filtersHtml=()=>`<div class="ts-pfilters"><label class="search"><span>⌕</span><input data-ts-pf-q value="${esc(pf.q)}" placeholder="Search project number, name or client…" aria-label="Search projects"></label>`
+  +`<div class="ts-views">${[['','All teams'],['Revit','Revit'],['Tekla','Tekla']].map(([k,l])=>`<button type="button" class="button${pf.team===k?' selected':''}" data-ts-pf-team="${k}">${l}</button>`).join('')}</div>`
+  +`<div class="ts-pf-status">${STATUS_PICKS.map(([k,l])=>`<button type="button" class="ts-chip-btn${pf.statuses.includes(k)?' on':''}" data-ts-pf-status="${esc(k)}">${esc(l)}</button>`).join('')}</div>`
+  +`<select data-ts-pf-sort aria-label="Sort projects">${[['code','Project number ↑'],['newest','Newest projects ↓'],['name','Name A–Z']].map(([k,l])=>`<option value="${k}"${pf.sort===k?' selected':''}>${l}</option>`).join('')}</select>`
+  +`${pf.q||pf.team||pf.statuses.length?'<button type="button" class="ts-plus" data-ts-pf-clear>Clear filters</button>':''}<span class="muted" data-ts-pf-count></span></div>`;
  const catRank=n=>{const i=SHEET_CATEGORIES.indexOf(n);return i<0?99:i;};
  function mine(){
   const work=rows.filter(r=>!isSpecial(r.code)),special=rows.filter(r=>isSpecial(r.code)).sort((a,b)=>specialOrder(a.code)-specialOrder(b.code));
@@ -239,7 +251,12 @@ export function createTimesheetPanel({root,api,toast,projects=()=>[]}){
    box.querySelector('[data-ts-set-close]').onclick=()=>{settings=null;render();};
    box.querySelector('[data-ts-set-save]').onclick=async()=>{if(days)p.days=Number(days.value);try{period_=await api('/api/timesheet/settings',{period:p});settings=null;toast('Timesheet settings saved');render();}catch(e){toast(e.message);}};}
   if(view==='projects'){const el=root.querySelector('.ts-projects');summary??=createTimesheetSummary({api,container:()=>root.querySelector('.ts-projects'),toast});
-   const list=projects().map(p=>({code:String(p.code),name:p.name})).sort((a,b)=>a.code.localeCompare(b.code));if(el)summary.show(list).catch(e=>toast(e.message));}
+   const showList=()=>{const list=filteredProjects(),n=root.querySelector('[data-ts-pf-count]');if(n)n.textContent=`${list.length} project${list.length===1?'':'s'}`;if(el)summary.show(list).catch(e=>toast(e.message));};showList();
+   let typing=null;q('[data-ts-pf-q]').forEach(i=>i.oninput=()=>{pf.q=i.value;savePf();clearTimeout(typing);typing=setTimeout(showList,250);});
+   q('[data-ts-pf-team]').forEach(b=>b.onclick=()=>{pf.team=b.dataset.tsPfTeam;savePf();render();});
+   q('[data-ts-pf-status]').forEach(b=>b.onclick=()=>{const k=b.dataset.tsPfStatus;pf.statuses=pf.statuses.includes(k)?pf.statuses.filter(x=>x!==k):[...pf.statuses,k];savePf();render();});
+   q('[data-ts-pf-sort]').forEach(sel=>sel.onchange=()=>{pf.sort=sel.value;savePf();render();});
+   q('[data-ts-pf-clear]').forEach(b=>b.onclick=()=>{pf={q:'',team:'',statuses:[],sort:pf.sort};savePf();render();});}
   q('[data-ts-goto]').forEach(b=>b.onclick=()=>{week=b.dataset.tsGoto;period='week';load();});
   // The first hours on a category without a row of its own: add that row (no mark), then write the hours.
   q('[data-ts-catnew]').forEach(inp=>{if(inp.readOnly)return;inp.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();inp.blur();}};

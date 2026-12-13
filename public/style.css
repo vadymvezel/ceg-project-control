@@ -1355,3 +1355,9 @@ table.tsum col.c-who{width:118px}.tsum-log li{white-space:normal;overflow-wrap:a
 .ts-catgroup td{text-align:left!important;padding:7px 10px 3px 14px!important;font-weight:600;color:#1d3247;background:#fff;border-left:3px solid #e39a4f}
 .ts-subwork{display:inline-block;width:14px}
 .tsum-who.in{display:inline-flex;margin:0 0 0 6px;vertical-align:middle}
+/* Timesheet › Projects: the filters of Project overview. */
+.ts-pfilters{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
+.ts-pfilters .search{display:flex;align-items:center;gap:6px;border:1px solid #d3dce6;border-radius:8px;background:#fff;padding:0 10px;height:32px;min-width:280px}
+.ts-pfilters .search input{border:0;outline:0;font:inherit;width:100%;background:none}
+.ts-pf-status{display:flex;flex-wrap:wrap;gap:6px}
+.ts-pfilters select{height:32px;border:1px solid #d3dce6;border-radius:8px;padding:0 8px;font:inherit;background:#fff}

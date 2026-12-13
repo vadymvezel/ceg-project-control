@@ -249,3 +249,11 @@ test('reminder: less than 7 hours on the last working day, once a day, only for 
  const v=(await ts.week('ovv','2026-12-07')).find(x=>x.code==='VACATION');await ts.setHours('ovv',{id:v.id,version:v.version,day:4,minutes:240},'OVV');
  assert.equal(await ts.remind('ovv',{notices,today:'2026-12-14'}),null,'vacation counts');
 });
+
+test('Timesheet › Projects uses the filters of Project overview',async()=>{
+ const {filterProjects}=await import('../public/project-data.js');
+ const ps=[{code:'26545',name:'Samsung',auto:{team:'Revit'},manual:{risk:'On track'}},{code:'26520',name:'Live Casino',auto:{team:'Tekla'},manual:{risk:'At risk'}}];
+ assert.deepEqual(filterProjects(ps,{query:'265',team:'Revit',statuses:['On track']}).map(p=>p.code),['26545']);
+ const src=(await import('node:fs')).readFileSync(new URL('../public/timesheet-panel.js',import.meta.url),'utf8');
+ assert.match(src,/ts\.projects\.filter/,'the filters are remembered');
+});

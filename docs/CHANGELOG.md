@@ -2,6 +2,9 @@
 
 Newest first. Each entry says what changed for users, then technical notes.
 
+## 2026-12-13 — Timesheet › Projects: filters
+- Timesheet › Projects has the filters of Project overview in its header: search, team (Revit / Tekla), status (one or several) and sort, with Clear filters and the number of projects. They are remembered in this browser.
+
 ## 2026-12-13 — Timesheet: Erection as in Zoho
 - ＋ Add work › Erection follows Zoho's erection task lists (as in 26520 Live Casino PG): categories Foundation, Horizontal framing, Vertical framing, Stair framing and Details (instead of Plans, Elevations, Plans-details, Foundations-details), and works of its own: Modelling, Annotation, Revit support, Check, Update, Revision and Coordination.
 - Names are written as people read them, not in capitals (Horizontal Framing, 52X52 Column, Revit support), in the picker, the week, the month and the project sheet. The picker has a new look: the stage is a two-colour switch (Erection orange, Production blue), works, categories and sources are rounded chips with one clear filled state for the chosen one. Production keeps Drawing, Check, Update, Revision, Create/ settings Revit files and Coordination.
