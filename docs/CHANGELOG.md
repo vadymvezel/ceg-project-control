@@ -2,6 +2,17 @@
 
 Newest first. Each entry says what changed for users, then technical notes.
 
+## 2026-12-13 — Timesheet: Erection as in Zoho
+- ＋ Add work › Erection follows Zoho's erection task lists (as in 26520 Live Casino PG): categories Foundation, Horizontal framing, Vertical framing, Stair framing and Details (instead of Plans, Elevations, Plans-details, Foundations-details), and works of its own: Modelling, Annotation, Revit support, Check, Update, Revision and Coordination.
+- Names are written as people read them, not in capitals (Horizontal Framing, 52X52 Column, Revit support), in the picker, the week, the month and the project sheet. The picker has a new look: the stage is a two-colour switch (Erection orange, Production blue), works, categories and sources are rounded chips with one clear filled state for the chosen one. Production keeps Drawing, Check, Update, Revision, Create/ settings Revit files and Coordination.
+- **Hours on the category itself**: the category line of the week has its own day cells and ▶ timer, for time that belongs to the whole category rather than one mark (a row without a mark); the marks keep their own hours. Nothing is spread over the marks.
+- **＋ category** on the Erection and Production lines of a project in the week opens ＋ Add work for that project with the stage already chosen.
+- Erection in the week is grouped: each category (Horizontal Framing…) is a line, its works (Modelling, Annotation…) under it, in Zoho's order.
+- **Reminder**: when the last working day (holidays skipped) has less than 7:00 (work, vacation, sick, time off and others together), the Timesheet tab shows it with a link to that week, and a pop-up comes once a day. Only for people who keep a timesheet.
+- **Timesheet › Projects** (administrator): the project sheet is now also in the Timesheet tab, with a new look — figure cards (marks, drawn and checked with their share, hours, updates and revisions), Erection and Production bands with their hours, a count on each category.
+- In the sheet each mark shows everyone who logged hours on it, with the work and hours (two people on one mark: both); the same on category lines without marks — each person with their own hours. A click on a mark (or a category line) opens its history: the hours of each day — who, which work, what it came through — and every change typed, with the time.
+- Technical: `GET /api/timesheet/history` (administrator), `remind` in `GET /api/timesheet/timer`; notices of kind `timesheet` open the Timesheet tab.
+
 ## 2026-12-12 — Timesheet tab (trial)
 - **Timesheet** in the left bar, open for everyone: each person keeps their own week. ＋ Add work: project, category (the categories of the project's Production Excel, plus Erection plans, elevations…), work (Drawing, Check, Update, Revision, Create/ settings Revit files) and marks; then hours are typed straight into the day cells (1:30 or 1.5) and saved at once. ＋ mark next to a category adds more marks to it; Copy last week brings last week's rows without their hours. Vacation and Others are in every week.
 - The project list of ＋ Add work shows your projects — those whose chat you are in — by number; All projects shows the rest too (everyone sees all projects while they are in no project chat).

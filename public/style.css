@@ -1293,3 +1293,65 @@ table.tsum tr.tsum-row td:first-child{padding-left:26px}
 .tsum-bar i.d{background:#f0c36d}.tsum-bar i.c{background:#4caf7a}
 .tsum-inwork{color:#8a5a00}
 .tsum-cards{max-width:1300px}
+.ts-w-modelling{background:#e3eefb;color:#1f5f99}.ts-w-annotation,.ts-w-details-annotation{background:#e1f5ee;color:#0f6e56}.ts-w-revit-support{background:#eef1f5;color:#4a5d72}
+/* Add work: chips in plain case, one clear selected state (filled navy); the stage as a two-colour switch. */
+.ts-picker{gap:12px}
+.ts-picker .ts-row{gap:8px}
+.ts-picker .ts-row+.ts-row,.ts-picker .ts-picker-left>.ts-row+.ts-row{padding-top:10px;border-top:1px solid #eef2f6}
+.ts-lab{font-weight:600;color:#3d536a;font-size:12.5px}
+.ts-chip-btn{border:1px solid #d3dce6;background:#fff;color:#2b4157;border-radius:16px;padding:5px 12px;font:inherit;font-size:12.5px;cursor:pointer;line-height:1.2}
+.ts-chip-btn:hover{border-color:#8fb3d6;background:#f5f9fd}
+.ts-chip-btn.on{background:#234c7d;border-color:#234c7d;color:#fff}
+.ts-chip-btn small{margin-left:6px;color:#7d8fa2;font-size:11px}
+.ts-chip-btn.on small{color:#cfe0f3}
+.ts-seg{display:inline-flex;border:1px solid #d3dce6;border-radius:18px;overflow:hidden;background:#fff}
+.ts-segbtn{border:0;background:none;padding:6px 18px;font:inherit;font-size:12.5px;font-weight:600;color:#4a5d72;cursor:pointer}
+.ts-segbtn+.ts-segbtn{border-left:1px solid #d3dce6}
+.ts-segbtn.er.on{background:#e39a4f;color:#fff}.ts-segbtn.pr.on{background:#3d7fc1;color:#fff}
+.ts-segbtn:not(.on):hover{background:#f3f6f9}
+/* The category line takes hours for its marks; tick boxes choose which marks share them; the reminder banner. */
+.ts-remind{display:flex;align-items:center;gap:10px;padding:8px 12px;border:1px solid #f0c36d;background:#fff7e6;color:#8a5a00;border-radius:8px;font-size:13px}
+/* The project sheet, modern: figure cards, a full-width table in a card, stage bands with their hours. */
+.tsum-wrap{gap:14px}
+.tsum-cards{grid-template-columns:repeat(5,minmax(0,1fr));gap:10px;max-width:none}
+.tsum-cards>div{background:#fff;border:1px solid #e1e8f0;border-radius:10px;padding:10px 14px;gap:2px}
+.tsum-cards b{font-size:22px}.tsum-cards span{font-size:11.5px;color:#7d8fa2}
+.tsum-kbar{display:block;height:5px;border-radius:3px;background:#e9eef3;position:relative;overflow:hidden;margin:4px 0 2px}
+.tsum-kbar i{position:absolute;left:0;top:0;bottom:0;border-radius:3px}.tsum-kbar i.d{background:#f0c36d}.tsum-kbar i.c{background:#4caf7a}
+.tsum-box{background:#fff;border:1px solid #e1e8f0;border-radius:10px;overflow:hidden}
+table.tsum{width:100%;min-width:0;max-width:none;table-layout:fixed;font-size:12.5px}
+table.tsum col.c-name{width:auto}table.tsum col.c-prog{width:250px}table.tsum col.c-who{width:84px}table.tsum col.c-h{width:86px}
+table.tsum thead th{background:#f7f9fb;color:#7d8fa2;font-size:11px;font-weight:600;padding:8px 10px;border-bottom:1px solid #e6ebf0}
+table.tsum td{padding:6px 10px;border-top:1px solid #f0f3f6;box-shadow:none!important}
+table.tsum .num{color:#2b4157}
+.tsum-stage td{padding:7px 10px!important;font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;border-top:1px solid #e1e8f0}
+.tsum-stage.er td{background:#fdf3e8;color:#a35a12}.tsum-stage.pr td{background:#eaf3fc;color:#1f5f99}
+table.tsum tr.tsum-cat td{background:#fff;border-top:1px solid #edf1f5;padding:8px 10px}
+table.tsum tr.tsum-cat.er td:first-child{border-left:3px solid #e39a4f}table.tsum tr.tsum-cat.pr td:first-child{border-left:3px solid #5b9bd5}
+table.tsum tr.tsum-cat b{font-weight:600;color:#1d3247}
+table.tsum tr.tsum-cat.nomarks{cursor:default}
+.tsum-count{display:inline-block;margin-left:8px;padding:0 7px;border-radius:9px;background:#eef2f6;color:#5f738a;font-size:11px;font-weight:600}
+.tsum-bar{width:110px;height:6px}
+.tsum-meta{font-size:11.5px}
+table.tsum tr.tsum-row td{background:#fbfcfd}
+table.tsum tr.tsum-row td:first-child{padding-left:34px}
+.tsum-line{margin-right:8px}.tsum-people{color:#7d8fa2;font-size:11.5px}
+table.tsum td.num small{display:block;font-size:10.5px;color:#8a5a00}
+.tsum-none{color:#b5c0cb}
+/* Who logged the hours of a mark, and its history under it. */
+.tsum-markrow{cursor:pointer}.tsum-markrow:hover td{background:#f3f7fb!important}.tsum-markrow.open td{background:#eef4fb!important}
+.tsum-who{display:flex;flex-wrap:wrap;gap:4px;margin-top:3px}
+.tsum-pp{font-size:11px;padding:1px 7px;border-radius:9px;background:#eef2f6;color:#2b4157;white-space:nowrap}.tsum-pp i{font-style:normal;color:#7d8fa2}
+tr.tsum-hist td{background:#f7fafd!important;padding:10px 14px 12px 34px!important}
+.tsum-histbox{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr);gap:24px;font-size:12px}
+.tsum-histbox>div>b{display:block;margin-bottom:4px;color:#3d536a;font-size:11.5px}
+table.tsum-htab{border-collapse:collapse;width:100%}table.tsum-htab td{padding:3px 8px 3px 0;border:0!important;background:none!important}
+table.tsum-htab small{color:#8a5a00}.tsum-auto{font-size:10px;padding:0 5px;border-radius:6px;background:#e1f5ee;color:#0f6e56}
+.tsum-log{list-style:none;margin:0;padding:0;max-height:220px;overflow:auto}.tsum-log li{padding:2px 0;color:#2b4157}.tsum-log time{color:#7d8fa2;margin-right:8px;font-variant-numeric:tabular-nums}
+table.tsum col.c-who{width:118px}.tsum-log li{white-space:normal;overflow-wrap:anywhere}.tsum-log{overflow-x:hidden}tr.tsum-hist td{white-space:normal}
+/* A cell on the category line: an ordinary day cell, only a light blue background. */
+.ts-catcell{background:#eef4fb}
+/* Erection in the week: the category as a line, its works indented under it. */
+.ts-catgroup td{text-align:left!important;padding:7px 10px 3px 14px!important;font-weight:600;color:#1d3247;background:#fff;border-left:3px solid #e39a4f}
+.ts-subwork{display:inline-block;width:14px}
+.tsum-who.in{display:inline-flex;margin:0 0 0 6px;vertical-align:middle}

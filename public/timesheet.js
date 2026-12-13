@@ -5,14 +5,27 @@
 
 export const PROJECT_PREFIX='CEG-TX-';
 // Work done on a mark or a category. UPDATE and REVISION ask who the change came through and why.
-export const WORKS=['DRAWING','CHECK','UPDATE','REVISION','CREATE/ SETTINGS REVIT FILES','COORDINATION'];
+// Works of each stage. Erection follows Zoho's erection task lists (26520: Coordination, Modelling, Revit support,
+// Annotation, Details annotation, Checked, Revision), plus Update with what it came through.
+export const WORKS_PRODUCTION=['DRAWING','CHECK','UPDATE','REVISION','CREATE/ SETTINGS REVIT FILES','COORDINATION'];
+export const WORKS_ERECTION=['MODELLING','ANNOTATION','REVIT SUPPORT','CHECK','UPDATE','REVISION','COORDINATION'];
+export const WORKS=[...new Set([...WORKS_PRODUCTION,...WORKS_ERECTION])];
+export const worksFor=stage=>stage==='ERECTION'?WORKS_ERECTION:WORKS_PRODUCTION;
 // Coordination is on a category (Production or Erection), never on single marks: one row for the category.
 export const STAGES=['PRODUCTION','ERECTION'];
 export const noMarks=work=>work==='COORDINATION';
 export const SOURCES=['Client','PM','PE','CEG UKR','A/E/GC'];
 export const needsSource=work=>work==='UPDATE'||work==='REVISION';
 // Work that is not on marks: one row for the whole category.
-export const SHEET_CATEGORIES=['ERECTION-PLANS','ERECTION-ELEVATIONS','ERECTION-PLANS-DETAILS','ERECTION-FOUNDATIONS-DETAILS','PRODUCTION-PLATES'];
+// Categories without a mark list: the Erection task lists of Zoho (Foundation, Horizontal framing, Vertical framing,
+// Stair framing) and Production plates.
+export const SHEET_CATEGORIES=['ERECTION-FOUNDATION','ERECTION-HORIZONTAL FRAMING','ERECTION-VERTICAL FRAMING','ERECTION-STAIR FRAMING','ERECTION-DETAILS','PRODUCTION-PLATES'];
+// Names as people read them, not in capitals: works by their label, categories word by word ("52X52 COLUMN" →
+// "52X52 Column", "28\" DEEP PLB" → "28\" Deep PLB"); short words and words with figures stay as they are.
+export const WORK_NAMES={DRAWING:'Drawing',CHECK:'Check',UPDATE:'Update',REVISION:'Revision','CREATE/ SETTINGS REVIT FILES':'Create / settings Revit files',
+ COORDINATION:'Coordination',MODELLING:'Modelling',ANNOTATION:'Annotation','REVIT SUPPORT':'Revit support'};
+export const workName=w=>WORK_NAMES[w]||String(w||'').charAt(0)+String(w||'').slice(1).toLowerCase();
+export const categoryName=n=>String(n||'').replace(/^(PRODUCTION|ERECTION)-/,'').split(' ').map(x=>/^[A-Za-z]{4,}$/.test(x)?x.charAt(0).toUpperCase()+x.slice(1).toLowerCase():x).join(' ');
 // The two rows every week has, at the bottom of a person's block.
 export const VACATION={code:'VACATION',category:'',work:'Vacation',mark:''};
 export const SICK={code:'SICK',category:'',work:'Sick',mark:''};
@@ -113,3 +126,7 @@ export function cleanPeriod(v){const n=v?.days===''||v?.days==null?null:Number(v
 export function dayClosed(day,{period,person,today=localDay(),editing=false}){
  if(!period||period.days==null||period.exclude?.includes(String(person)))return false;if(editing&&!period.applyOnEdit)return false;
  return day<addDays(today,-period.days);}
+
+// The last working day before today (Monday → Friday), holidays skipped: the day a reminder looks at.
+export function lastWorkday(today=localDay(),holidays=[]){const off=new Set(holidays);let d=addDays(today,-1);
+ for(let i=0;i<14;i++,d=addDays(d,-1)){const w=new Date(d+'T12:00:00').getDay();if(w!==0&&w!==6&&!off.has(d))return d;}return addDays(today,-1);}

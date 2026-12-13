@@ -268,8 +268,9 @@ async function route(req,res,u,mode,user){
    if(req.method==='GET'){
     if(route==='')return send(res,200,(async()=>({week,person:me.id,admin,rows:await timesheet.week(me.id,week),myProjects:await chat.projectsOf(me.id),timer:await timesheet.timer(me.id),period:await timesheet.period()}))());
     if(route==='/settings')return send(res,200,(async()=>({period:await timesheet.period(),people:admin?await store.db.all('SELECT id,name FROM people ORDER BY name,id'):[]}))());
-    if(route==='/timer')return send(res,200,(async()=>({timer:await timesheet.timer(me.id)}))());
+    if(route==='/timer')return send(res,200,(async()=>({timer:await timesheet.timer(me.id),remind:await timesheet.remind(me.id,{notices,holidays:(await teamStore.holidays()).map(h=>h.day)})}))());
     if(route==='/marks'){const code=u.searchParams.get('code');await knownProject(mode,code);return send(res,200,timesheet.marks(mode,code,me.id));}
+    if(route==='/history'){if(!admin)return send(res,403,{error:'Only the administrator sees the history'});return send(res,200,timesheet.history(u.searchParams.get('code'),u.searchParams.get('category'),u.searchParams.get('mark')));}
     if(route==='/summary'){if(!admin)return send(res,403,{error:'Only the administrator sees the hours of a project.'});return send(res,200,timesheet.summary('live',u.searchParams.get('code')));}
     if(route==='/team'){if(!admin)return send(res,403,{error:'Only the administrator sees everyone\'s timesheet.'});
      return send(res,200,(async()=>({week,rows:await timesheet.team(week),people:await store.db.all('SELECT id,name FROM people ORDER BY name,id')}))());}

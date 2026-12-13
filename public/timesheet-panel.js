@@ -1,12 +1,13 @@
 // Timesheet tab (trial): My week — rows of project › category · work › marks with hours typed straight into the day
 // cells — and, for the administrator, Team: everyone's week, a person unfolds to their work. Rules and the export order
 // are in timesheet.js; the server is timesheet.mjs.
-import {dayClosed,monthWeeks,monthOf,addMonths,WORKS,STAGES,noMarks,SOURCES,SHEET_CATEGORIES,DAYS,needsSource,parseHours,formatHours,total,isSpecial,specialOrder,FIXED_LABEL,addDays,weekStart,personCode} from './timesheet.js';
+import {createTimesheetSummary} from './timesheet-summary.js';
+import {workName,categoryName,worksFor,dayClosed,monthWeeks,monthOf,addMonths,WORKS,STAGES,noMarks,SOURCES,SHEET_CATEGORIES,DAYS,needsSource,parseHours,formatHours,total,isSpecial,specialOrder,FIXED_LABEL,addDays,weekStart,personCode} from './timesheet.js';
 
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 // The work as a coloured tag, apart from the name of the construction.
 const WORK_LABEL={'CREATE/ SETTINGS REVIT FILES':'Create / settings'};
-const workTag=w=>`<span class="ts-tag ts-w-${String(w).toLowerCase().replace(/[^a-z]+/g,'-').replace(/-+$/,'')}">${esc(WORK_LABEL[w]||w.charAt(0)+w.slice(1).toLowerCase())}</span>`;
+const workTag=w=>`<span class="ts-tag ts-w-${String(w).toLowerCase().replace(/[^a-z]+/g,'-').replace(/-+$/,'')}">${esc(WORK_LABEL[w]||workName(w))}</span>`;
 const clock=ms=>{const t=Math.max(0,Math.floor(ms/1000));return `${Math.floor(t/3600)}:${String(Math.floor(t/60)%60).padStart(2,'0')}:${String(t%60).padStart(2,'0')}`;};
 const MONTH_NAMES=['January','February','March','April','May','June','July','August','September','October','November','December'];
 const MONTHS=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
@@ -21,7 +22,7 @@ export function shownMarks(marks,filter,query){const fn=(FILTERS.find(f=>f[0]===
 export function createTimesheetPanel({root,api,toast,projects=()=>[]}){
 // Categories folded by a click on their line (kept in this browser).
  let collapsed=new Set((()=>{try{return JSON.parse(localStorage.getItem('ts.collapsed')||'[]');}catch{return [];}})());
- let period_=null,me='',settings=null,groupMonth=false,editWork=null,editGroups=new Map(),week=weekStart(),period='week',month=monthOf(weekStart()),monthData=null,timer=null,ticker=null,view='mine',rows=[],admin=false,myProjects=[],allProjects=false,picker=null,team=null,open=new Set(),busy=false;
+ let summary=null,remind=null,period_=null,me='',settings=null,groupMonth=false,editWork=null,editGroups=new Map(),week=weekStart(),period='week',month=monthOf(weekStart()),monthData=null,timer=null,ticker=null,view='mine',rows=[],admin=false,myProjects=[],allProjects=false,picker=null,team=null,open=new Set(),busy=false;
  // Categories whose marks without hours are shown (a long list of empty marks is folded to one line).
  const unfolded=new Set();const FOLD=5;
  const projectName=code=>projects().find(p=>String(p.code)===String(code))?.name||'';
@@ -30,24 +31,30 @@ export function createTimesheetPanel({root,api,toast,projects=()=>[]}){
 
  async function load(){busy=true;try{
   const d=await api('/api/timesheet?week='+week);rows=d.rows;admin=d.admin;period_=d.period||null;me=d.person;myProjects=d.myProjects||[];timer=d.timer||null;showTimer();if(!admin&&view==='team')view='mine';
-  if(period==='month')monthData=await api(`/api/timesheet/${view==='team'?'team-month':'month'}?month=${month}`);
+  if(!admin&&view==='projects')view='mine';
+  if(view==='projects'){}
+  else if(period==='month')monthData=await api(`/api/timesheet/${view==='team'?'team-month':'month'}?month=${month}`);
   else if(view==='team')team=await api('/api/timesheet/team?week='+week);
  }catch(e){toast(e.message);}finally{busy=false;}render();}
 
+ // Mine, Team and Projects (the summary sheet of each project), for the administrator.
+ const viewSwitch=()=>admin?`<div class="ts-views">${[['mine','Mine'],['team','Team'],['projects','Projects']].map(([k,l])=>`<button type="button" class="button${view===k?' selected':''}" data-ts-view="${k}">${l}</button>`).join('')}</div>`:'';
  function head(){
   const end=addDays(week,6),thisMonth=monthOf(weekStart());
   const nav=period==='week'
    ?`<button type="button" class="button" data-ts-week="-7" aria-label="Previous week">‹</button><button type="button" class="button${week===weekStart()?' selected':''}" data-ts-week="0">This week</button><button type="button" class="button" data-ts-week="7" aria-label="Next week">›</button><b>${dayLabel(week)} – ${dayLabel(end)} ${end.slice(0,4)}</b>`
    :`<button type="button" class="button" data-ts-month="-1" aria-label="Previous month">‹</button><button type="button" class="button${month===thisMonth?' selected':''}" data-ts-month="0">This month</button><button type="button" class="button" data-ts-month="1" aria-label="Next month">›</button><b>${MONTH_NAMES[Number(month.slice(5,7))-1]} ${month.slice(0,4)}</b>`;
-  return `<div class="ts-head"><div class="ts-week"><div class="ts-views"><button type="button" class="button${period==='week'?' selected':''}" data-ts-period="week">Week</button><button type="button" class="button${period==='month'?' selected':''}" data-ts-period="month">Month</button></div>${nav}</div>`
-  +`<div class="ts-tools">${timer?timerChip():''}${admin?`<div class="ts-views"><button type="button" class="button${view==='mine'?' selected':''}" data-ts-view="mine">Mine</button><button type="button" class="button${view==='team'?' selected':''}" data-ts-view="team">Team</button></div>`:''}`
+  const reminder=remind&&period==='week'?`<div class="ts-remind">⏰ ${esc(remind.day)}: ${formatHours(remind.minutes)||'0'} of 7:00 logged. <button type="button" class="ts-plus" data-ts-goto="${esc(remind.week)}">Open that week</button></div>`:'';
+  if(view==='projects')return `<div class="ts-head"><div class="ts-week"><b>Projects: marks, who drew and checked them, hours</b></div><div class="ts-tools">${viewSwitch()}</div></div>`;
+  return reminder+`<div class="ts-head"><div class="ts-week"><div class="ts-views"><button type="button" class="button${period==='week'?' selected':''}" data-ts-period="week">Week</button><button type="button" class="button${period==='month'?' selected':''}" data-ts-period="month">Month</button></div>${nav}</div>`
+  +`<div class="ts-tools">${timer?timerChip():''}${viewSwitch()}`
   +(view==='mine'&&period==='week'?`<button type="button" class="button" data-ts-copy>Copy last week</button><button type="button" class="primary" data-ts-add aria-expanded="${picker?'true':'false'}">${picker?'× Close':'＋ Add work'}</button>`:'')
   +(admin?`<button type="button" class="button${settings?' selected':''}" data-ts-settings title="Time log period">⚙ Settings</button>`:'')
   +(period==='month'?`<button type="button" class="button${groupMonth?' selected':''}" data-ts-group title="One line per category and work instead of every mark">Group</button>`:'')
   +`<a class="button" href="/api/timesheet/export?${period==='month'?'month='+month:'week='+week}${view==='team'?'&all=1':''}" download>Export Excel</a></div></div>`;
  }
  // Change the work of a category's rows (all its marks): works with marks for marks, Coordination for a whole category.
- function workEditor(c){const marked=c.rows.some(r=>r.mark),works=WORKS.filter(w=>noMarks(w)!==marked||w===c.work);
+ function workEditor(c){const marked=c.rows.some(r=>r.mark),works=worksFor(stageOf(c.category)).filter(w=>noMarks(w)!==marked||w===c.work);
   return `<tr class="ts-editwork"><td colspan="10"><div class="ts-editwork-box"><span>Work of ${c.rows.length>1?`these ${c.rows.length} marks`:'this row'}:</span>`
    +works.map(w=>`<button type="button" class="button${w===c.work?' selected':''}" data-ts-ew-work="${esc(w)}">${esc(WORK_LABEL[w]||w)}</button>`).join('')
    +`<span class="ts-ew-source" hidden>came through <select data-ts-ew-source><option value="">—</option>${SOURCES.map(x=>`<option>${esc(x)}</option>`).join('')}</select><input data-ts-ew-reason placeholder="Reason (optional)" maxlength="200"></span>`
@@ -70,6 +77,7 @@ export function createTimesheetPanel({root,api,toast,projects=()=>[]}){
  const dayHead=()=>DAYS.map((d,i)=>`<th class="ts-day${today()===addDays(week,i)?' today':''}">${d}<small>${dayLabel(addDays(week,i))}</small></th>`).join('');
 
  // My week: project › category · work › marks; Vacation and Others at the bottom.
+ const catRank=n=>{const i=SHEET_CATEGORIES.indexOf(n);return i<0?99:i;};
  function mine(){
   const work=rows.filter(r=>!isSpecial(r.code)),special=rows.filter(r=>isSpecial(r.code)).sort((a,b)=>specialOrder(a.code)-specialOrder(b.code));
   const groups=[];for(const r of work){let p=groups.find(g=>g.code===r.code);if(!p)groups.push(p={code:r.code,cats:[]});
@@ -82,18 +90,22 @@ export function createTimesheetPanel({root,api,toast,projects=()=>[]}){
   let h=`<table class="ts-table"><thead><tr><th class="ts-work">Work</th>${dayHead()}<th>Total</th><th class="ts-note"></th></tr></thead><tbody>`;
   if(!groups.length)h+=`<tr><td colspan="10" class="ts-empty">No work this week yet. ＋ Add work: project, category, work and marks; then type hours in the day cells.</td></tr>`;
   for(const g of groups){h+=`<tr class="ts-project"><td colspan="10">${esc(g.code)} · ${esc(projectName(g.code))}</td></tr>`;
-   let stage='';g.cats.sort((a,b)=>(stageOf(a.category)!=='ERECTION')-(stageOf(b.category)!=='ERECTION')||(STAGES.includes(b.category))-(STAGES.includes(a.category)));
-   for(const c of g.cats){const s=sumOf(c.rows);if(stageOf(c.category)!==stage){stage=stageOf(c.category);h+=`<tr class="ts-stage-row${stage==='ERECTION'?' ts-er':' ts-pr'}"><td colspan="10">${stage==='ERECTION'?'Erection':'Production'}</td></tr>`;}
+   let stage='';g.cats.sort((a,b)=>(stageOf(a.category)!=='ERECTION')-(stageOf(b.category)!=='ERECTION')||(STAGES.includes(b.category))-(STAGES.includes(a.category))||(stageOf(a.category)==='ERECTION'?catRank(a.category)-catRank(b.category)||worksFor('ERECTION').indexOf(a.work)-worksFor('ERECTION').indexOf(b.work):0));
+   let lastCat='';
+   for(const c of g.cats){const s=sumOf(c.rows);if(stageOf(c.category)!==stage){stage=stageOf(c.category);h+=`<tr class="ts-stage-row${stage==='ERECTION'?' ts-er':' ts-pr'}"><td colspan="10">${stage==='ERECTION'?'Erection':'Production'}${view==='mine'?` <button type="button" class="ts-plus" data-ts-addstage="${esc(g.code)}|${stage}" title="Add a category of ${stage==='ERECTION'?'Erection':'Production'} in this project">＋ category</button>`:''}</td></tr>`;}
     const gkey=g.code+'|'+c.k;editGroups.set(gkey,c.rows);
-    const label=`<span class="ts-cname">${esc(c.category===stage?'All':c.category.replace(/^(PRODUCTION|ERECTION)-/,''))}</span><button type="button" class="ts-tagbtn" data-ts-edit-work="${esc(gkey)}" title="Wrong work? Change it">${workTag(c.work)}</button>`;
+    // Erection: one line per category, its works under it.
+    const sub=stage==='ERECTION'&&c.category!==stage;if(sub&&c.category!==lastCat)h+=`<tr class="ts-catgroup ts-er"><td colspan="10">${esc(categoryName(c.category))}</td></tr>`;lastCat=c.category;
+    const label=(sub?'<span class="ts-subwork"></span>':`<span class="ts-cname">${esc(c.category===stage?'All':categoryName(c.category))}</span>`)+`<button type="button" class="ts-tagbtn" data-ts-edit-work="${esc(gkey)}" title="Wrong work? Change it">${workTag(c.work)}</button>`;
     const editor=editWork===gkey?workEditor(c):'';
     // A row without marks (Coordination, Erection, Plates) is one line with its own day cells.
     if(c.rows.length===1&&!c.rows[0].mark){const r=c.rows[0];h+=`<tr class="ts-cat ts-single${stage==='ERECTION'?' ts-er':' ts-pr'}"><td class="ts-work" title="${esc(c.category)} · ${esc(c.work)}">${label}</td>${cells(r)}<td>${formatHours(total(r.minutes))}</td><td class="ts-note">${timerButton(r)}${total(r.minutes)||timer?.rowId===r.id?'':`<button type="button" class="ts-remove" data-ts-remove="${r.id}" title="Remove this row" aria-label="Remove ${esc(c.category)}">×</button>`}</td></tr>${editor}`;continue;}
-    const shut=collapsed.has(gkey),withHours=c.rows.filter(r=>total(r.minutes)).length;
-    h+=`<tr class="ts-cat ts-fold-head${stage==='ERECTION'?' ts-er':' ts-pr'}" data-ts-collapse="${esc(gkey)}"><td class="ts-work" title="Click to ${shut?'open':'fold'} the marks"><span class="ts-caret" aria-hidden="true">${shut?'▸':'▾'}</span>${label}${shut?` <small class="muted">${c.rows.length} mark${c.rows.length>1?'s':''}${withHours?`, ${withHours} with hours`:''}</small>`:''} ${noMarks(c.work)?'':`<button type="button" class="ts-plus" data-ts-more="${esc(g.code)}|${esc(c.category)}|${esc(c.work)}">＋ mark</button>`}</td><td colspan="8"></td><td></td></tr>${editor}`;
+    // Hours can go on the category itself (a row without a mark) or on its marks.
+    const whole=c.rows.find(r=>!r.mark),marked=c.rows.filter(r=>r.mark),shut=collapsed.has(gkey),withHours=marked.filter(r=>total(r.minutes)).length;
+    h+=`<tr class="ts-cat ts-fold-head${stage==='ERECTION'?' ts-er':' ts-pr'}" data-ts-collapse="${esc(gkey)}"><td class="ts-work" title="Click to ${shut?'open':'fold'} the marks"><span class="ts-caret" aria-hidden="true">${shut?'▸':'▾'}</span>${label}${shut?` <small class="muted">${marked.length} mark${marked.length>1?'s':''}${withHours?`, ${withHours} with hours`:''}</small>`:''} ${noMarks(c.work)?'':`<button type="button" class="ts-plus" data-ts-more="${esc(g.code)}|${esc(c.category)}|${esc(c.work)}">＋ mark</button>`}</td>${[0,1,2,3,4,5,6].map(i=>{const m=whole?.minutes[i]||0,cl=closed(i,m);return `<td><input class="ts-cell ts-catcell${cl?' ts-locked':''}" ${whole?`data-ts-id="${whole.id}"`:`data-ts-catnew="${esc(gkey)}"`} data-ts-day="${i}" value="${formatHours(m)}" placeholder="${cl?'':'–'}"${cl?' readonly':''} title="Hours on the whole category, not on one mark" aria-label="${esc(DAYS[i])} hours on the whole category"></td>`;}).join('')}<td>${whole?formatHours(total(whole.minutes)):''}</td><td class="ts-note">${whole?timerButton(whole):week===weekStart()?`<button type="button" class="ts-run" data-ts-cattimer="${esc(gkey)}" title="Start a timer on the whole category (one at a time; it goes on with the tab closed)">▶</button>`:''}</td></tr>${editor}`;
     if(shut)continue;
-    const key=g.code+'|'+c.k,empty=c.rows.filter(r=>!total(r.minutes)),fold=empty.length>FOLD&&!unfolded.has(key);
-    for(const r of c.rows){if(fold&&!total(r.minutes))continue;h+=`<tr class="ts-mark${stage==='ERECTION'?' ts-er':' ts-pr'}"><td class="ts-work">${esc(r.mark||'whole category')}${r.origin==='auto'?' <span class="ts-auto" title="Added by CEG One from the drawing PDF; type your hours">auto</span>':''}${needsSource(r.work)&&!r.source?` <button type="button" class="ts-need" data-ts-edit-work="${esc(gkey)}" title="Choose what this update came through">Came through?</button>`:''}</td>${cells(r)}<td>${formatHours(total(r.minutes))}</td><td class="ts-note">${timerButton(r)}${r.source?`<span class="ts-src" title="${esc(r.reason)}">${esc(r.source)}${r.reason?' · '+esc(r.reason):''}</span>`:''}${total(r.minutes)||timer?.rowId===r.id?'':`<button type="button" class="ts-remove" data-ts-remove="${r.id}" title="Remove this row" aria-label="Remove ${esc(r.mark||r.category)}">×</button>`}</td></tr>`;}
+    const key=g.code+'|'+c.k,empty=marked.filter(r=>!total(r.minutes)),fold=empty.length>FOLD&&!unfolded.has(key);
+    for(const r of marked){if(fold&&!total(r.minutes))continue;h+=`<tr class="ts-mark${stage==='ERECTION'?' ts-er':' ts-pr'}"><td class="ts-work">${esc(r.mark||'whole category')}${r.origin==='auto'?' <span class="ts-auto" title="Added by CEG One from the drawing PDF; type your hours">auto</span>':''}${needsSource(r.work)&&!r.source?` <button type="button" class="ts-need" data-ts-edit-work="${esc(gkey)}" title="Choose what this update came through">Came through?</button>`:''}</td>${cells(r)}<td>${formatHours(total(r.minutes))}</td><td class="ts-note">${timerButton(r)}${r.source?`<span class="ts-src" title="${esc(r.reason)}">${esc(r.source)}${r.reason?' · '+esc(r.reason):''}</span>`:''}${total(r.minutes)||timer?.rowId===r.id?'':`<button type="button" class="ts-remove" data-ts-remove="${r.id}" title="Remove this row" aria-label="Remove ${esc(r.mark||r.category)}">×</button>`}</td></tr>`;}
     if(empty.length>FOLD)h+=`<tr class="ts-fold${stage==='ERECTION'?' ts-er':' ts-pr'}"><td colspan="10"><button type="button" class="ts-plus" data-ts-fold="${esc(key)}">${fold?`Show ${empty.length} marks without hours`:'Hide marks without hours'}</button></td></tr>`;}}
   h+=`<tr class="ts-project"><td colspan="10">Vacation, sick, time off and others</td></tr>`;
   for(const r of special)h+=`<tr class="ts-mark ts-${r.code.toLowerCase()}"><td class="ts-work">${r.code==='OTHERS'?'Others: education, codes, Revit families, project clarification':FIXED_LABEL[r.code]}</td>${cells(r)}<td>${formatHours(total(r.minutes))}</td><td class="ts-note">${r.code==='OTHERS'?timerButton(r):''}</td></tr>`;
@@ -111,11 +123,11 @@ export function createTimesheetPanel({root,api,toast,projects=()=>[]}){
   const projectOpts=list.map(c=>`<option value="${esc(c)}"${c===p.code?' selected':''}>${esc(c)} · ${esc(projectName(c))}</option>`).join('');
   let h=`<div class="ts-picker"><div class="ts-row"><span class="ts-lab">Project</span><select data-ts-p-project><option value="">Choose a project</option>${projectOpts}</select>${myProjects.length?`<button type="button" class="button${allProjects?' selected':''}" data-ts-p-allprojects title="Show the projects whose chat you are not in as well">${allProjects?'Only my projects':'All projects'}</button>`:''}</div>`;
   if(p.code){
-   h+=`<div class="ts-row"><span class="ts-lab">Stage</span>${['PRODUCTION','ERECTION'].map(st=>`<button type="button" class="button ts-stage${st===p.stage?' selected':''}" data-ts-p-stage="${st}">${st==='PRODUCTION'?'Production':'Erection'}</button>`).join('')}</div>`;
+   h+=`<div class="ts-row"><span class="ts-lab">Stage</span><div class="ts-seg">${['ERECTION','PRODUCTION'].map(st=>`<button type="button" class="ts-segbtn ${st==='ERECTION'?'er':'pr'}${st===p.stage?' on':''}" data-ts-p-stage="${st}">${st==='PRODUCTION'?'Production':'Erection'}</button>`).join('')}</div></div>`;
    h+=`<div class="ts-picker-body${marks?' with-marks':''}"><div class="ts-picker-left">`;
-   h+=`<div class="ts-row"><span class="ts-lab">Work</span><div class="ts-btns">${WORKS.map(w=>`<button type="button" class="button${w===p.work?' selected':''}" data-ts-p-work="${esc(w)}">${esc(w)}</button>`).join('')}</div></div>`;
-   h+=`<div class="ts-row"><span class="ts-lab">Category</span><div class="ts-btns">${p.loading?'<span class="muted">Loading the marks…</span>':cats.map(c=>`<button type="button" class="button${c.name===p.category?' selected':''}" data-ts-p-cat="${esc(c.name)}">${esc(c.name.replace(/^(PRODUCTION|ERECTION)-/,''))}${c.marks?`<small>${c.marks.length}</small>`:''}</button>`).join('')}</div></div>`;
-   if(need)h+=`<div class="ts-row"><span class="ts-lab">Came through</span><div class="ts-btns">${SOURCES.map(s=>`<button type="button" class="button${s===p.source?' selected':''}" data-ts-p-src="${esc(s)}">${esc(s)}</button>`).join('')}</div></div><div class="ts-row"><span class="ts-lab">Reason</span><input data-ts-p-reason value="${esc(p.reason)}" placeholder="For example RFI 21: corbel moved" maxlength="200"></div>`;
+   h+=`<div class="ts-row"><span class="ts-lab">Work</span><div class="ts-btns">${worksFor(p.stage).map(w=>`<button type="button" class="ts-chip-btn${w===p.work?' on':''}" data-ts-p-work="${esc(w)}">${esc(workName(w))}</button>`).join('')}</div></div>`;
+   h+=`<div class="ts-row"><span class="ts-lab">Category</span><div class="ts-btns">${p.loading?'<span class="muted">Loading the marks…</span>':cats.map(c=>`<button type="button" class="ts-chip-btn cat${c.name===p.category?' on':''}" data-ts-p-cat="${esc(c.name)}">${esc(categoryName(c.name))}${c.marks?`<small>${c.marks.length}</small>`:''}</button>`).join('')}</div></div>`;
+   if(need)h+=`<div class="ts-row"><span class="ts-lab">Came through</span><div class="ts-btns">${SOURCES.map(s=>`<button type="button" class="ts-chip-btn cat${s===p.source?' on':''}" data-ts-p-src="${esc(s)}">${esc(s)}</button>`).join('')}</div></div><div class="ts-row"><span class="ts-lab">Reason</span><input data-ts-p-reason value="${esc(p.reason)}" placeholder="For example RFI 21: corbel moved" maxlength="200"></div>`;
    if(!marks&&p.category)h+=`<div class="ts-row"><span class="ts-lab">Marks</span><span class="muted">${whole?'Coordination is on the whole category: one row, no marks.':'No marks here: one row for the whole category.'}</span></div>`;
    h+='</div>';
    if(marks){const shown=shownMarks(marks,p.filter,p.query),match=markMatch(p.query);
@@ -128,9 +140,9 @@ export function createTimesheetPanel({root,api,toast,projects=()=>[]}){
  }
  // The first category of a stage, and the filter to start on: your own marks if you have any there.
  function pickStage(stage,category=''){const p=picker;p.stage=stage;const cats=p.categories.filter(c=>stageOf(c.name)===stage);
-  p.category=cats.some(c=>c.name===category)?category:cats[0]?.name||'';p.chosen.clear();p.query='';p.top=true;
+  p.category=cats.some(c=>c.name===category)?category:cats[0]?.name||'';if(!worksFor(stage).includes(p.work))p.work=worksFor(stage)[0];p.chosen.clear();p.query='';p.top=true;
   const c=cats.find(x=>x.name===p.category);p.filter=c?.marks?.some(m=>m.mine)?'mine':'todo';}
- async function choose(code,preset={}){picker={code,stage:stageOf(preset.category||''),category:preset.category||'',work:preset.work||'DRAWING',source:'',reason:'',query:'',filter:'mine',chosen:new Set(),categories:[],loading:!!code,error:''};render();
+ async function choose(code,preset={}){const st=preset.stage||stageOf(preset.category||'');picker={code,stage:st,category:preset.category||'',work:preset.work||worksFor(st)[0],source:'',reason:'',query:'',filter:'mine',chosen:new Set(),categories:[],loading:!!code,error:''};render();
   if(!code)return;
   try{const d=await loadMarks(code);if(picker?.code!==code)return;
    picker.categories=[...d.categories,...SHEET_CATEGORIES.filter(n=>!d.categories.some(c=>c.name===n)).map(name=>({name,marks:null}))];
@@ -170,7 +182,7 @@ export function createTimesheetPanel({root,api,toast,projects=()=>[]}){
  function lines(list){const m=new Map();
   for(const r of list){if(!total(r.minutes))continue;const k=r.code+'|'+r.category+'|'+r.work;
    if(!m.has(k))m.set(k,{code:r.code,stage:isSpecial(r.code)?'':stageOf(r.category),marks:[],m:Array(r.minutes.length).fill(0),first:m.size,
-    label:isSpecial(r.code)?FIXED_LABEL[r.code]:`<span class="ts-cname">${esc(r.category.replace(/^(PRODUCTION|ERECTION)-/,''))}</span>${workTag(r.work)}`});
+    label:isSpecial(r.code)?FIXED_LABEL[r.code]:`<span class="ts-cname">${esc(categoryName(r.category))}</span>${workTag(r.work)}`});
    const g=m.get(k);if(r.mark)g.marks.push(r);r.minutes.forEach((x,i)=>g.m[i]+=x);}
   return [...m.values()].map(g=>({...g,marks:g.marks.sort((a,b)=>String(a.mark).localeCompare(String(b.mark),undefined,{numeric:true}))}))
    .sort((a,b)=>isSpecial(a.code)-isSpecial(b.code)||(isSpecial(a.code)?specialOrder(a.code)-specialOrder(b.code):a.code.localeCompare(b.code)||(a.stage!=='ERECTION')-(b.stage!=='ERECTION')||a.first-b.first));}
@@ -213,7 +225,7 @@ export function createTimesheetPanel({root,api,toast,projects=()=>[]}){
  function render(){if(root.hidden)return;const keep=root.querySelector('.ts-mark-list')?.scrollTop||0;
   // ＋ Add work opens on the right of the week; Month (and Team) show the table alone, the picker folded away.
   const side=view==='mine'&&period==='week'&&picker;
-  root.innerHTML=`<div class="ts-wrap${side?' with-side':''}">${head()}${settings?settingsHtml():''}${period==='month'?monthHtml():view==='team'?teamHtml():side?`<div class="ts-split"><div class="ts-main">${mine()}</div><aside class="ts-side" aria-label="Add work">${pickerHtml()}</aside></div>`:mine()}</div>`;
+  root.innerHTML=`<div class="ts-wrap${side?' with-side':''}">${head()}${settings?settingsHtml():''}${view==='projects'?'<div class="ts-projects prod-tables"></div>':period==='month'?monthHtml():view==='team'?teamHtml():side?`<div class="ts-split"><div class="ts-main">${mine()}</div><aside class="ts-side" aria-label="Add work">${pickerHtml()}</aside></div>`:mine()}</div>`;
   const q=s=>root.querySelectorAll(s);
   q('[data-ts-week]').forEach(b=>b.onclick=()=>{const n=Number(b.dataset.tsWeek);week=n?addDays(week,n):weekStart();picker=null;load();});
   q('[data-ts-view]').forEach(b=>b.onclick=()=>{view=b.dataset.tsView;picker=null;load();});
@@ -226,6 +238,17 @@ export function createTimesheetPanel({root,api,toast,projects=()=>[]}){
    box.querySelectorAll('[data-ts-set-unexclude]').forEach(x=>x.onclick=()=>{p.exclude=p.exclude.filter(id=>id!==x.dataset.tsSetUnexclude);render();});
    box.querySelector('[data-ts-set-close]').onclick=()=>{settings=null;render();};
    box.querySelector('[data-ts-set-save]').onclick=async()=>{if(days)p.days=Number(days.value);try{period_=await api('/api/timesheet/settings',{period:p});settings=null;toast('Timesheet settings saved');render();}catch(e){toast(e.message);}};}
+  if(view==='projects'){const el=root.querySelector('.ts-projects');summary??=createTimesheetSummary({api,container:()=>root.querySelector('.ts-projects'),toast});
+   const list=projects().map(p=>({code:String(p.code),name:p.name})).sort((a,b)=>a.code.localeCompare(b.code));if(el)summary.show(list).catch(e=>toast(e.message));}
+  q('[data-ts-goto]').forEach(b=>b.onclick=()=>{week=b.dataset.tsGoto;period='week';load();});
+  // The first hours on a category without a row of its own: add that row (no mark), then write the hours.
+  q('[data-ts-catnew]').forEach(inp=>{if(inp.readOnly)return;inp.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();inp.blur();}};
+   inp.onchange=async()=>{const group=editGroups.get(inp.dataset.tsCatnew)||[],day=Number(inp.dataset.tsDay),first=group[0];let minutes;
+    try{minutes=parseHours(inp.value);}catch(e){toast(e.message);inp.value='';return;}if(!minutes||!first){inp.value='';return;}
+    try{await api('/api/timesheet/add',{week,rows:[{code:first.code,category:first.category,work:first.work,mark:'',source:first.source||'',reason:first.reason||''}]});
+     const row=(await api('/api/timesheet?week='+week)).rows.find(x=>x.code===first.code&&x.category===first.category&&x.work===first.work&&!x.mark);
+     if(row)await api('/api/timesheet/hours',{id:row.id,version:row.version,day,minutes});}
+    catch(e){toast(e.message);}load();};});
   q('[data-ts-collapse]').forEach(tr=>tr.onclick=e=>{if(e.target.closest('button,a,input,select'))return;const k=tr.dataset.tsCollapse;collapsed.has(k)?collapsed.delete(k):collapsed.add(k);
    try{localStorage.setItem('ts.collapsed',JSON.stringify([...collapsed].slice(-500)));}catch{}render();});
   q('[data-ts-group]').forEach(b=>b.onclick=()=>{groupMonth=!groupMonth;render();});
@@ -240,14 +263,20 @@ export function createTimesheetPanel({root,api,toast,projects=()=>[]}){
   q('[data-ts-period]').forEach(b=>b.onclick=()=>{period=b.dataset.tsPeriod;if(period==='month')month=monthOf(week);picker=null;load();});
   q('[data-ts-month]').forEach(b=>b.onclick=()=>{const n=Number(b.dataset.tsMonth);month=n?addMonths(month,n):monthOf(weekStart());load();});
   q('[data-ts-open-week]').forEach(b=>b.onclick=()=>{week=b.dataset.tsOpenWeek;period='week';load();});
+  // A timer on a category that has no row of its own yet: add that row (no mark), then start.
+  q('[data-ts-cattimer]').forEach(b=>b.onclick=async e=>{e.stopPropagation();const first=(editGroups.get(b.dataset.tsCattimer)||[])[0];if(!first)return;
+   try{await api('/api/timesheet/add',{week,rows:[{code:first.code,category:first.category,work:first.work,mark:'',source:first.source||'',reason:first.reason||''}]});
+    const row=(await api('/api/timesheet?week='+week)).rows.find(x=>x.code===first.code&&x.category===first.category&&x.work===first.work&&!x.mark);
+    if(row){timer=await api('/api/timesheet/timer/start',{id:row.id});showTimer();}}catch(e){toast(e.message);}load();});
   q('[data-ts-timer-start]').forEach(b=>b.onclick=async()=>{try{timer=(await api('/api/timesheet/timer/start',{id:Number(b.dataset.tsTimerStart)}));showTimer();render();}catch(e){toast(e.message);}});
   q('[data-ts-timer-stop]').forEach(b=>b.onclick=async()=>{try{const r=await api('/api/timesheet/timer/stop',{});toast(r.added?`Timer stopped: +${formatHours(r.added)}`:'Timer stopped');timer=null;showTimer();load();}catch(e){toast(e.message);timer=null;showTimer();load();}});
   // ＋ Add work opens the panel and closes it again; adding work keeps it open for the next rows.
   q('[data-ts-add]').forEach(b=>b.onclick=()=>{if(picker){picker=null;render();}else choose(rows.find(r=>!isSpecial(r.code))?.code||'');});
   q('[data-ts-copy]').forEach(b=>b.onclick=async()=>{try{const r=await api('/api/timesheet/copy',{week});toast(r.added?`Copied ${r.added} rows from last week`:'These rows are already here');load();}catch(e){toast(e.message);}});
+  q('[data-ts-addstage]').forEach(b=>b.onclick=()=>{const [code,stage]=b.dataset.tsAddstage.split('|');choose(code,{stage});});
   q('[data-ts-more]').forEach(b=>b.onclick=()=>{const [code,category,work]=b.dataset.tsMore.split('|');choose(code,{category,work});});
   q('[data-ts-remove]').forEach(b=>b.onclick=async()=>{const r=rows.find(x=>x.id===Number(b.dataset.tsRemove));try{await api('/api/timesheet/remove',{id:r.id,version:r.version});load();}catch(e){toast(e.message);}});
-  q('.ts-cell').forEach(inp=>{inp.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();inp.blur();}};
+  q('.ts-cell[data-ts-id]').forEach(inp=>{inp.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();inp.blur();}};
    inp.onchange=async()=>{const r=rows.find(x=>x.id===Number(inp.dataset.tsId)),day=Number(inp.dataset.tsDay);let minutes;
     try{minutes=parseHours(inp.value);}catch(e){toast(e.message);inp.value=formatHours(r.minutes[day]);return;}
     try{const saved=await api('/api/timesheet/hours',{id:r.id,version:r.version,day,minutes});Object.assign(r,saved);const focus=document.activeElement?.dataset;render();
@@ -274,5 +303,5 @@ export function createTimesheetPanel({root,api,toast,projects=()=>[]}){
  }
  return {show(){root.hidden=false;load();},hide(){root.hidden=true;},
   // On start: is a timer running? The left bar's Timesheet button shows it from any tab.
-  async peek(){try{timer=(await api('/api/timesheet/timer')).timer;showTimer();}catch{}}};
+  async peek(){try{const d=await api('/api/timesheet/timer');timer=d.timer;remind=d.remind||null;showTimer();}catch{}}};
 }

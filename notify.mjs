@@ -32,7 +32,7 @@ export function createNotifyFeed(store,people,canOpen=async()=>true){
   let nextN=n;
   for(const x of await db.all('SELECT id,kind,title,body,by_user,code,created_at FROM person_notices WHERE "user"=? AND id>? ORDER BY id LIMIT 50',me,n)){
    nextN=Math.max(nextN,Number(x.id));
-   items.push({key:'n'+x.id,kind:'notice',reason:x.kind,from:x.by_user?await nameOf(x.by_user):null,photo:await photoOf(x.by_user),title:x.title,text:preview(x.body),at:x.created_at,open:x.kind==='ticket'?{tickets:true}:null});}
+   items.push({key:'n'+x.id,kind:'notice',reason:x.kind,from:x.by_user?await nameOf(x.by_user):null,photo:await photoOf(x.by_user),title:x.title,text:preview(x.body),at:x.created_at,open:x.kind==='ticket'?{tickets:true}:x.kind==='timesheet'?{timesheet:true}:null});}
   let nextC=c;
   if(chat){
    // @me by id or chosen handle, or @all (everyone in a channel).

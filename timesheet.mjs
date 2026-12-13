@@ -2,7 +2,7 @@
 // and mark (or the whole category), with minutes for each day; Vacation and Others are two fixed rows. Hours are kept
 // only here, never written to Zoho. The administrator sees everyone's week and exports it to Excel in the agreed order
 // (public/timesheet.js). Every change is in the events log; a row changed by someone else first gives 409.
-import {noMarks,cleanPeriod,dayClosed,needsSource,personCode} from './public/timesheet.js';
+import {noMarks,cleanPeriod,dayClosed,needsSource,personCode,lastWorkday,localDay} from './public/timesheet.js';
 import {cleanRow,cleanWeek,weekStart,addDays,FIXED,OTHERS,isSpecial,formatHours,total,exportBlocks,DAYS,PROJECT_PREFIX,monthWeeks,foldMonth} from './public/timesheet.js';
 import {writeWorkbook} from './xlsx.mjs';
 
@@ -51,6 +51,18 @@ export function createTimesheet(store,{register=null}={}){
     await db.run('UPDATE timesheet_rows SET minutes_json=?,updated_at=?,updated_by=?,version=version+1 WHERE id=?',JSON.stringify(m),now(),String(by||''),r.id);
     await store.log('live',isSpecial(r.code)?null:r.code,'timesheet',`${by} timesheet ${addDays(r.week,day)} · ${label(r)}: ${formatHours(before)||'0'} → ${formatHours(minutes)||'0'}`);
     return out(await one(r.id));});
+  },
+  // The reminder: the last working day has less than 7 hours (work, vacation, sick, time off and others together).
+  // Once a day per person, as a pop-up notice; only for people who keep a timesheet (have any row).
+  async remind(person,{notices=null,holidays=[],today=localDay()}={}){person=String(person);
+   if(!(await db.get('SELECT id FROM timesheet_rows WHERE person=? ORDER BY id LIMIT 1',person)))return null;
+   const day=lastWorkday(today,holidays),week=weekStart(new Date(day+'T12:00:00')),i=(new Date(day+'T12:00:00').getDay()+6)%7;
+   const rows=(await db.all(`SELECT ${COLS} FROM timesheet_rows WHERE person=? AND week=? ORDER BY id`,person,week)).map(out);
+   const minutes=rows.reduce((a,r)=>a+(r.minutes[i]||0),0);if(minutes>=420)return null;
+   const key='timesheet.reminded.'+person;
+   if(notices&&(await store.meta(key))!==today){await store.setMeta(key,today);
+    await notices.add({to:person,kind:'timesheet',title:`Timesheet: ${formatHours(minutes)||'0'} of 7:00 on ${day}`,body:'Type the hours of that day in the Timesheet tab.'});}
+   return {day,week,minutes};
   },
   async remove(person,{id,version},by){
    return db.tx(async()=>{const r=await mine(id,String(person),version);if(isSpecial(r.code))throw fail(400,'Vacation, Sick, Time off and Others stay in every week');
@@ -143,14 +155,30 @@ export function createTimesheet(store,{register=null}={}){
      // No PDF yet: whoever logs the hours is drawing it now (in work), not "drew".
      const anyone=Object.entries(m.people).sort((a,b)=>b[1]-a[1])[0]?.[0].split('|')[1];
      return {mark:m.mark,status:m.status,drew:m.status?m.drew||most(m,'DRAWING'):'',checked:m.status?m.checked||most(m,'CHECK'):'',inWork:inWork?most(m,'DRAWING')||short(anyone):'',
+      who:Object.entries(m.people).map(([k,v])=>{const [w,p]=k.split('|');return {person:short(p),work:w,minutes:v};}).sort((a,b)=>b.minutes-a.minutes),
       hours:m.hours,sources:Object.fromEntries(Object.entries(m.sources).map(([w,s])=>[w,[...s]])),total:Object.values(m.hours).reduce((a,b)=>a+b,0)};})
      .sort((a,b)=>String(a.mark).localeCompare(String(b.mark),undefined,{numeric:true}));
-    const lines=[...c.lines.values()].map(l=>({work:l.work,minutes:l.minutes,people:Object.entries(l.people).sort((a,b)=>b[1]-a[1]).map(([p])=>p)}));
+    const lines=[...c.lines.values()].map(l=>{const who=Object.entries(l.people).sort((a,b)=>b[1]-a[1]);return {work:l.work,minutes:l.minutes,people:who.map(([p])=>p),who:who.map(([person,minutes])=>({person,minutes}))};});
     const hours=marks.reduce((a,m)=>a+m.total,0)+lines.reduce((a,l)=>a+l.minutes,0);
     return {name:c.name,stage:c.stage,marks,lines,count:marks.length,drawn:marks.filter(m=>m.status&&m.status!=='No PDF').length,checked:marks.filter(m=>m.checked).length,hours};});
    const all=out_.flatMap(c=>c.marks);
    return {code,categories:out_,totals:{marks:all.length,drawn:out_.reduce((a,c)=>a+c.drawn,0),checked:out_.reduce((a,c)=>a+c.checked,0),hours:out_.reduce((a,c)=>a+c.hours,0),
     updates:all.filter(m=>m.hours.UPDATE).length,revisions:all.filter(m=>m.hours.REVISION).length},sources};
+  },
+  // The history of one mark (or a category line with mark ''): the hours of each day, who and which work, and every
+  // change typed (from the audit log), newest first.
+  async history(code,category,mark){code=String(code||'');category=String(category||'');mark=String(mark||'');
+   if(!/^\d{5}$/.test(code)||!category)throw fail(400,'Choose a mark');
+   const people=new Map((await db.all('SELECT id,name FROM people ORDER BY id')).map(p=>[p.id,p.name]));
+   const rows=(await db.all(`SELECT ${COLS} FROM timesheet_rows WHERE code=? AND category=? AND mark=? ORDER BY week,id`,code,category,mark)).map(out);
+   const days=[];for(const r of rows)r.minutes.forEach((m,i)=>{if(m)days.push({day:addDays(r.week,i),person:personCode(people.get(r.person)||r.person),name:people.get(r.person)||r.person,work:r.work,minutes:m,source:r.source||'',reason:r.reason||'',auto:r.origin==='auto'});});
+   days.sort((a,b)=>b.day.localeCompare(a.day)||a.person.localeCompare(b.person));
+   const esc_=x=>x.replace(/[.*+?^${}()|[\]\\]/g,'\\$&'),head=`${esc_(code)} ${esc_(category)} [A-Z/ ]+?`;
+   // "… 26545 PRODUCTION-COL DRAWING C-1: 0 → 2:00", "… DRAWING: 8:00 split over 3 marks (C-1, C-2, C-3)", rows added.
+   const one=new RegExp(mark?`${head} ${esc_(mark)}(:|;|$| from)`:`${head}(:|;|$| from)`),split=mark?new RegExp(`${head}: .* split over .*[(, ]${esc_(mark)}[,)]`):null;
+   const hit=x=>one.test(x)||!!split?.test(x);
+   const changes=(await db.all("SELECT at,message,actor FROM events WHERE code=? AND kind='timesheet' AND message LIKE ? ORDER BY id DESC LIMIT 300",code,`%${category}%`)).filter(e=>hit(String(e.message))).slice(0,100).map(e=>({at:e.at,text:e.message}));
+   return {code,category,mark,days,changes,total:days.reduce((a,d)=>a+d.minutes,0)};
   },
   // The time log period (see dayClosed): kept in meta, set by the administrator.
   async period(){try{return cleanPeriod(JSON.parse(await store.meta('timesheet.period')||'{}'));}catch{return cleanPeriod({});}},
