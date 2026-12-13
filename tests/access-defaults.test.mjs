@@ -10,7 +10,7 @@ const user=(s,id,name)=>s.db.run('INSERT INTO auth_users(id,name,email,role,firs
 
 test('a new person has Chat, and Project overview and Team to look at; the administrator opens more and it stays',async()=>{
  const s=await newStore(),access=createAccess(s,{isAdmin:id=>id==='w:boss'});
- assert.deepEqual(tabs.map(t=>t[0]).filter(k=>!DEFAULT_HIDDEN.includes(k)),['overview','team','dialogs'],'Chat, Project overview and Team are there by default');
+ assert.deepEqual(tabs.map(t=>t[0]).filter(k=>!DEFAULT_HIDDEN.includes(k)),['overview','team','timesheet','dialogs'],'Chat, Project overview, Team and Timesheet are there by default');
  assert.deepEqual(DEFAULT_VIEW,['overview','team'],'Project overview and Team only to look at');
  await user(s,'w:new','New Person');await user(s,'w:boss','Boss');
  const fresh=await access.of('w:new');assert.equal(fresh.role,'Planner');assert.deepEqual(fresh.hiddenTabs,DEFAULT_HIDDEN);assert.deepEqual(fresh.readOnlyTabs,['overview','team']);

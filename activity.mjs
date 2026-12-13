@@ -52,7 +52,8 @@ export function drawersByMark(tasks,logs,mapping={},checking=false){
  return out;
 }
 
-export function createActivity({store,elementFiles,catalog,whoDrew,checkerName,everyMs=10*60000}){
+// onEvents(code,events,register): after new events are saved (Timesheet adds its rows from them).
+export function createActivity({store,elementFiles,catalog,whoDrew,checkerName,onEvents=null,everyMs=10*60000}){
  const {db}=store,lastScan=new Map();let running=null;
  const baselineKey=code=>'activity.baseline.'+code;
  // Looks at one project's folder and records what changed. Skips projects without a Production Excel or folder.
@@ -63,7 +64,7 @@ export function createActivity({store,elementFiles,catalog,whoDrew,checkerName,e
   for(const r of reg.rows){const k=markKey(r.mark);if(!k||marks.has(k)||!r.pdf)continue;marks.add(k);
    for(const l of r.pdf.locations)current.push({path:l.path,mark:r.mark,category:r.category||'',status:l.status,size:l.size||0,modified:l.modified||null,checker:l.checker||''});}
   const now=new Date().toISOString();
-  return db.tx(async()=>{
+  const result=await db.tx(async()=>{
    const previous=await db.all('SELECT path,mark,status,size,modified FROM drawing_seen WHERE code=? ORDER BY path',code);
    const first=!(await store.meta(baselineKey(code)));
    const events=first?[]:diffDrawings(previous,current,now);
@@ -72,8 +73,10 @@ export function createActivity({store,elementFiles,catalog,whoDrew,checkerName,e
    for(const p of previous)if(!keep.has(p.path))await db.run('DELETE FROM drawing_seen WHERE code=? AND path=?',code,p.path);
    for(const f of current)await db.run('INSERT INTO drawing_seen(code,path,mark,status,size,modified,seen_at) VALUES(?,?,?,?,?,?,?) ON CONFLICT(code,path) DO UPDATE SET mark=excluded.mark,status=excluded.status,size=excluded.size,modified=excluded.modified,seen_at=excluded.seen_at',code,f.path,f.mark,f.status,f.size,f.modified,now);
    if(first)await store.setMeta(baselineKey(code),now);
-   return {code,baseline:first,events:events.length,files:current.length};
+   return {code,baseline:first,events,files:current.length};
   });
+  if(onEvents&&result.events.length)try{await onEvents(code,result.events,reg);}catch(e){console.error('Activity → timesheet:',e.message);}
+  return {...result,events:result.events.length};
  }
  // Every project with an Active Production Excel, one after another.
  async function scanAll(){

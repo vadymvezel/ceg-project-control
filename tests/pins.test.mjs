@@ -45,7 +45,7 @@ test('pins are a personal setting, checked by the server and not in the events l
 test('wiring: the left bar holds the pins, the element window opens on a pinned tab and has the Pin button',()=>{
  const html=readFileSync(new URL('../public/index.html',import.meta.url),'utf8'),app=readFileSync(new URL('../public/app.js',import.meta.url),'utf8'),
   el=readFileSync(new URL('../public/elements.js',import.meta.url),'utf8');
- assert.match(html,/Team<\/span><\/button><\/nav><nav class="nav-pins" id="navPins"/,'right under Team');
+ assert.match(html,/Timesheet<\/span><\/button><\/nav><nav class="nav-pins" id="navPins"/,'right under Team and Timesheet');
  assert.match(app,/pinRail\.load\(data\.prefs\?\.pins\)/);assert.match(app,/const elementOptions=\{api,pins:pinRail,/);
  assert.match(el,/\{search='',tab:startTab=''\}/);assert.match(el,/id="registerPin"/);
  assert.match(readFileSync(new URL('../server.mjs',import.meta.url),'utf8'),/'\/pins\.js':'pins\.js'.*'\/pin-rail\.js':'pin-rail\.js'/,'the browser can load both modules');

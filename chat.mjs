@@ -304,6 +304,8 @@ export async function createChat(store,people=createPeople(store)){
   // chat to the administrator alone and opens the workspace chat to everyone.
   // The people of a project's chat (members of its top channel), for the lists of people in that project's windows.
   // [] when the project has no chat or its chat has no members yet.
+  // Projects whose chat the person is a member of (Timesheet offers only these).
+  async projectsOf(person){return (await db.all(`SELECT DISTINCT c.code FROM chat_channels c JOIN chat_members m ON m.channel_id=c.id WHERE c.parent_id IS NULL AND c.kind='channel' AND c.code IS NOT NULL AND m."user"=? ORDER BY c.code`,String(person||''))).map(r=>r.code).filter(Boolean);},
   async projectMembers(code){const root=await db.get("SELECT id FROM chat_channels WHERE code=? AND parent_id IS NULL AND kind='channel' ORDER BY id",String(code||''));return root?membersOf(root.id):[];},
   async members(by,id){await user(by);const c=await channel(id);if(c.kind!=='channel')throw bad('Choose a chat');const root=await rootOf(c);await access(by,root);
    const rows=await db.all('SELECT "user",role FROM chat_members WHERE channel_id=? ORDER BY "user"',root.id);

@@ -90,6 +90,7 @@ test('project members: the people of the project chat, for the lists of people i
  await chat.setMembers({user:'you',id:g.id,members:['master','vadym']});
  assert.deepEqual(await chat.projectMembers(g.code),['master','vadym']);
  assert.deepEqual(await chat.projectMembers('99999'),[],'a project without a chat');
+ assert.deepEqual(await chat.projectsOf('vadym'),[g.code],'Timesheet offers the projects whose chat the person is in');assert.deepEqual(await chat.projectsOf('nobody'),[]);
  const {readFileSync}=await import('node:fs'),el=readFileSync(new URL('../public/elements.js',import.meta.url),'utf8'),server=readFileSync(new URL('../server.mjs',import.meta.url),'utf8');
  assert.match(server,/route==='\/people'\)return send\(res,200,\(async\(\)=>\{const code=u\.searchParams\.get\('code'\);await knownProject/);
  assert.match(el,/people=chatMembers\?everyone\.filter\(p=>chatMembers\.has\(p\.id\)\):everyone/,'the Modeller list is narrowed to the chat');

@@ -31,7 +31,7 @@ test('projects with an Active Production Excel; the chosen tab is a personal set
 test('wiring: a view of Project overview with the element window placed in the page',()=>{
  const html=readFileSync(new URL('../public/index.html',import.meta.url),'utf8'),app=readFileSync(new URL('../public/app.js',import.meta.url),'utf8'),
   el=readFileSync(new URL('../public/elements.js',import.meta.url),'utf8'),server=readFileSync(new URL('../server.mjs',import.meta.url),'utf8');
- assert.match(html,/<button data-view="ptables">Production tables<\/button>/);assert.match(html,/<div id="prodTables" class="prod-tables" hidden><\/div><div class="tablewrap">/);
+ assert.match(html,/<button data-view="ptables">Production tables<\/button>/);assert.match(html,/<div id="prodTables" class="prod-tables" hidden><\/div><div id="tsSummary" class="prod-tables" hidden><\/div><div class="tablewrap">/);
  assert.match(app,/makeWindow:host=>createElementDialog\(\{\.\.\.elementOptions,host\}\)/);assert.match(app,/const pt=view==='ptables';\$\('\.tablewrap'\)\.hidden=pt;/);
  assert.match(el,/const isOpen=\(\)=>inline\?host\.isConnected:dialog\.open;/,'in the page the window is always open');
  assert.match(el,/if\(!inline&&!dialog\.open\)dialog\.showModal\(\);/,'and never opens the dialog');

@@ -163,7 +163,20 @@ CREATE INDEX IF NOT EXISTS plan_notes_plan ON plan_notes(code,plan,id);`},
  {id:27,name:'plan-note-shapes',sql:()=>`ALTER TABLE plan_notes ADD COLUMN shapes TEXT;`},
  // Projects added by hand, not in Zoho (manual-projects.mjs). archived_at: taken out of the list, its data kept.
  {id:28,name:'manual-projects',sql:()=>`
-CREATE TABLE IF NOT EXISTS manual_projects(code TEXT PRIMARY KEY,name TEXT NOT NULL,client TEXT NOT NULL DEFAULT '',team TEXT NOT NULL DEFAULT '',created_by TEXT NOT NULL,created_at TEXT NOT NULL,archived_at TEXT,version INTEGER NOT NULL DEFAULT 1);`}
+CREATE TABLE IF NOT EXISTS manual_projects(code TEXT PRIMARY KEY,name TEXT NOT NULL,client TEXT NOT NULL DEFAULT '',team TEXT NOT NULL DEFAULT '',created_by TEXT NOT NULL,created_at TEXT NOT NULL,archived_at TEXT,version INTEGER NOT NULL DEFAULT 1);`},
+ // Timesheet (timesheet.mjs): a person's row of a week — project, category, work, mark — with minutes for each day
+ // (JSON array of 7, Monday first). code VACATION / OTHERS: the two fixed rows. Hours are kept only in CEG One.
+ {id:29,name:'timesheet',sql:({ID})=>`
+CREATE TABLE IF NOT EXISTS timesheet_rows(id ${ID},person TEXT NOT NULL,week TEXT NOT NULL,code TEXT NOT NULL,category TEXT NOT NULL DEFAULT '',work TEXT NOT NULL,mark TEXT NOT NULL DEFAULT '',source TEXT NOT NULL DEFAULT '',reason TEXT NOT NULL DEFAULT '',minutes_json TEXT NOT NULL,position INTEGER NOT NULL,created_at TEXT NOT NULL,updated_at TEXT NOT NULL,updated_by TEXT NOT NULL DEFAULT '',version INTEGER NOT NULL DEFAULT 1);
+CREATE UNIQUE INDEX IF NOT EXISTS timesheet_rows_key ON timesheet_rows(person,week,code,category,work,mark);
+CREATE INDEX IF NOT EXISTS timesheet_rows_week ON timesheet_rows(week,person);`},
+ // The running timer of a person (one at most): the timesheet row and when it started. Stopping it adds the time to
+ // the row's day.
+ {id:30,name:'timesheet-timer',sql:()=>`
+CREATE TABLE IF NOT EXISTS timesheet_timers(person TEXT PRIMARY KEY,row_id INTEGER NOT NULL,started_at TEXT NOT NULL);`},
+ // Where a timesheet row came from: '' typed by the person, 'auto' added from the drawing PDFs (Activity).
+ {id:31,name:'timesheet-origin',sql:()=>`
+ALTER TABLE timesheet_rows ADD COLUMN origin TEXT NOT NULL DEFAULT '';`}
 ];
 
 // Brings the database to the latest migration. Returns the ids that ran now.

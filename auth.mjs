@@ -16,7 +16,8 @@ const adminPaths=/^\/(api\/(connection(\/|$)|oauth\/|cliq\/|disconnect$|access(\
 // the project may do it, also with Project overview view only (decided 10 Dec 2026).
 // /api/element-files/hold: On hold on control numbers, which every role may set or release (decided 10 Dec 2026).
 // /api/element-files/plan-note(-remove): comments kept on a floor plan; they are chat comments, so every role may write them.
-const talkPaths=/^\/api\/((chat|dialogs|comments|prefs|profile)(\/|$)|element-files\/(assign|hold|plan-note|plan-note-remove)$)/;
+// /api/timesheet: everyone keeps their own hours (trial, 12 Dec 2026).
+const talkPaths=/^\/api\/((chat|dialogs|comments|prefs|profile|timesheet)(\/|$)|element-files\/(assign|hold|plan-note|plan-note-remove)$)/;
 export function requiredRole(method,path){
  if(adminPaths.test(path))return 'Admin';
  if(method==='GET'||method==='HEAD'||talkPaths.test(path))return 'Viewer';

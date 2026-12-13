@@ -32,6 +32,7 @@ import {createNotifyFeed,createNotices} from './notify.mjs';
 import {userInfo} from 'node:os';
 import {databaseTarget} from './secrets.mjs';
 import {createManualProjects} from './manual-projects.mjs';
+import {createTimesheet,weekStart} from './timesheet.mjs';
 import {CliqReader,readBundle,loadBundle,saveUploaded,listBundles,summary as cliqSummary,guessPerson,importRows} from './cliq.mjs';
 const env=environment(),root=new URL('./',import.meta.url),dir=fileURLToPath(root),port=Number(process.env.PORT||env.port);
 // Single PC (default): listen on 127.0.0.1 only. Server: CEG_LISTEN=0.0.0.0 and CEG_PUBLIC_URL=https://<name> (the address people open).
@@ -46,7 +47,7 @@ const auth=authFromEnv({store,publicUrl:origin,dataDir,listen,envName:env.name})
 if(!['127.0.0.1','::1','localhost'].includes(listen)&&!auth&&process.env.CEG_ALLOW_NO_AUTH!=='1'){console.error(`Refusing to listen on ${listen} without sign-in. Set CEG_AUTH=windows or CEG_AUTH=entra (see docs/SERVER_SETUP.md), or CEG_ALLOW_NO_AUTH=1 for a closed pilot.`);process.exit(2);}
 // Outside production every page carries a coloured "DEVELOPMENT"/"TEST" ribbon so nobody mistakes a copy for the real data.
 const indexHtml=()=>{const html=readFileSync(join(dir,'public','index.html'),'utf8');return env.name==='production'?html:html.replace('<body ',`<body data-env="${env.name}" `);};
-const calendarStore=createScheduleStore(store),teamStore=createTeamStore(store),people=createPeople(store),dialogs=createDialogs(store,people),chat=await createChat(store,people),assignNotifier=createAssignmentNotifier({people,chat}),notices=createNotices(store),projectStatus=createProjectStatus(store,people),elementFiles=createElementFiles(store,{people}),sheets=createSheets(store),notifyFeed=createNotifyFeed(store,people,chat.canOpen),prefs=createPrefs(store),manualProjects=createManualProjects(store);
+const calendarStore=createScheduleStore(store),teamStore=createTeamStore(store),people=createPeople(store),dialogs=createDialogs(store,people),chat=await createChat(store,people),assignNotifier=createAssignmentNotifier({people,chat}),notices=createNotices(store),projectStatus=createProjectStatus(store,people),elementFiles=createElementFiles(store,{people}),sheets=createSheets(store),notifyFeed=createNotifyFeed(store,people,chat.canOpen),prefs=createPrefs(store),manualProjects=createManualProjects(store),timesheet=createTimesheet(store,{register:(m,code)=>elementFiles.register(m,code)});
 // Whose settings these are: the signed-in account, or the person at the PC in the single-PC version.
 const prefsOwner=user=>user?(user.account||'entra:'+user.id):'local';
 // Who writes in Chat and Dialogs: the signed-in person, or on the single-PC version the one local user (CEG_LOCAL_USER, default the Windows account name).
@@ -58,7 +59,11 @@ const settings=()=>connection.settings();
 // Activity tab: the drawing PDFs of every project with a Production Excel are looked at every 10 minutes (read only).
 const activity=createActivity({store,elementFiles,catalog:()=>store.catalog('live'),
  whoDrew:async(code,checking=false)=>{const auto=await store.auto(code);return drawersByMark(await store.records(code,'tasks'),await store.records(code,'logs'),auto.ticketMapping||settings().projects?.[code]||{},checking);},
- checkerName:async initials=>{const p=await people.byHandle(initials).catch(()=>null);return p?.id?await people.name(p.id):initials;}});
+ checkerName:async initials=>{const p=await people.byHandle(initials).catch(()=>null);return p?.id?await people.name(p.id):initials;},
+ // New drawing PDFs add Drawing / Check / Update rows to the timesheet of whoever saved or checked them.
+ onEvents:(code,events,reg)=>timesheet.autoFromDrawings(code,events,reg,{
+  personByHandle:async h=>(await people.byHandle(h).catch(()=>null))?.id||null,
+  personByLogin:async l=>(await people.byHandle(String(l).split('\\').pop()).catch(()=>null))?.id||null})});
 if(!process.env.CEG_NO_ACTIVITY_SCAN)activity.start();
 async function projects(mode){const cfg=settings(),out=[];for(const [code,name] of await store.catalog(mode)){
  const m=await store.manual(mode,code),raw=await store.catalogData(code),cached=await store.auto(code);
@@ -257,6 +262,35 @@ async function route(req,res,u,mode,user){
   }
   // ＋ Project offers the project folders on the share that are not in the list yet (number and name from the folder).
   if(u.pathname==='/api/projects/folders'&&req.method==='GET')return send(res,200,(async()=>{const have=new Set((await store.catalog('live')).map(p=>p[0]));return (await elementFiles.projectFolderList()).filter(f=>!have.has(f.code)).map(({code,name})=>({code,name}));})());
+  // Timesheet (timesheet.mjs): everyone keeps their own week; the administrator sees everyone's and exports it.
+  if(u.pathname==='/api/timesheet'||u.pathname.startsWith('/api/timesheet/')){
+   const me=await personOf(user),admin=!user||user.role==='Admin',route=u.pathname.slice('/api/timesheet'.length),week=u.searchParams.get('week')||weekStart();
+   if(req.method==='GET'){
+    if(route==='')return send(res,200,(async()=>({week,person:me.id,admin,rows:await timesheet.week(me.id,week),myProjects:await chat.projectsOf(me.id),timer:await timesheet.timer(me.id),period:await timesheet.period()}))());
+    if(route==='/settings')return send(res,200,(async()=>({period:await timesheet.period(),people:admin?await store.db.all('SELECT id,name FROM people ORDER BY name,id'):[]}))());
+    if(route==='/timer')return send(res,200,(async()=>({timer:await timesheet.timer(me.id)}))());
+    if(route==='/marks'){const code=u.searchParams.get('code');await knownProject(mode,code);return send(res,200,timesheet.marks(mode,code,me.id));}
+    if(route==='/summary'){if(!admin)return send(res,403,{error:'Only the administrator sees the hours of a project.'});return send(res,200,timesheet.summary('live',u.searchParams.get('code')));}
+    if(route==='/team'){if(!admin)return send(res,403,{error:'Only the administrator sees everyone\'s timesheet.'});
+     return send(res,200,(async()=>({week,rows:await timesheet.team(week),people:await store.db.all('SELECT id,name FROM people ORDER BY name,id')}))());}
+    const month=u.searchParams.get('month');
+    if(route==='/month')return send(res,200,(async()=>({month,admin,...(await timesheet.month(me.id,month)),myProjects:await chat.projectsOf(me.id)}))());
+    if(route==='/team-month'){if(!admin)return send(res,403,{error:'Only the administrator sees everyone\'s timesheet.'});
+     return send(res,200,(async()=>({month,...(await timesheet.teamMonth(month)),people:await store.db.all('SELECT id,name FROM people ORDER BY name,id')}))());}
+    if(route==='/export'){const all=admin&&u.searchParams.get('all')==='1',period=month||week,file=month?await timesheet.exportMonth(month,{person:all?null:me.id}):await timesheet.exportWeek(week,{person:all?null:me.id});
+     return send(res,200,file,'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',{'Content-Disposition':`attachment; filename="Timesheet ${period}${all?'':' '+me.id}.xlsx"`});}
+   }
+   if(req.method==='POST'){const b=await body(req),by=me.name;
+    if(route==='/add')return send(res,200,timesheet.add(me.id,b.week,b.rows,by));
+    if(route==='/hours')return send(res,200,timesheet.setHours(me.id,b,by));
+    if(route==='/remove')return send(res,200,timesheet.remove(me.id,b,by));
+    if(route==='/copy')return send(res,200,timesheet.copyLast(me.id,b.week,by));
+    if(route==='/settings'){if(!admin)return send(res,403,{error:'Only the administrator changes the timesheet settings.'});return send(res,200,timesheet.setPeriod(b.period,by));}
+    if(route==='/work')return send(res,200,timesheet.changeWork(me.id,b,by));
+    if(route==='/timer/start')return send(res,200,timesheet.startTimer(me.id,b,by));
+    if(route==='/timer/stop')return send(res,200,timesheet.stopTimer(me.id,by));
+   }
+   return send(res,404,{error:'Not found'});}
   // Projects added by hand (not in Zoho): add, change, take out of the list. Planners and admins, in the live data.
   if(u.pathname.startsWith('/api/projects/manual')&&req.method==='POST'){if(mode!=='live')return send(res,400,{error:'Switch to the real data to add a project.'});
    const b=await body(req),by=(await personOf(user)).name,route=u.pathname.slice('/api/projects/manual'.length);
@@ -388,7 +422,7 @@ async function route(req,res,u,mode,user){
    const rows=[['Mode','Project number','Project','Client','Team','Foundation','Horizontal','Vertical','Stairs','Masters','Tickets total','Drawn','Drawn remaining','Checked','Checked remaining','Submitted / Job use','Job use remaining','Erection hours','Production total hours','Erection modelers','Production modelers','Start','Expected finish','Risk','Last synced',...submissionKeys.map(s=>s+' planned submission'),'Latest note','Latest note at'],...(await projects(mode)).map(p=>[mode,p.code,p.name,clientName(p),p.auto.team,...stages.map(s=>p.manual.erection[s]),p.manual.masters,p.auto.tickets?.total,p.auto.tickets?.drawn,ticketRemaining(p.auto.tickets,'drawn'),p.auto.tickets?.checked,ticketRemaining(p.auto.tickets,'checked'),p.auto.tickets?.jobUse,ticketRemaining(p.auto.tickets,'jobUse'),toHours(p.auto.hours?.erection),toHours(productionMinutes(p.auto.hours)),p.auto.erectionModelers,p.auto.modelers,p.manual.startOverride||p.auto.start,p.manual.expectedFinish,p.manual.risk,p.auto.lastSynced,...submissionKeys.map(s=>p.manual.submissionDates[s]),p.lastComment?.text||p.manual.comment,p.lastComment?.at])];
    const cell=x=>{const text=String(x??'');const risky=typeof x==='string'&&/^[=+@\-\t\r]/.test(text)&&!/^-?\d+(?:[.,]\d+)?$/.test(text);return '"'+(risky?"'"+text:text).replaceAll('"','""')+'"';};res.setHeader('Content-Disposition',`attachment; filename="CEG-${mode}.csv"`);return send(res,200,'\uFEFF'+rows.map(r=>r.map(cell).join(';')).join('\r\n'),'text/csv; charset=utf-8');
   }
-  const files={'/':'index.html','/app.js':'app.js','/project-detail.js':'project-detail.js','/elements.js':'elements.js','/element-files.js':'element-files.js','/element-columns.js':'element-columns.js','/plan-match.js':'plan-match.js','/plan-view.js':'plan-view.js','/pins.js':'pins.js','/production-tables.js':'production-tables.js','/manual-project.js':'manual-project.js','/manual-project-dialog.js':'manual-project-dialog.js','/pin-rail.js':'pin-rail.js','/sheets.js':'sheets.js','/team-month.js':'team-month.js','/my-team.js':'my-team.js','/pdf-overlay.js':'pdf-overlay.js','/project-view.js':'project-view.js','/news.js':'news.js','/project-info-data.js':'project-info-data.js','/members.js':'members.js','/connection.js':'connection.js','/access.js':'access.js','/notify.js':'notify.js','/mention.js':'mention.js','/markup.js':'markup.js','/chat-extras.js':'chat-extras.js','/table-controls.js':'table-controls.js','/table-columns.js':'table-columns.js','/project-data.js':'project-data.js','/style.css':'style.css','/ceg-logo.svg':'ceg-logo.svg','/ceg-mark.svg':'ceg-mark.svg','/ceg-one-logo.webp':'ceg-one-logo.webp','/ceg-one-mark.svg':'ceg-one-mark.svg','/ceg-one-32.png':'ceg-one-32.png','/ceg-one-180.png':'ceg-one-180.png','/ceg-one-192.png':'ceg-one-192.png','/ceg-one-512.png':'ceg-one-512.png','/manifest.webmanifest':'manifest.webmanifest','/ceg-one-logo-transparent.svg':'ceg-one-logo-transparent.svg','/theme.js':'theme.js','/studio.css':'studio.css','/schedule.js':'schedule.js','/schedule-data.js':'schedule-data.js','/schedule.css':'schedule.css','/date-field.js':'date-field.js','/project-charts.js':'project-charts.js','/team.js':'team.js','/team-data.js':'team-data.js','/team.css':'team.css','/dialogs.js':'dialogs.js','/chat.js':'chat.js','/chat-order.js':'chat-order.js'};
+  const files={'/':'index.html','/app.js':'app.js','/project-detail.js':'project-detail.js','/elements.js':'elements.js','/element-files.js':'element-files.js','/element-columns.js':'element-columns.js','/plan-match.js':'plan-match.js','/plan-view.js':'plan-view.js','/pins.js':'pins.js','/production-tables.js':'production-tables.js','/timesheet.js':'timesheet.js','/timesheet-panel.js':'timesheet-panel.js','/timesheet-summary.js':'timesheet-summary.js','/manual-project.js':'manual-project.js','/manual-project-dialog.js':'manual-project-dialog.js','/pin-rail.js':'pin-rail.js','/sheets.js':'sheets.js','/team-month.js':'team-month.js','/my-team.js':'my-team.js','/pdf-overlay.js':'pdf-overlay.js','/project-view.js':'project-view.js','/news.js':'news.js','/project-info-data.js':'project-info-data.js','/members.js':'members.js','/connection.js':'connection.js','/access.js':'access.js','/notify.js':'notify.js','/mention.js':'mention.js','/markup.js':'markup.js','/chat-extras.js':'chat-extras.js','/table-controls.js':'table-controls.js','/table-columns.js':'table-columns.js','/project-data.js':'project-data.js','/style.css':'style.css','/ceg-logo.svg':'ceg-logo.svg','/ceg-mark.svg':'ceg-mark.svg','/ceg-one-logo.webp':'ceg-one-logo.webp','/ceg-one-mark.svg':'ceg-one-mark.svg','/ceg-one-32.png':'ceg-one-32.png','/ceg-one-180.png':'ceg-one-180.png','/ceg-one-192.png':'ceg-one-192.png','/ceg-one-512.png':'ceg-one-512.png','/manifest.webmanifest':'manifest.webmanifest','/ceg-one-logo-transparent.svg':'ceg-one-logo-transparent.svg','/theme.js':'theme.js','/studio.css':'studio.css','/schedule.js':'schedule.js','/schedule-data.js':'schedule-data.js','/schedule.css':'schedule.css','/date-field.js':'date-field.js','/project-charts.js':'project-charts.js','/team.js':'team.js','/team-data.js':'team-data.js','/team.css':'team.css','/dialogs.js':'dialogs.js','/chat.js':'chat.js','/chat-order.js':'chat-order.js'};
   if(req.method==='GET'&&u.pathname==='/')return send(res,200,indexHtml(),'text/html; charset=utf-8');
   // pdf.js (PDF overlay), served from our own node_modules: only these two files and the standard font files by name.
   const vendor={'/vendor/pdf.min.mjs':'build/pdf.min.mjs','/vendor/pdf.worker.min.mjs':'build/pdf.worker.min.mjs'},font=/^\/vendor\/standard_fonts\/([A-Za-z0-9_-]+\.(pfb|ttf))$/.exec(u.pathname);

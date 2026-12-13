@@ -1,0 +1,199 @@
+// Timesheet (trial): rows of a week with hours per day, Update/Revision need who it came through, a stale row is 409,
+// and the Excel export follows the agreed order (people by code, projects by number, Vacation, Others, total).
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {newStore} from './fixtures.mjs';
+import {createTimesheet} from '../timesheet.mjs';
+import {readWorkbook} from '../xlsx.mjs';
+import {parseHours,formatHours,personCode,weekStart,cleanRow,exportBlocks} from '../public/timesheet.js';
+import {shownMarks} from '../public/timesheet-panel.js';
+
+test('hours as people type them; weeks start on Monday; person codes',()=>{
+ assert.equal(parseHours('1:30'),90);assert.equal(parseHours('1.5'),90);assert.equal(parseHours('1,25'),75);assert.equal(parseHours('45m'),45);assert.equal(parseHours(''),0);assert.equal(parseHours('8'),480);
+ assert.throws(()=>parseHours('abc'),/1:30/);assert.throws(()=>parseHours('25'),/24 hours/);
+ assert.equal(formatHours(135),'2:15');assert.equal(formatHours(0),'');
+ assert.equal(weekStart('2026-12-12'),'2026-12-07');assert.equal(weekStart('2026-12-07'),'2026-12-07');assert.equal(weekStart('2026-12-13'),'2026-12-07');
+ assert.equal(personCode('Artemii Lemekha'),'OAL');assert.equal(personCode('Mykhailo Bobrytskyi'),'OMB');assert.equal(personCode('OVV'),'OVV');
+});
+
+test('a row needs project, category and work; Update and Revision need who it came through',()=>{
+ assert.throws(()=>cleanRow({code:'265',category:'X',work:'DRAWING'}),/project/);
+ assert.throws(()=>cleanRow({code:'26545',category:'',work:'DRAWING'}),/category/);
+ assert.throws(()=>cleanRow({code:'26545',category:'X',work:'PAINTING'}),/work/);
+ assert.throws(()=>cleanRow({code:'26545',category:'X',work:'UPDATE',mark:'C1'}),/came through/);
+ assert.deepEqual(cleanRow({code:'26545',category:'X',work:'REVISION',mark:'C1',source:'Client',reason:' extra insert '}),{code:'26545',category:'X',work:'REVISION',mark:'C1',source:'Client',reason:'extra insert'});
+ assert.equal(cleanRow({code:'26545',category:'X',work:'DRAWING',source:'Client',reason:'x'}).source,'','only Update and Revision keep a source');
+ assert.deepEqual(cleanRow({code:'26545',category:'ERECTION-PLANS',work:'COORDINATION',mark:'C1'}),{code:'26545',category:'ERECTION-PLANS',work:'COORDINATION',mark:'',source:'',reason:''},'Coordination is on a category, never a mark');
+ assert.throws(()=>cleanRow({code:'26545',category:'',work:'COORDINATION'}),/category/);
+});
+
+test('the mark picker: Mine, Not finished, search by number, several or a range',()=>{
+ const marks=[{mark:'C52-5500',status:'',mine:true},{mark:'C52-5501',status:'In USA',mine:false},{mark:'C52-5502',status:'UKR checked',mine:false},{mark:'C52-5510',status:'',mine:false}];
+ assert.deepEqual(shownMarks(marks,'mine','').map(m=>m.mark),['C52-5500']);
+ assert.deepEqual(shownMarks(marks,'todo','').map(m=>m.mark),['C52-5500','C52-5502','C52-5510']);
+ assert.deepEqual(shownMarks(marks,'all','5500-5502').map(m=>m.mark),['C52-5500','C52-5501','C52-5502']);
+ assert.deepEqual(shownMarks(marks,'all','5501 5510').map(m=>m.mark),['C52-5501','C52-5510']);
+ assert.deepEqual(shownMarks(marks,'nopdf','').map(m=>m.mark),['C52-5500','C52-5510']);
+});
+
+test('a week: fixed rows, adding marks, hours per day, 409 on a stale row, own rows only, copy last week',async()=>{
+ const s=await newStore(),ts=createTimesheet(s),week='2026-12-07';
+ const first=await ts.week('ovv',week);assert.deepEqual(first.map(r=>r.code),['VACATION','SICK','TIMEOFF','OTHERS'],'Vacation, Sick, Time off and Others are in every week');
+ const row={code:'26545',category:'PRODUCTION-52X52 COLUMN',work:'DRAWING'};
+ assert.deepEqual(await ts.add('ovv',week,[{...row,mark:'C52-5500'},{...row,mark:'C52-5501'},{...row,mark:'C52-5500'}],'OVV'),{added:2},'the same mark twice is one row');
+ await assert.rejects(ts.add('ovv',week,[{...row,work:'UPDATE',mark:'C52-5500'}],'OVV'),e=>e.status===400&&/came through/.test(e.message));
+ const [a]=(await ts.week('ovv',week)).filter(r=>r.mark==='C52-5500');
+ const saved=await ts.setHours('ovv',{id:a.id,version:a.version,day:0,minutes:135},'OVV');
+ assert.deepEqual(saved.minutes,[135,0,0,0,0,0,0]);
+ await assert.rejects(ts.setHours('ovv',{id:a.id,version:a.version,day:1,minutes:30},'OVV'),e=>e.status===409);
+ await assert.rejects(ts.setHours('olena',{id:a.id,version:saved.version,day:1,minutes:30},'Olena'),e=>e.status===403,'someone else\'s row');
+ await assert.rejects(ts.remove('ovv',{id:a.id,version:saved.version},'OVV'),/Clear the hours/);
+ const vac=(await ts.week('ovv',week)).find(r=>r.code==='VACATION');await assert.rejects(ts.remove('ovv',{id:vac.id,version:vac.version},'OVV'),/stay/);
+ const log=await s.db.all("SELECT message FROM events WHERE kind='timesheet' ORDER BY id");
+ assert.ok(log.some(e=>/OVV timesheet 2026-12-07 · 26545 PRODUCTION-52X52 COLUMN DRAWING C52-5500: 0 → 2:15/.test(e.message)),'every change is in the events log');
+ assert.deepEqual(await ts.copyLast('ovv','2026-12-14','OVV'),{added:2},'last week\'s rows, without their hours');
+ assert.ok((await ts.week('ovv','2026-12-14')).every(r=>r.minutes.every(m=>m===0)));
+});
+
+test('export: people by code, projects by number, rows of a project in the order added, then Vacation, Others and SUM',async()=>{
+ const rows=[
+  {person:'b',code:'25605',category:'PRODUCTION-WALLS',work:'DRAWING',mark:'W1',minutes:[60,0,0,0,0,0,0],position:1},
+  {person:'b',code:'22565',category:'PRODUCTION-PLATES',work:'DRAWING',mark:'',minutes:[0,120,0,0,0,0,0],position:2},
+  {person:'b',code:'22565',category:'PRODUCTION-DTS',work:'DRAWING',mark:'D1',minutes:[30,0,0,0,0,0,0],position:3},
+  {person:'b',code:'22565',category:'PRODUCTION-DTS',work:'DRAWING',mark:'D2',minutes:[30,0,0,0,0,0,0],position:4},
+  {person:'b',code:'OTHERS',category:'',work:'GENERAL',mark:'',minutes:[0,0,60,0,0,0,0],position:5},
+  {person:'a',code:'26516',category:'ERECTION-PLANS',work:'CREATE/ SETTINGS REVIT FILES',mark:'',minutes:[0,0,0,0,240,0,0],position:1}];
+ const blocks=exportBlocks(rows,[{id:'a',name:'Mykhailo Bobrytskyi'},{id:'b',name:'Artemii Lemekha'}]);
+ assert.deepEqual(blocks.map(b=>b.code),['OAL','OMB'],'people by code');
+ assert.deepEqual(blocks[0].work.map(l=>[l.project,l.category,l.minutes[0]+l.minutes[1]]),[['CEG-TX-22565','PRODUCTION-PLATES',120],['CEG-TX-22565','PRODUCTION-DTS',60],['CEG-TX-25605','PRODUCTION-WALLS',60]],'projects by number; marks of a category add up; order added');
+ assert.equal(blocks[0].sum.reduce((a,b)=>a+b,0),300,'the total takes Others too');
+ const s=await newStore(),ts=createTimesheet(s);await s.db.run("INSERT INTO people(id,account,name) VALUES('ovv','local','Artemii Lemekha')").catch(()=>{});
+ await ts.add('ovv','2026-12-07',[{code:'26545',category:'PRODUCTION-52X52 COLUMN',work:'DRAWING',mark:'C52-5500'}],'OVV');
+ const r=(await ts.week('ovv','2026-12-07')).find(x=>x.mark==='C52-5500');await ts.setHours('ovv',{id:r.id,version:r.version,day:0,minutes:135},'OVV');
+ const sheet=readWorkbook(await ts.exportWeek('2026-12-07'))[0].rows;
+ const body=sheet.slice(2).map(x=>x.slice(0,5).join('|'));
+ assert.match(body[0],/^.+\|O[A-Z]{1,3}\|\|\|$/,'the person\'s name row');
+ assert.equal(body[1],'CEG-TX-26545|'+sheet[2][1]+'|DRAWING|PRODUCTION-52X52 COLUMN|2.25','quarter hours stay exact');
+ assert.match(body[2],/^Vacation\|/);assert.match(body[3],/^Sick\|/);assert.match(body[4],/^Time off\|/);assert.match(body[5],/^OTHERS\|.*\|GENERAL/);
+ assert.equal(sheet[8][3],'Total hours for '+sheet[2][1]);assert.equal(sheet[8][1],'SUM');
+});
+
+test('wiring: a tab open for everyone, its own routes, the panel and styles',()=>{
+ const html=readFileSync(new URL('../public/index.html',import.meta.url),'utf8'),app=readFileSync(new URL('../public/app.js',import.meta.url),'utf8'),server=readFileSync(new URL('../server.mjs',import.meta.url),'utf8'),
+  access=readFileSync(new URL('../access.mjs',import.meta.url),'utf8'),auth=readFileSync(new URL('../auth.mjs',import.meta.url),'utf8'),panel=readFileSync(new URL('../public/timesheet-panel.js',import.meta.url),'utf8');
+ assert.match(html,/data-page="timesheet"/);assert.match(html,/<section id="timesheet" hidden aria-label="Timesheet"><\/section>/);
+ assert.match(app,/if\(p==='timesheet'\)timesheetPanel\.show\(\);/);
+ assert.match(server,/'\/timesheet\.js':'timesheet\.js','\/timesheet-panel\.js':'timesheet-panel\.js'/);assert.match(server,/Only the administrator sees everyone/);
+ assert.match(access,/\['timesheet','Timesheet'\]/);assert.match(access,/k!=='timesheet'/,'open for a new person');
+ assert.match(auth,/prefs\|profile\|timesheet\)/,'every role keeps its own hours');
+ assert.doesNotMatch(panel,/style="/,'no inline styles (CSP)');
+});
+
+test('Mine in the mark picker: marks you are Modeller of, whose PDF you saved, or that you checked',async()=>{
+ const s=await newStore();const {createPeople}=await import('../people.mjs'),me=await createPeople(s).ensure({account:'windows:ceg-ukr\\ovp',name:'Olena P'});
+ const reg={assignments:{'1':{to:me.id}},rows:[
+  {category:'TEE',mark:'T-1',controlNo:'1',pdf:null},
+  {category:'TEE',mark:'T-2',controlNo:'2',pdf:{label:'Drawn',drawnBy:{login:'OVP',id:null}}},
+  {category:'TEE',mark:'T-3',controlNo:'3',pdf:{label:'UKR checked',checker:'OVP',drawnBy:{login:'OAA',id:null}}},
+  {category:'TEE',mark:'T-4',controlNo:'4',pdf:{label:'Drawn',drawnBy:{login:'OAA',id:null}}}]};
+ const ts=createTimesheet(s,{register:async()=>reg}),{categories}=await ts.marks('live','26535',me.id);
+ assert.deepEqual(categories[0].marks.map(m=>[m.mark,m.mine,m.why.join(',')]),[['T-1',true,'Modeller'],['T-2',true,'drew'],['T-3',true,'checked'],['T-4',false,'']]);
+});
+
+test('timer: one at a time, on a row of this week; stopping adds the minutes to the day it started',async()=>{
+ const s=await newStore(),ts=createTimesheet(s),week=weekStart();
+ await ts.add('ovv',week,[{code:'26545',category:'PRODUCTION-TEE',work:'DRAWING',mark:'T-1'},{code:'26545',category:'PRODUCTION-TEE',work:'DRAWING',mark:'T-2'}],'OVV');
+ const [a,b]=(await ts.week('ovv',week)).filter(r=>r.mark);
+ const t=await ts.startTimer('ovv',{id:a.id},'OVV');assert.equal(t.rowId,a.id);
+ await assert.rejects(ts.startTimer('ovv',{id:b.id},'OVV'),e=>e.status===409&&/already running/.test(e.message),'never two timers');
+ await assert.rejects(ts.remove('ovv',{id:a.id,version:a.version},'OVV'),/Stop the timer/);
+ await s.db.run('UPDATE timesheet_timers SET started_at=? WHERE person=?',new Date(Date.now()-90*60000).toISOString(),'ovv');
+ const stopped=await ts.stopTimer('ovv','OVV'),day=(new Date(Date.now()-90*60000).getDay()+6)%7;
+ assert.ok(stopped.added>=89&&stopped.added<=91,'about 1:30');assert.equal(stopped.row.minutes[day],stopped.added);
+ assert.equal(await ts.timer('ovv'),null);await assert.rejects(ts.stopTimer('ovv','OVV'),/No timer/);
+ await ts.add('ovv','2026-01-05',[{code:'26545',category:'PRODUCTION-TEE',work:'DRAWING',mark:'T-9'}],'OVV');
+ const old=(await ts.week('ovv','2026-01-05')).find(r=>r.mark==='T-9');await assert.rejects(ts.startTimer('ovv',{id:old.id},'OVV'),/this week/);
+});
+
+test('month: the weeks of a month, only its own days counted',async()=>{
+ const {monthWeeks,foldMonth}=await import('../public/timesheet.js');
+ const w=monthWeeks('2026-12');assert.deepEqual(w.map(x=>x.week),['2026-11-30','2026-12-07','2026-12-14','2026-12-21','2026-12-28']);
+ assert.deepEqual(w[0].days,[1,2,3,4,5,6],'30 Nov is November');assert.deepEqual(w[4].days,[0,1,2,3],'1 Jan is January');
+ const rows=[{person:'p',week:'2026-11-30',code:'26545',category:'C',work:'DRAWING',mark:'T',minutes:[60,30,0,0,0,0,0],position:1},{person:'p',week:'2026-12-07',code:'26545',category:'C',work:'DRAWING',mark:'T',minutes:[0,0,45,0,0,0,0],position:1}];
+ assert.deepEqual(foldMonth(rows,'2026-12')[0].minutes,[30,45,0,0,0],'the Monday in November is left out');
+ const s=await newStore(),ts=createTimesheet(s);const sheet=readWorkbook(await ts.exportMonth('2026-12'))[0].rows;
+ assert.deepEqual(sheet[1].slice(4),['01–06.12','07–13.12','14–20.12','21–27.12','28–31.12','Total']);
+});
+
+test('change a wrong work: rows move, an existing row takes the hours, rules still hold',async()=>{
+ const s=await newStore(),ts=createTimesheet(s),week='2026-12-07',add=(work,mark,extra={})=>ts.add('ovv',week,[{code:'26545',category:'PRODUCTION-TEE',work,mark,...extra}],'OVV');
+ await add('DRAWING','T-1');await add('DRAWING','T-2');await add('UPDATE','T-2',{source:'PM'});
+ const rows=async()=>(await ts.week('ovv',week)).filter(r=>r.mark);let [t1,t2d,t2u]=await rows();
+ await ts.setHours('ovv',{id:t2d.id,version:t2d.version,day:0,minutes:60},'OVV');[t1,t2d,t2u]=await rows();
+ await ts.setHours('ovv',{id:t2u.id,version:t2u.version,day:0,minutes:30},'OVV');[t1,t2d,t2u]=await rows();
+ await assert.rejects(ts.changeWork('ovv',{rows:[{id:t1.id,version:t1.version}],work:'REVISION'},'OVV'),/came through/,'a source is still needed');
+ await assert.rejects(ts.changeWork('ovv',{rows:[{id:t1.id,version:t1.version}],work:'COORDINATION'},'OVV'),/without marks/);
+ await assert.rejects(ts.changeWork('ovv',{rows:[{id:t1.id,version:t1.version+1}],work:'CHECK'},'OVV'),e=>e.status===409);
+ await assert.rejects(ts.changeWork('other',{rows:[{id:t1.id,version:t1.version}],work:'CHECK'},'X'),e=>e.status===403);
+ const r=await ts.changeWork('ovv',{rows:[{id:t1.id,version:t1.version},{id:t2d.id,version:t2d.version}],work:'UPDATE',source:'Client'},'OVV');
+ assert.deepEqual(r,{moved:1,merged:1});
+ const after=await rows();assert.deepEqual(after.map(x=>[x.mark,x.work,x.minutes[0]]),[['T-1','UPDATE',0],['T-2','UPDATE',90]],'T-2 Drawing hours went into T-2 Update');
+ assert.equal(after[0].source,'Client');
+ assert.ok((await s.db.all("SELECT message FROM events WHERE message LIKE '%work DRAWING → UPDATE%'")).length>=2,'logged');
+});
+
+test('time log period: older days closed for new hours, changes only with applyOnEdit, excluded people free',async()=>{
+ const {dayClosed,cleanPeriod,addDays:add,localDay}=await import('../public/timesheet.js');
+ const p=cleanPeriod({days:3,exclude:['vadym']}),today='2026-12-13';
+ assert.equal(dayClosed('2026-12-10',{period:p,person:'ovv',today}),false,'3 days before is open');
+ assert.equal(dayClosed('2026-12-09',{period:p,person:'ovv',today}),true);
+ assert.equal(dayClosed('2026-12-09',{period:p,person:'ovv',today,editing:true}),false,'changes stay open without applyOnEdit');
+ assert.equal(dayClosed('2026-12-09',{period:{...p,applyOnEdit:true},person:'ovv',today,editing:true}),true);
+ assert.equal(dayClosed('2026-12-01',{period:p,person:'vadym',today}),false,'excluded');
+ assert.equal(dayClosed('2026-12-20',{period:p,person:'ovv',today}),false,'future open');
+ assert.equal(dayClosed('2020-01-01',{period:cleanPeriod({}),person:'ovv',today}),false,'no limit by default');
+ assert.throws(()=>cleanPeriod({days:-1}),/whole number/);
+ const s=await newStore(),ts=createTimesheet(s),week=weekStart(add(localDay(),-14));
+ await ts.add('ovv',week,[{code:'26545',category:'PRODUCTION-TEE',work:'DRAWING',mark:'T-1'}],'OVV');let r=(await ts.week('ovv',week)).find(x=>x.mark);
+ await ts.setHours('ovv',{id:r.id,version:r.version,day:0,minutes:60},'OVV');r=(await ts.week('ovv',week)).find(x=>x.mark);
+ await ts.setPeriod({days:2},'VV');assert.equal((await ts.period()).days,2);
+ await assert.rejects(ts.setHours('ovv',{id:r.id,version:r.version,day:1,minutes:60},'OVV'),e=>e.status===403&&/last 2 days/.test(e.message));
+ r=await ts.setHours('ovv',{id:r.id,version:r.version,day:0,minutes:90},'OVV');assert.equal(r.minutes[0],90,'a change is allowed');
+ await ts.setPeriod({days:2,applyOnEdit:true},'VV');await assert.rejects(ts.setHours('ovv',{id:r.id,version:r.version,day:0,minutes:30},'OVV'),e=>e.status===403);
+ await ts.setPeriod({days:2,applyOnEdit:true,exclude:['ovv']},'VV');assert.equal((await ts.setHours('ovv',{id:r.id,version:r.version,day:0,minutes:30},'OVV')).minutes[0],30);
+ assert.ok((await s.db.all("SELECT message FROM events WHERE message LIKE '%timesheet period%'")).length===3);
+});
+
+test('auto rows from the drawing PDFs: Drawing for who saved it, Check for the checker, Update without a source yet',async()=>{
+ const s=await newStore(),ts=createTimesheet(s);
+ const reg={rows:[{mark:'T-1',category:'Tee',pdf:{drawnBy:{login:'OAA',id:'oaa'}}},{mark:'T-2',category:'Tee',pdf:{drawnBy:{login:'OBB',id:null}}},{mark:'T-3',category:'Tee',pdf:{drawnBy:{login:'OZZ',id:null}}}]};
+ const at='2026-12-09T10:00:00.000Z',ev=[{mark:'T-1',category:'Tee',kind:'new',at},{mark:'T-1',category:'Tee',kind:'checked',checker:'OVP',at},{mark:'T-2',category:'Tee',kind:'updated',at},{mark:'T-3',category:'Tee',kind:'new',at}];
+ const who={personByHandle:async h=>h==='OVP'?'ovp':null,personByLogin:async l=>l==='OBB'?'obb':null};
+ assert.deepEqual(await ts.autoFromDrawings('26545',ev,reg,who),{added:3},'T-3: nobody known saved it');
+ assert.deepEqual(await ts.autoFromDrawings('26545',ev,reg,who),{added:0},'once');
+ const a=(await ts.week('oaa','2026-12-07')).find(r=>r.mark==='T-1');assert.deepEqual([a.work,a.category,a.origin,a.minutes[2]],['DRAWING','PRODUCTION-TEE','auto',0]);
+ assert.equal((await ts.week('ovp','2026-12-07')).find(r=>r.mark==='T-1').work,'CHECK');
+ const u=(await ts.week('obb','2026-12-07')).find(r=>r.mark==='T-2');assert.deepEqual([u.work,u.source],['UPDATE','']);
+ await ts.changeWork('obb',{rows:[{id:u.id,version:u.version}],work:'UPDATE',source:'PE'},'OBB');
+ assert.equal((await ts.week('obb','2026-12-07')).find(r=>r.mark==='T-2').source,'PE','the person chooses what it came through');
+});
+
+test('project summary: marks with status, who drew and checked, hours per work, Erection lines, sources',async()=>{
+ const s=await newStore();
+ const reg={rows:[{mark:'C-1',category:'Col',pdf:{label:'In USA',drawnBy:{login:'OAA',id:null},checker:'OVP'}},{mark:'C-2',category:'Col',pdf:null},{mark:'C-3',category:'Col',pdf:null}]};
+ const ts=createTimesheet(s,{register:async()=>reg}),week='2026-12-07';
+ await ts.add('ovv',week,[{code:'26545',category:'PRODUCTION-COL',work:'DRAWING',mark:'C-2'},{code:'26545',category:'PRODUCTION-COL',work:'UPDATE',mark:'C-1',source:'PM'},{code:'26545',category:'ERECTION-PLANS',work:'COORDINATION'}],'OVV');
+ for(const r of (await ts.week('ovv',week)).filter(r=>r.code==='26545'))await ts.setHours('ovv',{id:r.id,version:r.version,day:1,minutes:60},'OVV');
+ const d=await ts.summary('live','26545'),col=d.categories.find(c=>c.name==='PRODUCTION-COL'),er=d.categories.find(c=>c.name==='ERECTION-PLANS');
+ const c1=col.marks.find(m=>m.mark==='C-1'),c2=col.marks.find(m=>m.mark==='C-2');
+ assert.deepEqual([c1.status,c1.drew,c1.checked,c1.hours.UPDATE,c1.sources.UPDATE],['In USA','OAA','OVP',60,['PM']]);
+ assert.ok(c2.inWork&&!c2.status&&c2.hours.DRAWING===60,'no PDF yet, hours being logged: in work');
+ assert.deepEqual(er.lines.map(l=>[l.work,l.minutes]),[['COORDINATION',60]]);assert.equal(d.categories[0].stage,'ERECTION','Erection first');
+ assert.deepEqual([d.totals.marks,d.totals.hours,d.sources.PM],[3,180,1]);
+ const {summaryHtml}=await import('../public/timesheet-summary.js'),folded=summaryHtml(d),html=summaryHtml(d,{all:true});
+ assert.doesNotMatch(folded,/>C-1</,'categories start folded');assert.match(folded,/COL<\/td><td colspan="3">.*3 marks · 1 drawn · 1 checked/);
+ assert.match(html,/C-1<\/td><td><span class="tsum-st ok">In USA/);assert.match(html,/>C-3</,'every mark, without a PDF or hours too');
+ assert.match(summaryHtml(d,{open:new Set(['PRODUCTION-COL'])}),/>C-2</);
+ assert.match(html,/came through: <span>PM 1/);
+});

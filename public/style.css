@@ -1108,3 +1108,188 @@ body.view-only-tab .view-only-note{display:inline-flex}
 .element-dialog.element-inline{width:auto;max-width:none;height:calc(100vh - 230px);min-height:560px;max-height:none;display:flex;flex-direction:column;border:1px solid #dce4ee;border-radius:10px;background:#fff;overflow:hidden}
 .element-inline .dialoghead{padding:10px 16px;flex-shrink:0}.element-inline .dialoghead h2{font-size:17px}
 .table-focus .element-dialog.element-inline{height:calc(100vh - 170px)}
+/* Timesheet tab (public/timesheet-panel.js): My week with hours typed in the day cells, the add-work picker, Team. */
+#timesheet{padding:14px 18px 24px;overflow:auto}
+.ts-wrap{display:flex;flex-direction:column;gap:12px;max-width:1500px}
+.ts-head{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between}
+.ts-week,.ts-tools,.ts-views{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.ts-week b{margin-left:8px;font-size:15px;color:#22384f}
+.ts-views{margin-right:8px}
+.ts-table{width:100%;border-collapse:collapse;background:#fff;border:1px solid #dce4ee;border-radius:10px;font-size:12.5px;table-layout:fixed}
+.ts-table th{background:#f3f6fa;color:#5f738a;font-weight:500;padding:6px 4px;text-align:center;border-bottom:1px solid #dce4ee}
+.ts-table th small{display:block;font-weight:400;font-size:10.5px;color:#8a9bb0}
+.ts-table th.today{background:#e3f4fc;color:#066c9e}
+.ts-table td{padding:3px 4px;border-bottom:1px solid #edf1f6;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ts-table .ts-work{text-align:left;width:30%}
+.ts-team .ts-work{width:22%}
+.ts-table .ts-note{width:22%;text-align:left}
+.ts-table .ts-what{width:26%;text-align:left;white-space:normal;line-height:1.5}
+.ts-project td{background:#f7f9fc;font-weight:600;color:#22384f;text-align:left;padding:6px 8px}
+.ts-cat td{color:#5f738a;font-weight:500}
+.ts-cat .ts-work{padding-left:16px}
+.ts-mark .ts-work{padding-left:30px}
+.ts-cell{width:52px;height:26px;text-align:center;border:1px dashed #c8d4e1;border-radius:5px;font:inherit;background:#fff}
+.ts-cell:not(:placeholder-shown){border-style:solid;border-color:#9fb4ca}
+.ts-cell:focus{outline:2px solid #7cc0e6;border-color:#7cc0e6}
+.ts-plus{border:0;background:none;color:#0b78b0;cursor:pointer;font-size:11.5px;margin-left:6px}
+.ts-remove{border:0;background:none;color:#a0aec0;cursor:pointer;font-size:15px;line-height:1;float:right}
+.ts-remove:hover{color:#c0392b}
+.ts-src{display:inline-block;max-width:100%;overflow:hidden;text-overflow:ellipsis;font-size:11px;padding:1px 7px;border-radius:10px;background:#fdf1d8;color:#8a5a00}
+.ts-total td{font-weight:600;background:#f7f9fc}
+.ts-total td.ok,.ts-day-sum.ok{color:#1e7b43}
+.ts-total td.low,.ts-day-sum.low{color:#a86b00}
+.ts-day-sum{display:inline-block;min-width:40px;padding:2px 5px;border-radius:5px}
+.ts-day-sum.ok{background:#e4f5ea}.ts-day-sum.low{background:#fdf1d8}.ts-day-sum.none{background:#fbe4e2;color:#b03a2e}
+.ts-person{cursor:pointer}.ts-person:hover td{background:#f5f9fd}.ts-person .ts-work{font-weight:600}
+.ts-what span{display:inline-block;margin-right:10px}.ts-what em{font-style:normal;color:#6a7f95}.ts-what .ts-upd{color:#a86b00}
+.ts-vacation td,.ts-others td{background:#fbfcfe}
+.ts-empty{color:#6a7f95;padding:18px!important;text-align:center!important;white-space:normal!important}
+.ts-hint{margin:0;color:#6a7f95;font-size:12px}
+.ts-picker{border:1px solid #cfe0ef;background:#fff;border-radius:10px;padding:12px 14px;display:flex;flex-direction:column;gap:8px}
+.ts-row{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.ts-row .button small{margin-left:5px;color:#6a7f95;font-weight:400}
+.ts-row input:not([type]),.ts-row select{height:30px;border:1px solid #cfd9e4;border-radius:6px;padding:0 8px;font:inherit;min-width:220px;flex:1;max-width:520px}
+.ts-lab{min-width:96px;color:#5f738a;font-size:12px}
+.ts-marks{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:4px;margin-left:102px}
+.ts-marks label{display:flex;gap:6px;align-items:center;border:1px solid #e1e8f0;border-radius:6px;padding:4px 7px;font-size:12px;cursor:pointer}
+.ts-marks small{margin-left:auto;color:#6a7f95;font-size:10.5px;white-space:nowrap}
+.ts-chosen{display:flex;gap:4px;flex-wrap:wrap;margin-left:102px}
+.ts-chosen button{border:1px solid #9fd2ee;background:#e3f4fc;color:#066c9e;border-radius:12px;padding:1px 8px;font-size:11.5px;cursor:pointer}
+.ts-actions{margin-top:4px}
+.ts-error{color:#c0392b;font-size:12.5px}
+.ts-sources{display:flex;flex-wrap:wrap;gap:8px;align-items:stretch}
+.ts-sources b{width:100%;font-weight:600;color:#22384f}
+.ts-sources div{background:#f3f6fa;border-radius:8px;padding:7px 12px;min-width:110px}
+.ts-sources strong{display:block;font-size:17px;color:#22384f}.ts-sources span{color:#6a7f95;font-size:11.5px}
+.ts-wrap .button,.ts-wrap .primary{padding:6px 11px;font-size:12px;text-decoration:none}
+.ts-wrap .button.selected{background:#e3f4fc;border-color:#7cc0e6;color:#066c9e}
+/* The add-work picker: stage and category on the left, the marks of the category as a column on the right. */
+.ts-picker-body{display:grid;grid-template-columns:minmax(0,1fr);gap:14px}
+.ts-picker-body.with-marks{grid-template-columns:minmax(0,1fr) minmax(300px,380px)}
+.ts-picker-left{display:flex;flex-direction:column;gap:8px}
+.ts-btns{display:flex;flex-wrap:wrap;gap:6px;flex:1}
+.ts-row .ts-lab{align-self:flex-start;padding-top:7px}
+.ts-stage{min-width:110px}
+.ts-markcol{display:flex;flex-direction:column;gap:6px;border:1px solid #e1e8f0;border-radius:8px;padding:8px;background:#fbfcfe}
+.ts-markcol input[data-ts-p-query]{height:30px;border:1px solid #cfd9e4;border-radius:6px;padding:0 8px;font:inherit}
+.ts-filters{display:flex;flex-wrap:wrap;gap:4px}
+.ts-filters .button{padding:4px 8px;font-size:11.5px}
+.ts-filters .button small{margin-left:4px;color:#6a7f95;font-weight:400}
+.ts-mark-list{height:340px;overflow:auto;border:1px solid #e1e8f0;border-radius:6px;background:#fff}
+.ts-mark-list label{display:flex;gap:8px;align-items:center;padding:4px 8px;border-bottom:1px solid #f0f3f7;font-size:12.5px;cursor:pointer}
+.ts-mark-list label:hover{background:#f5f9fd}
+.ts-mark-list label.on{background:#e3f4fc}
+.ts-mark-list small{margin-left:auto;color:#6a7f95;font-size:11px;white-space:nowrap}
+.ts-mark-list .muted{padding:10px}
+.ts-markfoot{display:flex;gap:8px;align-items:center;font-size:12px;color:#5f738a}
+.ts-markfoot .button{padding:4px 9px;font-size:11.5px}
+.ts-stage-row td{text-align:left;padding:4px 12px;font-size:11px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:#7b8ea3;background:#fff}
+/* Timesheet grid, compact: the app's general table rules (tall rows, a sticky first column) do not apply here. */
+.ts-table{border-collapse:separate;border-spacing:0;overflow:hidden}
+.ts-table td,.ts-table th{height:auto;line-height:1.35}
+.ts-table td{padding:3px 6px;color:#3d536a}
+.ts-table td:first-child,.ts-table th:first-child{position:static;box-shadow:none;background:inherit;padding-left:12px}
+.ts-table thead th{padding:6px 4px;font-size:11.5px}
+.ts-table .ts-project td{background:#eef3f8;padding:7px 12px;font-size:13px;border-top:1px solid #dce4ee}
+.ts-table .ts-stage-row td{padding:5px 12px 2px;border-bottom:0}
+.ts-table .ts-cat td{background:#fafcfe;padding-top:5px;padding-bottom:5px}
+.ts-table .ts-cat td.ts-work{padding-left:20px;color:#34506c}
+.ts-table .ts-mark td.ts-work{padding-left:36px;color:#22384f}
+.ts-table .ts-mark:hover td{background:#f5f9fd}
+.ts-table .ts-cell{width:50px;height:24px}
+.ts-table .ts-total td{background:#eef3f8;padding:7px 6px;border-top:1px solid #dce4ee}
+.ts-table td:nth-child(n+2):not(:last-child){border-left:0}
+.ts-table .ts-fold td{padding:3px 6px 3px 36px;text-align:left;background:#fff}
+.ts-table tbody td:nth-child(n){border-left:0;border-right:0}
+/* Production and Erection apart: a coloured band down the left and a tinted heading. */
+.ts-table .ts-stage-row td{padding:6px 12px;font-size:11px;font-weight:700;letter-spacing:.06em;border-top:1px solid #dce4ee}
+.ts-table .ts-stage-row.ts-pr td{background:#e8f2fc;color:#1f5f99}
+.ts-table .ts-stage-row.ts-er td{background:#fdf0e3;color:#a35a12}
+.ts-table tr.ts-pr td:first-child{box-shadow:inset 4px 0 0 #5b9bd5}
+.ts-table tr.ts-er td:first-child{box-shadow:inset 4px 0 0 #e39a4f}
+/* The work as a coloured tag next to the construction's name. */
+.ts-cname{font-weight:600;color:#22384f;margin-right:8px}
+.ts-tag{display:inline-block;padding:1px 8px;border-radius:10px;font-size:10.5px;font-weight:600;letter-spacing:.02em;vertical-align:1px;background:#eef1f5;color:#4a5d72}
+.ts-w-drawing{background:#e3eefb;color:#1f5f99}
+.ts-w-check{background:#e4f5ea;color:#1e7b43}
+.ts-w-update{background:#fdf1d8;color:#8a5a00}
+.ts-w-revision{background:#fbe4e2;color:#a8322a}
+.ts-w-create-settings-revit-files{background:#eef1f5;color:#4a5d72}
+.ts-w-coordination{background:#efe8fb;color:#5b3fa0}
+/* The timer: a button on a row, a chip in the head, a dot on the left bar's Timesheet button. */
+.ts-run{border:1px solid #c8d4e1;background:#fff;color:#3d536a;border-radius:12px;padding:0 8px;height:22px;font-size:11px;cursor:pointer;margin-right:6px}
+.ts-run:hover{border-color:#5b9bd5;color:#1f5f99}
+.ts-run.on{background:#fbe4e2;border-color:#e8a29b;color:#a8322a;font-variant-numeric:tabular-nums}
+.ts-timer{display:inline-flex;align-items:center;gap:8px;padding:3px 4px 3px 10px;border:1px solid #e8a29b;background:#fff6f5;border-radius:16px;max-width:420px}
+.ts-timer b{font-variant-numeric:tabular-nums;color:#a8322a}
+.ts-timer-label{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;color:#4a5d72}
+.ts-dot{width:8px;height:8px;border-radius:50%;background:#e04a3f;animation:ts-pulse 1.4s ease-in-out infinite}
+@keyframes ts-pulse{50%{opacity:.35}}
+.nav.timer-on{position:relative}
+.nav.timer-on::after{content:"";position:absolute;top:7px;right:7px;width:8px;height:8px;border-radius:50%;background:#e04a3f;box-shadow:0 0 0 2px #0d2238}
+.ts-weeklink{border:0;background:none;color:#0b78b0;cursor:pointer;font:inherit;font-weight:600}
+.ts-month .ts-person small{color:#6a7f95;font-weight:400;margin-left:6px}
+/* ＋ Add work as a panel on the right of the week. */
+.ts-wrap.with-side{max-width:1960px}
+.ts-split{display:grid;grid-template-columns:minmax(0,1fr) minmax(380px,440px);gap:14px;align-items:start}
+.ts-side{position:sticky;top:12px;max-height:calc(100vh - 24px);overflow:auto}
+.ts-side .ts-picker-body.with-marks{grid-template-columns:minmax(0,1fr)}
+.ts-side .ts-mark-list{height:300px}
+@media (max-width:1400px){.ts-split{grid-template-columns:minmax(0,1fr)}.ts-side{position:static;max-height:none}}
+/* Change a wrong work: the tag is a button that opens a row of works under the category. */
+.ts-tagbtn{border:0;background:none;padding:0;cursor:pointer}
+.ts-tagbtn:hover .ts-tag{box-shadow:0 0 0 1px currentColor}
+.ts-table .ts-editwork td{background:#f6f9fc;padding:6px 12px}
+.ts-editwork-box{display:flex;flex-wrap:wrap;align-items:center;gap:6px;font-size:12px}
+.ts-ew-source{display:inline-flex;gap:6px;align-items:center}
+.ts-ew-source[hidden]{display:none}
+/* Settings: the time log period. */
+.ts-settings{border:1px solid #cfe0ef;background:#fff;border-radius:10px;padding:12px 16px;display:flex;flex-direction:column;gap:10px;max-width:900px}
+.ts-set-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-size:13px}
+.ts-set-row>span:first-child{min-width:170px;color:#3d536a}
+.ts-set-row input[type=number]{width:70px}
+.ts-check{display:inline-flex;align-items:center;gap:6px}
+.ts-chips{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.ts-chip{display:inline-flex;align-items:center;gap:4px;border:1px solid #d6dee8;border-radius:14px;padding:2px 4px 2px 10px;font-size:12px;background:#f6f9fc}
+.ts-chip button{border:0;background:none;cursor:pointer;color:#6a7f95}
+.ts-set-actions{display:flex;gap:8px;align-items:center}
+.ts-cell.ts-locked{background:#f1f3f6;border-style:solid;border-color:#eef1f4;color:#8796a6;cursor:not-allowed}
+.ts-auto{display:inline-block;margin-left:6px;padding:0 6px;border-radius:8px;font-size:10px;background:#e9f6ef;color:#1e7b43;border:1px solid #bfe3cd;vertical-align:1px}
+.ts-need{margin-left:6px;border:1px solid #f0c36d;background:#fff7e6;color:#8a5a00;border-radius:8px;font-size:10.5px;padding:0 6px;cursor:pointer}
+/* Project overview › Timesheet: the summary sheet of a project. */
+.tsum-wrap{display:flex;flex-direction:column;gap:10px;padding:10px 0}
+.tsum-tools{display:flex;gap:8px;justify-content:flex-end}
+.tsum-cards{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.tsum-cards>div{background:#f3f6f9;border-radius:8px;padding:8px 12px;display:flex;flex-direction:column}
+.tsum-cards small{color:#6a7f95;font-size:12px}.tsum-cards b{font-size:20px;font-weight:600;color:#22384f}
+table.tsum{width:100%;border-collapse:collapse;font-size:12.5px;background:#fff}
+table.tsum th{text-align:left;font-weight:600;color:#6a7f95;padding:6px 8px;border-bottom:1px solid #dce4ee;height:auto;position:static}
+table.tsum td{padding:5px 8px;border-top:1px solid #eef2f6;height:auto;position:static;border-left:0;border-right:0}
+table.tsum .num{text-align:right;font-variant-numeric:tabular-nums}table.tsum .b{font-weight:600}
+table.tsum small{color:#6a7f95}
+table.tsum tr.pr td:first-child{box-shadow:inset 3px 0 0 #5b9bd5}table.tsum tr.er td:first-child{box-shadow:inset 3px 0 0 #e39a4f}
+.tsum-stage td{font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase}
+.tsum-stage.pr td{background:#e8f2fc;color:#1f5f99}.tsum-stage.er td{background:#fdf0e3;color:#a35a12}
+.tsum-cat td{background:#f6f9fc;font-weight:600;color:#22384f}
+.tsum-st{display:inline-block;padding:1px 7px;border-radius:8px;font-size:11px;background:#eef1f5;color:#4a5d72}
+.tsum-st.ok{background:#e4f5ea;color:#1e7b43}.tsum-st.chk{background:#e3eefb;color:#1f5f99}.tsum-st.rev{background:#fbe4e2;color:#a8322a}.tsum-st.drawn{background:#fdf1d8;color:#8a5a00}
+.tsum-line{display:inline-block;padding:1px 7px;border-radius:8px;font-size:11px;background:#efe8fb;color:#5b3fa0}
+.tsum-src{display:flex;gap:14px;flex-wrap:wrap;font-size:12px;color:#4a5d72;margin:0}
+.ts-table tr.ts-fold-head{cursor:pointer}
+.ts-table tr.ts-fold-head:hover td{background:#eef4fa}
+.ts-caret{display:inline-block;width:14px;color:#6a7f95;font-size:11px}
+/* The summary sheet, compact: fixed narrow columns, one line per category, marks on a click. */
+table.tsum{width:auto;min-width:760px;max-width:1300px;table-layout:fixed;font-size:12px}
+table.tsum col.c-mark{width:190px}table.tsum col.c-st{width:110px}table.tsum col.c-who{width:90px}table.tsum col.c-h{width:84px}
+table.tsum td{padding:3px 8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+table.tsum th{padding:5px 8px;font-size:11px}
+table.tsum tr.tsum-cat{cursor:pointer}table.tsum tr.tsum-cat td{padding:5px 8px;border-top:1px solid #dce4ee}
+table.tsum tr.tsum-cat:hover td{background:#eef4fa}
+table.tsum tr.tsum-row td:first-child{padding-left:26px}
+.tsum-mark{color:#22384f}
+.tsum-meta{font-weight:400;color:#6a7f95;font-size:11.5px}
+.tsum-bar{display:inline-block;position:relative;width:90px;height:7px;border-radius:4px;background:#e6ebf1;vertical-align:1px;margin-right:8px;overflow:hidden}
+.tsum-bar i{position:absolute;left:0;top:0;bottom:0;border-radius:4px}
+.tsum-bar i.d{background:#f0c36d}.tsum-bar i.c{background:#4caf7a}
+.tsum-inwork{color:#8a5a00}
+.tsum-cards{max-width:1300px}

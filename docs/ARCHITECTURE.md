@@ -67,6 +67,9 @@ Comments are kept per section (`erection:<stage>`, `phase:<id>`, `masters`, `pro
 | Table | Content | Source |
 |---|---|---|
 | `catalog`, `auto` | Zoho projects, tasks, time logs, derived totals | Zoho sync (overwritten) |
+| `timesheet_rows` | Timesheet (`timesheet.mjs`, migration 29): a person's row of a week (`week` = Monday) — project `code`, `category`, `work`, `mark` ('' = the whole category), `source`/`reason` for Update and Revision — with `minutes_json` (7 days, Monday first), `position` (order added) and `version`. `code` VACATION / OTHERS are the two fixed rows. Hours are kept only in CEG One. |
+| `timesheet_rows.origin` | Migration 31: '' typed by the person, 'auto' added from a drawing PDF event (activity.mjs `onEvents` → `timesheet.autoFromDrawings`). |
+| `timesheet_timers` | The running timer of a person (migration 30): `person` (one at most), `row_id`, `started_at`. Stopping it adds the minutes to the row's day it started on. |
 | `manual_projects` | Projects added by hand, not in Zoho (`manual-projects.mjs`, migration 28): number, name, client, team, who added it, `archived_at`, `version`. `store.catalog()` lists them with the Zoho projects (a Zoho project with the same number wins); the Zoho sync walks only Zoho's (`catalog(mode,{withManual:false})`) and never touches this table. | Planners (＋ Project) |
 | `manual` | Statuses, dates, client override, health (`version` for conflicts) | Users |
 | `comments` | Project notes | Users |

@@ -4,7 +4,7 @@
 
 // Tabs the administrator can close for a person (keys = the page names of the browser). Zoho connection and Users & access
 // are for administrators only. Closing Project overview closes the page; the project list stays available to Chat.
-export const tabs=[['overview','Project overview'],['schedule','Calendar schedule'],['team','Team'],['dialogs','Chat'],['activity','Activity log'],['news','Activity']];
+export const tabs=[['overview','Project overview'],['schedule','Calendar schedule'],['team','Team'],['timesheet','Timesheet'],['dialogs','Chat'],['activity','Activity log'],['news','Activity']];
 const tabKeys=new Set(tabs.map(t=>t[0]));
 export const DEFAULT_ROLE='Planner';
 // Tabs that can also be opened "view only": the person sees them but cannot change their data (Project overview covers the
@@ -13,12 +13,14 @@ export const viewTabs=['overview','schedule','team'];
 // A person the administrator has not set up yet has Chat, and Project overview and Team to look at (view only); the
 // administrator opens the rest, or more, in Users & access.
 export const DEFAULT_VIEW=['overview','team'];
-export const DEFAULT_HIDDEN=tabs.map(t=>t[0]).filter(k=>k!=='dialogs'&&!DEFAULT_VIEW.includes(k)).sort();
+// Timesheet is open for everyone: each person keeps their own hours there.
+export const DEFAULT_HIDDEN=tabs.map(t=>t[0]).filter(k=>k!=='dialogs'&&k!=='timesheet'&&!DEFAULT_VIEW.includes(k)).sort();
 // The tab a data request belongs to, or null when it serves every tab. GET /api/schedule?code= stays open: the project
 // card of Project overview shows the project's own chart from it.
 export function tabOf(method,path){
  if(path==='/api/schedule/portfolio'||(path==='/api/schedule'&&method!=='GET'))return 'schedule';
  if(path==='/api/team'||path.startsWith('/api/team/'))return 'team';
+ if(path==='/api/timesheet'||path.startsWith('/api/timesheet/'))return 'timesheet';
  if(path==='/api/chat'||path.startsWith('/api/chat/'))return 'dialogs';
  if(path==='/api/events')return 'activity';
  if(path==='/api/activity'||path.startsWith('/api/activity/'))return 'news';
