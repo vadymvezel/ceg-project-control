@@ -2,6 +2,10 @@
 
 Newest first. Each entry says what changed for users, then technical notes.
 
+## 2026-12-13 — Element Excel files: the category is the first column
+- The category of a row in a Production or Plates Excel is now always the first column, whatever its heading (CODE, FAMILY, NAME…), since each file names it differently. Only when the first column is a known one (MARK, CONTROL NO…) is a FAMILY / NAME / CATEGORY / TYPE / GROUP column used, as before.
+- Files already loaded are read again once from their stored originals on the first start of this version, so their categories follow the new rule too (each changed file is logged in Activity). Manual data is not touched.
+
 ## 2026-12-13 — Vacation, Sick and Time off with the Team calendar
 - Hours typed in Vacation, Sick or Time off appear in the Team calendar as Vacation, Sick leave or Day off (note "From the timesheet"); neighbouring days are one period, over weekends and holidays. Clearing the hours takes the day out again.
 - Time off entered in the Team calendar fills 8:00 on its working days in the person's timesheet, once: a day cleared afterwards stays cleared.

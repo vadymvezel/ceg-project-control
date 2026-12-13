@@ -438,6 +438,8 @@ async function route(req,res,u,mode,user){
  }catch(e){if(!res.headersSent)send(res,e.status||400,{error:e.message});}
 }
 server.listen(port,listen,()=>console.log(`CEG One 1.1 · ${env.name} · ${origin}`));
+// Stored element Excel files are read again once when the reading rules change (in the background; a failure only logs).
+elementFiles.reread().then(n=>{if(n)console.log(`Element Excel files read again: ${n}`);},e=>console.error('Element Excel re-read failed:',e.message));
 server.on('error',e=>{console.error(e.code==='EADDRINUSE'?`Port ${port} is occupied. Open ${origin} or close the other application.`:e.message);process.exit(1);});
 const backups=createBackupService({store,dir:process.env.CEG_BACKUP_DIR||join(dataDir,'backups','auto'),mirror:process.env.CEG_BACKUP_MIRROR||null});
 const timer=setInterval(()=>{connection.tick().catch(()=>{});backups.tick();},15000);timer.unref();

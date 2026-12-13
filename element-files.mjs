@@ -67,6 +67,15 @@ export function createElementFiles(store,{projectsRoot=process.env.CEG_DRAWINGS_
    try{p=parseElementWorkbook(readWorkbook(Buffer.from(r.data,'base64')),'schedule');}catch{p={rows:JSON.parse(r.rows_json||'[]'),columns:JSON.parse(r.columns_json||'[]')};}schedules.set(id,p);}
    return schedules.get(id);};
  const api={
+  // Reads the stored Production and Plates originals again when the reading rules changed (the category is now the
+  // first column), once per rules version. Only rows whose category changed are rewritten; nothing typed by hand is touched.
+  async reread(){const key='element-files.rules',rules='first-column-category';if(await store.meta(key)===rules)return 0;let changed=0;
+   for(const f of await db.all("SELECT id,code,kind,name,data,rows_json FROM element_files WHERE kind IN ('production','plates') ORDER BY id")){
+    let parsed;try{parsed=parseElementWorkbook(readWorkbook(Buffer.from(f.data,'base64')),f.kind);}catch{continue;}
+    const old=JSON.parse(f.rows_json||'[]');if(old.length===parsed.rows.length&&old.every((r,i)=>r.category===parsed.rows[i].category))continue;
+    await db.run('UPDATE element_files SET rows_json=?,row_count=?,columns_json=?,summary_json=?,version=version+1 WHERE id=?',JSON.stringify(parsed.rows),parsed.rows.length,JSON.stringify(parsed.columns),JSON.stringify(summarizeRows(parsed.rows)),f.id);
+    await log('live',f.code,`${fileKinds[f.kind]} Excel “${f.name}” read again: the category is now its first column`);changed++;}
+   await store.setMeta(key,rules);return changed;},
   // Files of a project, newest first per kind.
   async list(mode,code){await known(mode,code);
    const rows=await db.all('SELECT id,code,kind,name,size,sha256,row_count,columns_json,summary_json,status,uploaded_by,uploaded_at,version FROM element_files WHERE code=? ORDER BY kind,uploaded_at DESC,id DESC',code);

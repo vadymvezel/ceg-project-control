@@ -17,7 +17,8 @@ const aliases={
  oldMark:['OLDMARK','PREVIOUSMARK','PREVMARK'],
  description:['DESCRIPTION','DESC'],
 };
-// The category (group) of a row: the first of these columns the file has.
+// The category (group) of a row is the first column of the heading row, whatever it is called (CODE, FAMILY, NAME…),
+// unless that column is a known one (MARK, CONTROL NO…); then the first of these named columns the file has.
 const categoryHeads=['FAMILY','NAME','CATEGORY','TYPES','TYPE','GROUP'];
 export const normalizeHeader=text=>String(text??'').toUpperCase().replace(/[^A-Z0-9]+/g,'');
 const byAlias=new Map(Object.entries(aliases).flatMap(([field,list])=>list.map(a=>[a,field])));
@@ -37,7 +38,7 @@ export function parseElementSheet(sheet,kind='production'){
   if(index.controlNo!=null)throw new Error('This looks like a production file, not a plates file: it has a CONTROL NO. column. Add it under Production.');
   if(index.description==null)throw new Error('This workbook has no readable Description column. A plates file needs a MARK column and a Description column.');
  }
- const catIndex=categoryHeads.map(n=>head.findIndex(h=>normalizeHeader(h)===n)).find(i=>i>=0)??-1;
+ const firstCol=head.findIndex(h=>h),catIndex=firstCol>=0&&!canonicalHeader(head[firstCol])?firstCol:categoryHeads.map(n=>head.findIndex(h=>normalizeHeader(h)===n)).find(i=>i>=0)??-1;
  const columns=head.map((h,i)=>({index:i,header:h||`Column ${i+1}`,field:canonicalHeader(h)||(i===catIndex?'category':null)})).filter(c=>head[c.index]);
  const get=(r,f)=>index[f]==null?'':(r[index[f]]||'');
  const rows=[];

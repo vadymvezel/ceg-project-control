@@ -376,3 +376,20 @@ test('the list ticks OVV checked per control number, with an older tick on the m
  assert.match(src,/vals:r=>\[ovvOn\(r\)\?'Yes':'No'\],html:r=>tickHtml\(r\)/);
  assert.doesNotMatch(src,/'\/api\/element-files\/flag',\{code,element:m,flag:'ovv'/,'no tick on the whole mark any more');
 });
+
+test('the category is the first column whatever it is called (CODE); a MARK first column falls back to a named one',()=>{
+ const code=parseElementSheet([['PRODUCT SCHEDULE - ALL'],['CODE','MARK','CONTROL','DEPTH','WIDTH','LENGTH','WEIGHT'],['DOUBLE TEE','DT-001','005','2.50','11.22','60.04','52286']]);
+ assert.equal(code.rows[0].category,'DOUBLE TEE');assert.equal(code.columns[0].field,'category');assert.deepEqual(code.rows[0].extra,{});
+ const markFirst=parseElementSheet([['MARK','CONTROL NO','FAMILY'],['T-1','1','TEE']]);
+ assert.equal(markFirst.rows[0].category,'TEE');
+});
+
+test('stored files are read again once with the first-column category; other files and the second run change nothing',async()=>{
+ const {s,files,code}=await setup();
+ const f=await files.upload('live',{by:'you',code,kind:'production',name:'X_COUNT.xlsx',data:b64(makeXlsx([{name:'S',rows:[['CODE','MARK','CONTROL'],['DOUBLE TEE','DT-001','005']]}]))});
+ // As stored by the old rules: no category.
+ await s.db.run('UPDATE element_files SET rows_json=? WHERE id=?',JSON.stringify([{category:'',mark:'DT-001',controlNo:'005'}]),f.id);
+ assert.equal(await files.reread(),1);
+ assert.equal((await files.activeRows(code)).rows[0].category,'DOUBLE TEE');
+ assert.equal(await files.reread(),0,'only once');
+});
