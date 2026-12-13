@@ -21,7 +21,7 @@ import {createDialogs} from './dialogs.mjs';
 import {createChat} from './chat.mjs';
 import {createElementFiles,ticketMessages} from './element-files.mjs';
 import {createSheets} from './sheets.mjs';
-import {markKey} from './drawings.mjs';
+import {markKey,matchDrawings} from './drawings.mjs';
 import {calendarToday} from './public/schedule-data.js';
 import {environment} from './environments.mjs';
 import {authFromEnv,requiredRole,hasRole} from './auth.mjs';
@@ -246,6 +246,9 @@ async function route(req,res,u,mode,user){
    const code=u.searchParams.get('code'),project=await knownProject(mode,code);
    const auto=await store.auto(code);if(!auto.lastSynced||!auto.sourceKind)return send(res,200,{available:false,reason:'No real Zoho import or update is available for this project yet.',items:[],categories:[]});
    const result=ticketRegister(await store.records(code,'tasks'),await store.records(code,'lists'),auto.ticketMapping||settings().projects[code]||{});
+   // ?pdf=1: each mark also gets the furthest folder its PDF is in (~Production, read only), for the calendar's Drawn counts.
+   if(u.searchParams.get('pdf')==='1'){const d=await elementFiles.drawings(code).catch(()=>({available:false}));result.pdfAvailable=!!d.available;
+    if(d.available){const strip=n=>String(n||'').replace(/^\d{5}_/,''),found=matchDrawings(result.items.map(i=>strip(i.name)),d.files);result.items=result.items.map(i=>({...i,pdf:found[strip(i.name)]?.status||null}));}}
    return send(res,200,{...result,project:{code,name:project[1]},sourceKind:auto.sourceKind||null,updatedAt:auto.lastSynced||null,period:auto.sourcePeriod||null});
   }
   if(u.pathname==='/api/events'&&req.method==='GET'){

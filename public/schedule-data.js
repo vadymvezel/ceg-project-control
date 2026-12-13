@@ -30,3 +30,55 @@ export function calendarTicks(from,to,pixelsPerDay){
  }
  return {months,ticks};
 }
+// Hold and Blocked periods for the calendar, in day numbers clipped to the view: `marked` says the start is a real
+// day (a vertical line is drawn there), `open` that the project has not come back yet (the line runs to today).
+// The same period from the project status and from the section status is shown once.
+export function holdSpans(holds,from,to,today=calendarToday()){
+ const seen=new Set(),out=[],now=dayNumber(today);
+ for(const h of holds||[]){if(h.status!=='hold'&&h.status!=='block')continue;const id=h.status+'|'+h.start+'|'+(h.end||'');if(seen.has(id))continue;seen.add(id);
+  const marked=dayNumber(h.start)!==null&&h.start>'2000',start=marked?dayNumber(h.start):from,end=h.end?dayNumber(h.end)-1:now;
+  if(end<start||end<from||start>to)continue;out.push({status:h.status,start:Math.max(start,from),end:Math.min(end,to),marked:marked&&start>=from,open:!h.end,since:marked?h.start:null,until:h.end||null});}
+ return out.sort((a,b)=>a.start-b.start);
+}
+// Order of the projects in the calendar, in groups for the menu: [group, [[key, label]…]]. reverse turns any order round.
+export const calendarSortGroups=[
+ ['Project',[['newest','Newest first'],['code','Number ↑'],['name','Name A–Z'],['team','Team (Revit, Tekla)']]],
+ ['Status',[['status','Problems first'],['hold','Longest on hold'],['erection','Erection status'],['production','Production status']]],
+ ['Dates',[['finish','Finishing first'],['started','Started first'],['submission','Next submission'],['forecastStart','Forecast start'],['work','Latest work']]],
+ ['Hours',[['hours','Most hours'],['recent','Most hours, last 4 weeks'],['erectionHours','Most Erection hours'],['productionHours','Most Production hours']]]];
+export const calendarSorts=calendarSortGroups.flatMap(([,list])=>list);
+const statusRank=['Blocked','HOLD (A/E)','HOLD (Sub)','On hold','At risk','On track','Unknown','Complete'];
+const packageRank=['HOLD (A/E)','HOLD (CEG)','In progress','Checking','Not started','Unknown','For Approval','Re-submitted','IFC','Not in scope'];
+export function sortProjectCodes(codes,rows,projects,by='newest',{reverse=false,today=calendarToday()}={}){
+ const info=new Map(codes.map(c=>[c,{p:projects.find(p=>p.code===c),rows:rows.filter(r=>r.projectCode===c)}]));
+ const num=(a,b)=>String(a).localeCompare(String(b),'en-GB',{numeric:true,sensitivity:'base'});
+ const numbered=c=>/^\d{5}$/.test(c),newest=(a,b)=>Number(!numbered(a))-Number(!numbered(b))||num(b,a);
+ const rs=c=>info.get(c).rows,sum=(c,test)=>rs(c).filter(r=>!r.summary&&test(r)).reduce((t,r)=>t+(r.actual?.minutes||0),0);
+ const since=dayString(dayNumber(today)-27);
+ const next=c=>rs(c).filter(r=>r.submission&&!r.actualSubmission).map(r=>r.submission).sort()[0]||'9999';
+ const last=c=>rs(c).map(r=>r.actual?.end).filter(Boolean).sort().at(-1)||'';
+ const first=c=>rs(c).map(r=>r.actual?.start).filter(Boolean).sort()[0]||'9999';
+ const finish=c=>rs(c).filter(r=>r.summary&&r.forecast).map(r=>r.forecast.end).sort().at(-1)||last(c)||'9999';
+ const fstart=c=>rs(c).filter(r=>r.forecast).map(r=>r.forecast.start).sort()[0]||'9999';
+ const held=c=>rs(c).flatMap(r=>r.holds||[]).filter(h=>!h.end&&(h.status==='hold'||h.status==='block')).map(h=>h.start).sort()[0]||'9999';
+ const recent=c=>rs(c).filter(r=>!r.summary).reduce((t,r)=>t+Object.entries(r.actual?.days||{}).filter(([d])=>d>=since&&d<=today).reduce((x,[,m])=>x+m,0),0);
+ const rank=c=>{const i=statusRank.indexOf(info.get(c).p?.manual?.risk||'Unknown');return i<0?statusRank.length:i;};
+ const pkg=(c,key)=>{const r=rs(c).find(x=>x.key.endsWith(key)||x.key===key),i=packageRank.indexOf(r?.manualStatus||'Unknown');return i<0?packageRank.length:i;};
+ const team=c=>({Revit:0,Tekla:1}[info.get(c).p?.auto?.team??rs(c)[0]?.team]??2);
+ const text=(a,b)=>a.localeCompare(b),most=f=>(a,b)=>f(b)-f(a)||newest(a,b);
+ const cmp={newest,code:num,name:(a,b)=>String(info.get(a).p?.name||'').localeCompare(String(info.get(b).p?.name||''),'en-GB',{sensitivity:'base'})||num(a,b),
+  team:(a,b)=>team(a)-team(b)||newest(a,b),status:(a,b)=>rank(a)-rank(b)||newest(a,b),hold:(a,b)=>text(held(a),held(b))||rank(a)-rank(b)||newest(a,b),
+  erection:(a,b)=>pkg(a,'erection:all')-pkg(b,'erection:all')||newest(a,b),production:(a,b)=>pkg(a,'production:all')-pkg(b,'production:all')||newest(a,b),
+  finish:(a,b)=>text(finish(a),finish(b))||newest(a,b),started:(a,b)=>text(first(a),first(b))||newest(a,b),submission:(a,b)=>text(next(a),next(b))||newest(a,b),
+  forecastStart:(a,b)=>text(fstart(a),fstart(b))||newest(a,b),work:(a,b)=>text(last(b),last(a))||newest(a,b),
+  hours:most(c=>sum(c,()=>true)),recent:most(recent),erectionHours:most(c=>sum(c,r=>r.group==='erection')),productionHours:most(c=>sum(c,r=>r.group==='production'))}[by]||newest;
+ const out=codes.slice().sort(cmp);return reverse?out.reverse():out;
+}
+// Drawings progress of each Zoho task list by the PDF folders (/api/elements?pdf=1): total = the marks (Zoho tasks) of
+// the list, drawn = those whose PDF is in Drawn or a later folder. Map(listId → {total, drawn}), or null when the
+// project folder is not found.
+export function pdfProgress(elements){
+ if(!elements?.pdfAvailable)return null;const out=new Map();
+ for(const i of elements.items||[]){const id=String(i.categoryId),x=out.get(id)||{total:0,drawn:0};x.total++;if(i.pdf)x.drawn++;out.set(id,x);}
+ return out;
+}

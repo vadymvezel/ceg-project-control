@@ -1,4 +1,5 @@
 import {holdPeriods} from '../schedule.mjs';
+import {holdSpans} from '../public/schedule-data.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdtempSync,rmSync} from 'node:fs';
@@ -60,4 +61,62 @@ test('hold and block periods are rebuilt from saved edits; actual work is record
  const f=snapshotFixture(),s=buildSchedule({project:{code:'26520',name:'Casino',manual:{}},tasks:f.tasks,logs:f.logs,lists:f.lists,mapping:f.mapping,daily:true});
  const total=s.rows.filter(r=>r.summary).reduce((n,r)=>n+Object.values(r.actual.days).reduce((a,b)=>a+b,0),0);assert.equal(total,s.totals.minutes);
  assert.equal(s.rows.filter(r=>!r.summary).flatMap(r=>r.daily||[]).reduce((n,x)=>n+x.minutes,0),s.totals.minutes);
+});
+
+test('calendar hold lines: start marked, open holds run to today, duplicates shown once, clipped to the view',()=>{
+ const n=dayNumber,from=n('2026-11-01'),to=n('2026-12-31');
+ const spans=holdSpans([
+  {status:'hold',start:'2026-11-10',end:'2026-11-20'},
+  {status:'hold',start:'2026-11-10',end:'2026-11-20'},
+  {status:'block',start:'2026-12-01',end:null},
+  {status:'hold',start:'1970-01-01',end:'2026-11-05'},
+  {status:'hold',start:'2026-01-01',end:'2026-02-01'}],from,to,'2026-12-13');
+ assert.equal(spans.length,3);
+ assert.deepEqual(spans[0],{status:'hold',start:from,end:n('2026-11-04'),marked:false,open:false,since:null,until:'2026-11-05'});
+ assert.deepEqual(spans[1],{status:'hold',start:n('2026-11-10'),end:n('2026-11-19'),marked:true,open:false,since:'2026-11-10',until:'2026-11-20'});
+ assert.deepEqual(spans[2],{status:'block',start:n('2026-12-01'),end:n('2026-12-13'),marked:true,open:true,since:'2026-12-01',until:null});
+});
+
+test('calendar sorting: newest, number, name, problems first, next submission, latest work',async()=>{
+ const {sortProjectCodes}=await import('../public/schedule-data.js');
+ const projects=[{code:'26520',name:'Live Casino',manual:{risk:'Complete'}},{code:'26566',name:'Aura',manual:{risk:'On hold'}},{code:'26575',name:'Jefferson',manual:{risk:'On track'}}];
+ const rows=[{projectCode:'26520',submission:'2026-12-20',actualSubmission:'2026-12-19',actual:{end:'2026-12-10'}},{projectCode:'26566',submission:'2027-01-05',actual:{end:'2026-11-30'}},{projectCode:'26575',submission:'2026-12-28',actual:{end:'2026-12-03'}}];
+ const codes=['26575','26566','26520'];
+ assert.deepEqual(sortProjectCodes(codes,rows,projects,'newest'),['26575','26566','26520']);
+ assert.deepEqual(sortProjectCodes(codes,rows,projects,'code'),['26520','26566','26575']);
+ assert.deepEqual(sortProjectCodes(codes,rows,projects,'name'),['26566','26575','26520']);
+ assert.deepEqual(sortProjectCodes(codes,rows,projects,'status'),['26566','26575','26520']);
+ assert.deepEqual(sortProjectCodes(codes,rows,projects,'submission'),['26575','26566','26520'],'a made submission does not count');
+ assert.deepEqual(sortProjectCodes(codes,rows,projects,'work'),['26520','26575','26566']);
+});
+
+test('calendar sections count drawings by the PDF folders; unknown PDFs give no count',async()=>{
+ const {pdfProgress}=await import('../public/schedule-data.js');
+ const items=[{name:'26520_DT-001',categoryId:'7',pdf:'ukr'},{name:'DT-002',categoryId:'7',pdf:null},{name:'W-1',categoryId:'9',pdf:'drawn'}];
+ const p=pdfProgress({pdfAvailable:true,items});
+ assert.deepEqual(p.get('7'),{total:2,drawn:1});assert.deepEqual(p.get('9'),{total:1,drawn:1});
+ assert.equal(pdfProgress({pdfAvailable:false,items}),null);assert.equal(pdfProgress(null),null);
+});
+
+test('calendar sorting by finish: forecast finish, else last logged work, soonest first',async()=>{
+ const {sortProjectCodes}=await import('../public/schedule-data.js');
+ const rows=[{projectCode:'1',summary:true,forecast:{start:'2027-01-01',end:'2027-03-01'},actual:{end:'2026-12-01'}},{projectCode:'2',summary:true,forecast:null,actual:{end:'2026-10-01'}},{projectCode:'3',summary:true,forecast:null,actual:{end:null}}];
+ assert.deepEqual(sortProjectCodes(['3','1','2'],rows,[],'finish'),['2','1','3']);
+});
+
+test('calendar sorting: hours, last 4 weeks, longest on hold, team, and reverse',async()=>{
+ const {sortProjectCodes,calendarSorts}=await import('../public/schedule-data.js');
+ const rows=[
+  {projectCode:'26501',key:'26501|erection:Foundation',group:'erection',actual:{minutes:600,days:{'2026-12-10':600}},holds:[{status:'hold',start:'2026-11-01',end:null}]},
+  {projectCode:'26502',key:'26502|production:list:1',group:'production',actual:{minutes:6000,days:{'2026-01-10':6000}},holds:[{status:'hold',start:'2026-12-01',end:null}]},
+  {projectCode:'26503',key:'26503|erection:Foundation',group:'erection',actual:{minutes:60,days:{'2026-12-12':60}},holds:[]}];
+ const projects=[{code:'26501',auto:{team:'Tekla'}},{code:'26502',auto:{team:'Revit'}},{code:'26503',auto:{team:'Revit'}}],codes=['26501','26502','26503'],today='2026-12-13';
+ const sort=(by,o={})=>sortProjectCodes(codes,rows,projects,by,{today,...o});
+ assert.deepEqual(sort('hours'),['26502','26501','26503']);
+ assert.deepEqual(sort('recent'),['26501','26503','26502']);
+ assert.deepEqual(sort('hold'),['26501','26502','26503']);
+ assert.deepEqual(sort('team'),['26503','26502','26501']);
+ assert.deepEqual(sort('productionHours'),['26502','26503','26501']);
+ assert.deepEqual(sort('hours',{reverse:true}),['26503','26501','26502']);
+ assert.ok(calendarSorts.length>=17&&calendarSorts.every(([k,l])=>k&&l));
 });

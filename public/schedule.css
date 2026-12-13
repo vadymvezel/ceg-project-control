@@ -13,7 +13,7 @@
 @media(max-width:500px){.schedule-summary{grid-template-columns:1fr 1fr}.schedule-summary>div{border-top:1px solid #e6ecf3}.schedule-summary>div:nth-child(-n+2){border-top:0}.schedule-summary>div:nth-child(even){border-right:0}.schedule-summary>div:nth-child(3){border-right:1px solid #e6ecf3}.schedule-summary>div:last-child{grid-column:1/-1}.schedule-window label{font-size:9px}.schedule-window input{max-width:123px}.schedule-controls{gap:16px 12px}.schedule-chart-top{padding:14px}.schedule-view-tools{gap:8px}.schedule-view-tools .button{font-size:10px;padding-inline:10px}.schedule-editor-heading{align-items:flex-start}.schedule-edit-state{font-size:8px}.schedule-expanded{inset:0;border-radius:0;padding:14px}.schedule-source-note{line-height:1.8}}
 @media(prefers-reduced-motion:reduce){#schedule *{scroll-behavior:auto!important;transition:none!important}}
 .schedule-mode-tabs{display:flex;gap:5px;padding:4px;background:#e5edf6;border:1px solid #d5e0ed;border-radius:8px;width:max-content;margin-bottom:17px}.schedule-mode-tabs button{padding:9px 19px;border-radius:5px;font-size:11px;font-weight:600;color:#738ca7}.schedule-mode-tabs button.selected{background:#fff;box-shadow:0 1px 4px #25466b14;color:#2f5d8c}.schedule-toolbar>[hidden]{display:none!important}.schedule-search-label{min-width:210px;max-width:400px;flex:1}.schedule-search-label input{min-height:41px;border:1px solid #cbd9e8;border-radius:7px;padding:10px 13px;background:#fff;color:#365a80;font-size:12px;letter-spacing:0;font-weight:400;width:100%}.schedule-team-label{min-width:110px}.schedule-portfolio .schedule-toolbar{flex-wrap:wrap}.schedule-portfolio .schedule-view-tools{margin-left:auto}.schedule-project-row{height:48px;background:#eaf0f7}.schedule-project-row .schedule-row-label{padding:10px 16px;background:#eaf0f7}.schedule-project-row [data-open-calendar-project]{display:flex;gap:8px;align-items:center;width:100%;height:26px;padding:0;text-align:left;font-size:10px;min-width:0}.schedule-project-row [data-open-calendar-project]>strong{color:#395e85;font-size:11px}.schedule-project-row [data-open-calendar-project]>span{color:#68809a;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.schedule-project-row [data-open-calendar-project]>i{margin-left:auto;font-size:12px;font-style:normal;color:#8199b3}.schedule-project-band{background:#eaf0f7;font-size:9px;color:#859ab2;padding:16px}.schedule-portfolio .schedule-row:not(.schedule-project-row) .schedule-row-label{padding-left:26px}.schedule-status{font-size:9px;padding:3px 5px;border-radius:4px;border:1px solid var(--status-border);background:var(--status-bg);color:var(--status-ink);max-width:145px;min-width:103px;min-height:21px;height:21px;line-height:1;margin:-1px 0 -1px -2px;cursor:pointer}.schedule-status option{background:#fff;color:#315172}.schedule-status option[value="Not in scope"],.status-inline option[value="Not in scope"],.status-select option[value="Not in scope"]{background:#e5e7eb;color:#737b86}.schedule-row.not-in-scope .schedule-row-label{background:#f1f2f4}.schedule-row.not-in-scope .schedule-track{background-color:#fafafa}.schedule-row.not-in-scope .schedule-forecast-bar{background:#a7aeb8;border-color:#919aa7}.schedule-row.not-in-scope .schedule-stage-name{color:#7a8592}.project-status-filter.column-filter-button{width:auto;min-width:61px;display:flex;gap:4px;padding:3px 5px;font-size:9px;background:#edf2f8;color:#5e7896}.project-status-filter.column-filter-button.active{background:#dae8f9;color:#2d629b}.erection-overall-status{max-width:220px;margin-bottom:16px}.detail-forecast .package-editor .field{margin-bottom:15px}
-.schedule-actual-bar.is-hold{background:#e8944f!important}.schedule-actual-bar.is-block{background:#c9453f!important}
+
 #scheduleDetails{margin-right:8px}
 
 /* ===== 1.2 В· compact header above the calendar ===== */
@@ -134,3 +134,96 @@ body.page-schedule footer{display:none}
 /* Rows grow to fit ACTUAL / FORECAST / SUBMITTED lines */
 #schedule .schedule-row:not(.schedule-project-row){height:auto;min-height:112px}
 #schedule .schedule-row:not(.schedule-project-row) .schedule-row-label{overflow:visible;padding-bottom:12px}
+
+/* Compact calendar: about twice as many projects in the window. Logged hours green, On hold orange. */
+#schedule .schedule-row:not(.schedule-project-row){min-height:58px}
+#schedule .schedule-row:not(.schedule-project-row) .schedule-row-label{padding:5px 12px 5px 14px}
+#schedule .schedule-row-top{display:flex;align-items:center;gap:6px;min-width:0}
+#schedule .schedule-row-top .schedule-stage-name{flex:1 1 auto;min-width:0;padding:0;font-size:11px}
+#schedule .schedule-row-top .schedule-row-meta{flex:0 0 auto;align-items:center;line-height:1.2}
+#schedule .schedule-row-top .schedule-status{height:19px;min-height:19px;font-size:9px;padding:0 18px 0 5px;max-width:118px}
+#schedule .schedule-row-top .schedule-status-auto{padding:1px 6px;font-size:9px;line-height:15px;max-width:118px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#schedule .schedule-group-row .schedule-row-top .schedule-group-toggle{position:static}
+#schedule .schedule-group-row .schedule-row-top .schedule-stage-name{margin-left:0}
+#schedule .schedule-group-row .schedule-row-dates{padding-left:0}
+#schedule .schedule-row-dates{margin-top:1px;line-height:1.25}
+#schedule .schedule-row-dates.forecast-date{margin-top:0}
+#schedule .schedule-project-row{min-height:34px;border-top-width:4px}
+#schedule .schedule-project-row .schedule-row-label{padding:3px 12px}
+#schedule .schedule-project-row [data-open-calendar-project]{min-height:28px}
+#schedule .schedule-project-row [data-open-calendar-project]>strong{font-size:13px}
+#schedule .schedule-project-row [data-open-calendar-project]>span{font-size:12px;-webkit-line-clamp:1}
+#schedule .schedule-no-actual{top:6px;left:12px}
+#schedule .schedule-actual-bar{top:8px;height:8px;background:#3a9a64;border-radius:2px}
+#schedule .schedule-forecast-bar{top:25px;height:18px}
+#schedule .schedule-bar-text{line-height:16px;height:16px}
+#schedule .schedule-bar-handle{height:20px}
+#schedule .schedule-add-forecast{top:24px;height:20px;line-height:18px}
+#schedule .schedule-submission,#schedule .schedule-submitted{top:3px;bottom:3px}
+#schedule .schedule-submitted span,#schedule .schedule-submitted b{top:auto;bottom:2px}
+.schedule-dot.actual{background:#3a9a64!important}
+#schedule .schedule-dot.hold{background:#f07c1a}
+#schedule .schedule-hold{position:absolute;top:18px;height:3px;background:#f07c1a;border-radius:2px;z-index:4;min-width:2px}
+#schedule .schedule-hold.is-open{background:repeating-linear-gradient(90deg,#f07c1a 0 6px,#f7b67c 6px 9px)}
+#schedule .schedule-hold.is-block,#schedule .schedule-hold-start.is-block{background:#c9453f}
+#schedule .schedule-hold-start{position:absolute;top:2px;bottom:2px;width:1px;background:#f07c1a;border-radius:2px;z-index:5}
+
+/* One header line: what is shown, then zoom, dates and Expand; the totals line is gone */
+#schedule .schedule-row1 .schedule-view-tools{display:flex;align-items:center;gap:6px;flex-wrap:nowrap;margin:0}
+#schedule .schedule-row1 .button{min-height:32px;height:32px;padding:4px 10px;font-size:12px}
+#schedule .schedule-row1 .schedule-window{display:flex;align-items:center;gap:5px;margin:0 2px;flex-wrap:nowrap}
+#schedule .schedule-row1 .schedule-window .datefield{width:124px;min-width:124px;flex:0 0 124px;height:32px}
+#schedule .schedule-row1 .schedule-window .datefield>input,#schedule .schedule-row1 .schedule-window input{height:32px;font-size:11px}
+#schedule .schedule-row1 #scheduleSaveState{font-size:10px;color:#438271}
+#schedule .schedule-row2[hidden]{display:none!important}
+body.page-schedule #notice{display:none!important}
+
+/* Header fits one line on a 1600 px+ screen: smaller controls, the legend sits in the calendar's corner */
+#schedule .schedule-row1{gap:5px;flex-wrap:wrap}
+#schedule .schedule-row1 .schedule-key{display:none}
+#schedule .schedule-row1 .schedule-mode-tabs button{padding:3px 8px;font-size:11px}
+#schedule .schedule-row1 select,#schedule .schedule-row1 .button{height:28px;min-height:28px;font-size:11px}
+#schedule .schedule-row1 select{padding:2px 22px 2px 7px}
+#schedule .schedule-row1 #scheduleSearch,#schedule .schedule-row1 #scheduleProject{min-width:170px;width:190px;max-width:220px}
+#schedule .schedule-row1 #scheduleTeam,#schedule .schedule-row1 #scheduleZoom{width:auto}
+#schedule .schedule-row1 .schedule-count{padding:3px 6px;font-size:10px}
+#schedule .schedule-row1 .schedule-count b{font-size:11px}
+#schedule .schedule-row1 .schedule-status-filter{gap:3px;flex-wrap:nowrap}
+#schedule .schedule-row1 .button{padding:2px 8px}
+#schedule .schedule-row1 .schedule-window .datefield{width:108px;min-width:108px;flex:0 0 108px;height:28px}
+#schedule .schedule-row1 .schedule-window .datefield>input,#schedule .schedule-row1 .schedule-window input{height:28px;font-size:11px}
+#schedule .schedule-row1 .schedule-window .datefield-text{font-size:11px}
+#schedule .schedule-corner-key{display:flex;flex-wrap:wrap;gap:2px 10px;font-size:10px;color:#6d849c;margin-top:3px}
+#schedule .schedule-corner-key>span{white-space:nowrap}
+#schedule .schedule-row1 #scheduleSaveState{display:none}
+#schedule .schedule-row1 #scheduleSearch,#schedule .schedule-row1 #scheduleProject{min-width:150px;width:160px}
+#schedule .schedule-row1 .schedule-window .datefield{width:100px;min-width:100px;flex:0 0 100px}
+#schedule .schedule-row1 .schedule-expand{width:30px;padding:0}
+#schedule .schedule-row1{gap:4px}
+#schedule .schedule-row1 .schedule-mode-tabs button{padding:3px 7px}
+#schedule .schedule-row1 #scheduleSearch,#schedule .schedule-row1 #scheduleProject{min-width:130px;width:140px}
+#schedule .schedule-row1 #scheduleSort{width:118px}
+#schedule .schedule-row1 #scheduleZoom{width:76px}
+/* Legend in the corner stays inside the 64 px header (the project below it is never covered) */
+#schedule .schedule-corner{padding:10px 14px;height:64px;box-sizing:border-box;overflow:hidden}
+#schedule .schedule-corner .schedule-corner-key{display:flex;flex-wrap:wrap;gap:3px 10px;margin-top:6px;font-size:10px;line-height:14px}
+#schedule .schedule-corner .schedule-corner-key>span{display:inline-flex;align-items:center;margin:0;font-size:10px;color:#6d849c}
+#schedule .schedule-note-date{flex:0 0 auto;font-size:11px;color:#9fb7d3;white-space:nowrap}
+/* Drag an empty part of the calendar to move it */
+#schedule .schedule-track,#schedule .schedule-axis{cursor:grab}
+#schedule.is-panning .schedule-scroll,#schedule.is-panning .schedule-track{cursor:grabbing;user-select:none}
+#schedule .schedule-forecast-bar{cursor:grab}
+/* Logged hours: a column per day, height = hours of that day (set in code) */
+#schedule .schedule-actual-day{position:absolute;background:#3a9a64;border-radius:1px 1px 0 0;z-index:3;min-width:1px}
+#schedule .schedule-actual-day:hover{background:#1f7a4f}
+#schedule .schedule-hold{top:21px;height:2px}
+#schedule .schedule-actual-bar{top:13px}
+/* Project header: dark only on the name; across the dates a light band with a dark line above it as the separator */
+#schedule .schedule-project-row{background:#e9eff6;border-top:3px solid #1f3a5c}
+#schedule .schedule-project-band{background:#e9eff6;color:#4a6584}
+#schedule .schedule-project-band .schedule-last-note{color:#1f3a5c}
+#schedule .schedule-project-band .schedule-last-note:hover{background:#d6e2ef}
+#schedule .schedule-project-band .schedule-health{box-shadow:none}
+#schedule .schedule-note-date{color:#6d849c}
+#schedule .schedule-row1 .schedule-sort-dir{width:28px;padding:0}
+#schedule .schedule-row1 .schedule-sort-dir.selected{background:#2f5d8c;color:#fff;border-color:#2f5d8c}

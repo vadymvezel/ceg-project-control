@@ -6,6 +6,23 @@ Newest first. Each entry says what changed for users, then technical notes.
 - The category of a row in a Production or Plates Excel is now always the first column, whatever its heading (CODE, FAMILY, NAME…), since each file names it differently. Only when the first column is a known one (MARK, CONTROL NO…) is a FAMILY / NAME / CATEGORY / TYPE / GROUP column used, as before.
 - Files already loaded are read again once from their stored originals on the first start of this version, so their categories follow the new rule too (each changed file is logged in Activity). Manual data is not touched.
 
+## 2026-12-13 — Calendar schedule: On hold lines, green hours, compact rows
+- When a project or a section goes on hold, the calendar draws an orange vertical line on that day and an orange line along the row until it comes back; while it is still on hold the line is dashed and runs to today. Blocked is red. Hovering shows the dates.
+- Logged hours are green and keep that colour during a hold (the hold has its own line). The legend has On hold.
+- Rows are about half as tall (name, status and hours on one line; smaller project headers), so about twice as many projects fit in the window.
+- The header is one line: view, project, team and status, then zoom, Today, dates and Expand. The totals line and the Zoho connection banner are not shown on the calendar (the Zoho badge in the top bar stays). The orange start line is 1 px.
+- The header fits one line from about 1700 px wide: smaller controls, ⤢ alone for Expand, the legend moved into the calendar's corner.
+- Projects can be sorted (All projects view), in four groups: Project (newest, number, name, team Revit then Tekla), Status (problems first, longest on hold, Erection status, Production status), Dates (finishing first by the forecast finish else the last work, started first, next submission not yet made, forecast start, latest work) and Hours (most hours, most hours in the last 4 weeks, most Erection hours, most Production hours). ⇅ turns any order round. The choice is remembered in this browser.
+- The last note in a project's band shows its date (day, month, year) before the text; the time on hover.
+- The filters (project, team, statuses, Details, zoom, the calendar's dates and the sort direction) are remembered in this browser, so they no longer reset after a reload.
+- Project details: each section shows its drawings by the PDF folders ("67/68 drawn · PDF": marks of the Zoho list whose PDF is in Drawn or a later folder) instead of the closed Zoho tasks; without a project folder it shows the tasks as before.
+- Easier scrolling: drag an empty part of the calendar to move it (up and down through the projects, left and right through the dates); Shift + mouse wheel or a sideways swipe moves the dates a week at a time; Ctrl + wheel zooms in and out.
+- A This year button shows 1 January to 31 December of the current year.
+- Sections marked Not in scope are not shown in the calendar (change the status in Project overview to bring one back).
+- A project's header is dark only over its name; across the dates it is a light band under a dark separator line, so it no longer cuts through the timeline.
+- Logged hours are drawn as one green column per day, as tall as that day's hours (8 h is low, 30 h and more is full height), so busy weeks stand out. Hover a column for the date and hours. The legend says "Hours a day".
+- Technical: `GET /api/elements?pdf=1` adds each mark's furthest PDF folder (the ~Production scan, cached a minute, read only); `pdfProgress` in `public/schedule-data.js`; `sortProjectCodes` and `calendarSorts` in `public/schedule-data.js`; `holdSpans` in `public/schedule-data.js` turns the hold periods of a row into view-clipped spans, shown once when the project and the section give the same period.
+
 ## 2026-12-13 — Vacation, Sick and Time off with the Team calendar
 - Hours typed in Vacation, Sick or Time off appear in the Team calendar as Vacation, Sick leave or Day off (note "From the timesheet"); neighbouring days are one period, over weekends and holidays. Clearing the hours takes the day out again.
 - Time off entered in the Team calendar fills 8:00 on its working days in the person's timesheet, once: a day cleared afterwards stays cleared.
