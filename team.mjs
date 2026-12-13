@@ -14,7 +14,7 @@ export function cleanBirthday(v){
 export function teamNameFor(names,myName){const key=s=>String(s||'').trim().replace(/\s+/g,' ').toLowerCase(),k=key(myName);return k?names.find(n=>key(n)===k)||null:null;}
 export function createTeamStore(store){
  const {db}=store;
- const offShape=r=>({id:r.id,person:r.person,kind:r.kind,start:r.start_day,end:r.end_day,note:r.note,version:r.version,updatedAt:r.updated_at});
+ const offShape=r=>({id:r.id,person:r.person,kind:r.kind,start:r.start_day,end:r.end_day,note:r.note,version:r.version,updatedAt:r.updated_at,origin:r.origin||''});
  const shape=r=>({id:r.id,person:r.person,code:r.code,workKey:r.work_key,start:r.start_day,end:r.end_day,load:r.load,note:r.note,check:!!r.check_flag,version:r.version,updatedAt:r.updated_at});
  const get=id=>db.get('SELECT * FROM team_assignments WHERE id=?',id),getOff=id=>db.get('SELECT * FROM team_timeoff WHERE id=?',id);
  const conflict=message=>Object.assign(Error(message),{status:409});
@@ -30,7 +30,7 @@ export function createTeamStore(store){
    return db.tx(async()=>{
     if(value.id==null){const id=await db.insert('INSERT INTO team_timeoff(person,kind,start_day,end_day,note,version,updated_at) VALUES(?,?,?,?,?,1,?)',v.person,v.kind,v.start,v.end,v.note,stamp);await store.log('live',null,'timeoff',JSON.stringify({action:'added',after:v}));return offShape(await getOff(id));}
     const old=await getOff(Number(value.id));if(!old)throw conflict('This time off was deleted in another window.');if(old.version!==value.version)throw conflict('This time off changed in another window. Reloaded the latest plan; adjust it again.');
-    await db.run('UPDATE team_timeoff SET person=?,kind=?,start_day=?,end_day=?,note=?,version=version+1,updated_at=? WHERE id=?',v.person,v.kind,v.start,v.end,v.note,stamp,old.id);await store.log('live',null,'timeoff',JSON.stringify({action:'changed',before:offShape(old),after:v}));return offShape(await getOff(old.id));
+    await db.run('UPDATE team_timeoff SET person=?,kind=?,start_day=?,end_day=?,note=?,origin=\'\',version=version+1,updated_at=? WHERE id=?',v.person,v.kind,v.start,v.end,v.note,stamp,old.id);await store.log('live',null,'timeoff',JSON.stringify({action:'changed',before:offShape(old),after:v}));return offShape(await getOff(old.id));
    });
   },
   deleteTimeOff(id,version){return db.tx(async()=>{const old=await getOff(Number(id));if(!old)return {deleted:true};if(old.version!==version)throw conflict('This time off changed in another window. Reloaded the latest plan.');await db.run('DELETE FROM team_timeoff WHERE id=?',old.id);await store.log('live',null,'timeoff',JSON.stringify({action:'removed',before:offShape(old)}));return {deleted:true};});},

@@ -69,6 +69,7 @@ export function createTimesheetPanel({root,api,toast,projects=()=>[]}){
    +(custom?`<label class="ts-set-row"><span>→ Allow time logs for</span><input type="number" min="0" max="365" data-ts-set-days value="${p.days}"> day(s) before the current day</label>`
    +`<div class="ts-set-row"><span>→ Exclude users</span><div class="ts-chips">${p.exclude.map(id=>`<span class="ts-chip">${esc(names.get(id)||id)}<button type="button" data-ts-set-unexclude="${esc(id)}" aria-label="Remove ${esc(names.get(id)||id)}">×</button></span>`).join('')}`
    +`<select data-ts-set-exclude><option value="">＋ Add a person…</option>${left.map(x=>`<option value="${esc(x.id)}">${esc(x.name)}</option>`).join('')}</select></div></div>`:'')
+   +`<b>Same person in the Team calendar</b><label class="ts-set-row"><span>CEG One = Team</span><input data-ts-set-aliases value="${esc(Object.entries(settings.aliases||{}).map(([k,v])=>k+' = '+v).join(', '))}" placeholder="OTM = OVP"></label><small class="muted">Vacation, Sick and Time off go to the Team calendar of the person with the same name or code. Write a pair here when the codes differ.</small>`
    +`<div class="ts-set-actions"><button type="button" class="primary" data-ts-set-save>Save</button><button type="button" class="button" data-ts-set-close>Close</button><small class="muted">Today and future days are always open; older days become read only.</small></div></div>`;}
  // The running timer: a chip in the head with the time so far and Stop; the left bar's Timesheet button shows it too.
  const timerChip=()=>`<span class="ts-timer"><span class="ts-dot" aria-hidden="true"></span><b data-ts-elapsed>${clock(Date.now()-new Date(timer.startedAt).getTime())}</b><span class="ts-timer-label" title="${esc(timer.label)}">${esc(timer.label)}</span><button type="button" class="button" data-ts-timer-stop>■ Stop</button></span>`;
@@ -241,7 +242,7 @@ export function createTimesheetPanel({root,api,toast,projects=()=>[]}){
   const q=s=>root.querySelectorAll(s);
   q('[data-ts-week]').forEach(b=>b.onclick=()=>{const n=Number(b.dataset.tsWeek);week=n?addDays(week,n):weekStart();picker=null;load();});
   q('[data-ts-view]').forEach(b=>b.onclick=()=>{view=b.dataset.tsView;picker=null;load();});
-  q('[data-ts-settings]').forEach(b=>b.onclick=async()=>{if(settings){settings=null;return render();}try{const d=await api('/api/timesheet/settings');settings={period:d.period,people:d.people};render();}catch(e){toast(e.message);}});
+  q('[data-ts-settings]').forEach(b=>b.onclick=async()=>{if(settings){settings=null;return render();}try{const d=await api('/api/timesheet/settings');settings={period:d.period,people:d.people,aliases:d.aliases||{}};render();}catch(e){toast(e.message);}});
   if(settings){const p=settings.period,box=root.querySelector('.ts-settings'),days=box.querySelector('[data-ts-set-days]');
    if(days)days.onchange=()=>{p.days=days.value===''?0:Number(days.value);};
    box.querySelector('[data-ts-set-mode]').onchange=e=>{p.days=e.target.value==='custom'?(p.days??3):null;render();};
@@ -249,7 +250,7 @@ export function createTimesheetPanel({root,api,toast,projects=()=>[]}){
    box.querySelector('[data-ts-set-exclude]')?.addEventListener('change',e=>{if(e.target.value){p.exclude.push(e.target.value);render();}});
    box.querySelectorAll('[data-ts-set-unexclude]').forEach(x=>x.onclick=()=>{p.exclude=p.exclude.filter(id=>id!==x.dataset.tsSetUnexclude);render();});
    box.querySelector('[data-ts-set-close]').onclick=()=>{settings=null;render();};
-   box.querySelector('[data-ts-set-save]').onclick=async()=>{if(days)p.days=Number(days.value);try{period_=await api('/api/timesheet/settings',{period:p});settings=null;toast('Timesheet settings saved');render();}catch(e){toast(e.message);}};}
+   box.querySelector('[data-ts-set-save]').onclick=async()=>{if(days)p.days=Number(days.value);try{period_=await api('/api/timesheet/settings',{period:p,aliases:box.querySelector('[data-ts-set-aliases]')?.value??null});settings=null;toast('Timesheet settings saved');render();}catch(e){toast(e.message);}};}
   if(view==='projects'){const el=root.querySelector('.ts-projects');summary??=createTimesheetSummary({api,container:()=>root.querySelector('.ts-projects'),toast});
    const showList=()=>{const list=filteredProjects(),n=root.querySelector('[data-ts-pf-count]');if(n)n.textContent=`${list.length} project${list.length===1?'':'s'}`;if(el)summary.show(list).catch(e=>toast(e.message));};showList();
    let typing=null;q('[data-ts-pf-q]').forEach(i=>i.oninput=()=>{pf.q=i.value;savePf();clearTimeout(typing);typing=setTimeout(showList,250);});

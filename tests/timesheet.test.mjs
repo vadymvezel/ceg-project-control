@@ -257,3 +257,33 @@ test('Timesheet › Projects uses the filters of Project overview',async()=>{
  const src=(await import('node:fs')).readFileSync(new URL('../public/timesheet-panel.js',import.meta.url),'utf8');
  assert.match(src,/ts\.projects\.filter/,'the filters are remembered');
 });
+
+test('Vacation, Sick and Time off: timesheet → Team calendar and back, hand entries left alone',async()=>{
+ const s=await newStore(),ts=createTimesheet(s),{createTeamStore}=await import('../team.mjs'),team=createTeamStore(s);
+ const {createPeople}=await import('../people.mjs'),me=await createPeople(s).ensure({account:'windows:ceg-ukr\\opb',name:'OPB'});
+ await team.saveTimeOff({person:'Polina Bilous',kind:'Vacation',start:'2026-01-05',end:'2026-01-05',note:''}); // the Team knows her by full name
+ const week='2026-12-07',row=async code=>(await ts.week(me.id,week)).find(r=>r.code===code);
+ const set=async(code,day,m)=>{const r=await row(code);await ts.setHours(me.id,{id:r.id,version:r.version,day,minutes:m},'OPB');};
+ // Thursday, Friday and next Monday: one period over the weekend.
+ await set('VACATION',3,480);await set('VACATION',4,480);
+ const r2=(await ts.week(me.id,'2026-12-14')).find(r=>r.code==='VACATION');await ts.setHours(me.id,{id:r2.id,version:r2.version,day:0,minutes:480},'OPB');
+ let offs=(await team.timeOff()).filter(o=>o.origin==='timesheet');
+ assert.deepEqual(offs.map(o=>[o.person,o.kind,o.start,o.end]),[['Polina Bilous','Vacation','2026-12-10','2026-12-14']],'OPB is Polina Bilous');
+ await set('SICK',1,240);assert.ok((await team.timeOff()).some(o=>o.kind==='Sick leave'&&o.start==='2026-12-08'&&o.end==='2026-12-08'));
+ await set('VACATION',3,0);
+ offs=(await team.timeOff()).filter(o=>o.kind==='Vacation'&&o.origin);assert.deepEqual(offs.map(o=>[o.start,o.end]),[['2026-12-11','2026-12-14']],'cleared day leaves the period');
+ // A hand entry: never rewritten, and it fills 8:00 on its working days once.
+ await team.saveTimeOff({person:'Polina Bilous',kind:'Day off',start:'2026-12-21',end:'2026-12-27',note:''});
+ const w=await ts.week(me.id,'2026-12-21'),t=w.find(r=>r.code==='TIMEOFF');assert.deepEqual(t.minutes,[480,480,480,480,480,0,0]);
+ await ts.setHours(me.id,{id:t.id,version:t.version,day:0,minutes:0},'OPB');
+ assert.equal((await ts.week(me.id,'2026-12-21')).find(r=>r.code==='TIMEOFF').minutes[0],0,'a cleared day is not filled again');
+ const dayoff=(await team.timeOff()).filter(o=>o.kind==='Day off');assert.deepEqual(dayoff.map(o=>[o.start,o.end,o.origin]),[['2026-12-21','2026-12-27','']],'covered by the hand entry: no copy');
+ // Nobody in the Team with that name or code: nothing is written to the calendar.
+ const x=await createPeople(s).ensure({account:'windows:ceg-ukr\\oxz',name:'OXZ'}),n=(await team.timeOff()).length;
+ const v=(await ts.week(x.id,week)).find(r=>r.code==='VACATION');await ts.setHours(x.id,{id:v.id,version:v.version,day:2,minutes:480},'OXZ');
+ assert.equal((await team.timeOff()).length,n);
+ // Same person with another code: OXZ = OPB in Settings sends OXZ's vacation to Polina Bilous.
+ assert.deepEqual(await ts.setAliases('oxz = opb','OVV'),{OXZ:'OPB'});await assert.rejects(ts.setAliases('nonsense','OVV'),e=>e.status===400);
+ const v2=(await ts.week(x.id,week)).find(r=>r.code==='VACATION');await ts.setHours(x.id,{id:v2.id,version:v2.version,day:2,minutes:480},'OXZ');
+ assert.ok((await team.timeOff()).some(o=>o.person==='Polina Bilous'&&o.start==='2026-12-09'));
+});

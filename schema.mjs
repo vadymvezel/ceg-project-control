@@ -176,7 +176,10 @@ CREATE INDEX IF NOT EXISTS timesheet_rows_week ON timesheet_rows(week,person);`}
 CREATE TABLE IF NOT EXISTS timesheet_timers(person TEXT PRIMARY KEY,row_id INTEGER NOT NULL,started_at TEXT NOT NULL);`},
  // Where a timesheet row came from: '' typed by the person, 'auto' added from the drawing PDFs (Activity).
  {id:31,name:'timesheet-origin',sql:()=>`
-ALTER TABLE timesheet_rows ADD COLUMN origin TEXT NOT NULL DEFAULT '';`}
+ALTER TABLE timesheet_rows ADD COLUMN origin TEXT NOT NULL DEFAULT '';`},
+ // Time off in the Team calendar written from the timesheet (Vacation, Sick, Time off hours): 'timesheet'; '' by hand.
+ {id:32,name:'timeoff-origin',sql:()=>`
+ALTER TABLE team_timeoff ADD COLUMN origin TEXT NOT NULL DEFAULT '';`}
 ];
 
 // Brings the database to the latest migration. Returns the ids that ran now.

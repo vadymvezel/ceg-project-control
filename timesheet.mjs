@@ -24,6 +24,53 @@ export function createTimesheet(store,{register=null}={}){
   return true;
  };
  // The person's own row, else 404; someone else's row is refused (403) unless the caller may see everyone.
+// The Team calendar and the timesheet, both ways. The calendar keeps people by their name (team_timeoff.person).
+ // · toCalendar: the days with Vacation, Sick or Time off hours become periods in the calendar (origin 'timesheet'),
+ //   neighbouring days joined over weekends and holidays; days a hand entry of the same kind already covers are left
+ //   to it. Only the calendar's 'timesheet' periods of that person are rewritten; hand entries are never touched.
+ // · fromCalendar: a hand entry in the calendar fills 8:00 on its working days of the week, once per day (a day
+ //   cleared afterwards stays cleared).
+// "Same person" in Settings: a CEG One code and the code of the Team name, when they differ (OTM = OVP).
+ const cleanAliases=text=>{const out_={};for(const line of String(text||'').split(/[\n,;]+/)){const m=line.trim().toUpperCase().match(/^([A-Z]{2,5})\s*[=→>-]+\s*([A-Z]{2,5})$/);if(m)out_[m[1]]=m[2];else if(line.trim())throw fail(400,`Write each pair as OTM = OVP: ${line.trim()}`);}return out_;};
+ const aliases=async()=>{try{return JSON.parse(await store.meta('timesheet.aliases')||'{}');}catch{return {};}};
+ const OFF_KIND={VACATION:'Vacation',SICK:'Sick leave',TIMEOFF:'Day off'};
+ // A CEG One person is often known by initials (OAA) and the Team by the full name (Oleksandr Andriienko): the same
+ // name, else the one Team name whose code (personCode) is theirs. None, or two with that code: no calendar link.
+ const teamName=async person=>{const p=await db.get('SELECT name,display_name FROM people WHERE id=?',person);if(!p)return null;
+  const names=[...new Set([...(await db.all('SELECT name FROM team_people ORDER BY name')),...(await db.all('SELECT DISTINCT person name FROM team_timeoff ORDER BY person')),...(await db.all('SELECT DISTINCT person name FROM team_assignments ORDER BY person'))].map(r=>r.name))];
+  for(const n of [p.display_name,p.name].filter(Boolean)){const same=names.find(x=>x.toLowerCase()===String(n).toLowerCase());if(same)return same;}
+  const alias=await aliases();
+  for(const n of [p.display_name,p.name].filter(Boolean)){const own=personCode(n),code=alias[own]||own,hits=names.filter(x=>personCode(x)===code);if(hits.length===1)return hits[0];}
+  return null;};
+ const holidaySet=async()=>new Set((await db.all('SELECT day FROM team_holidays ORDER BY day')).map(h=>h.day));
+ const weekday=d=>{const w=new Date(d+'T12:00:00').getDay();return w!==0&&w!==6;};
+ async function toCalendar(person){const name=await teamName(person);if(!name)return;const off=await holidaySet();
+  const rows=await db.all("SELECT code,week,minutes_json FROM timesheet_rows WHERE person=? AND code IN ('VACATION','SICK','TIMEOFF') ORDER BY week,id",person);
+  const hand=await db.all("SELECT kind,start_day,end_day FROM team_timeoff WHERE person=? AND origin='' ORDER BY start_day,id",name);
+  for(const [code,kind] of Object.entries(OFF_KIND)){
+   const covered=d=>hand.some(h=>h.kind===kind&&h.start_day<=d&&d<=h.end_day);
+   const days=[...new Set(rows.filter(r=>r.code===code).flatMap(r=>JSON.parse(r.minutes_json||'[]').map((m,i)=>m>0?addDays(r.week,i):null)).filter(d=>d&&!covered(d)))].sort();
+   const ranges=[];for(const d of days){const last=ranges.at(-1);let gap=last&&addDays(last.end,1),join=!!last;
+    while(join&&gap<d){if(weekday(gap)&&!off.has(gap))join=false;gap=addDays(gap,1);}
+    if(join)last.end=d;else ranges.push({start:d,end:d});}
+   const now_=await db.all("SELECT id,start_day,end_day FROM team_timeoff WHERE person=? AND kind=? AND origin='timesheet' ORDER BY start_day,id",name,kind);
+   if(JSON.stringify(now_.map(x=>[x.start_day,x.end_day]))===JSON.stringify(ranges.map(x=>[x.start,x.end])))continue;
+   await db.run("DELETE FROM team_timeoff WHERE person=? AND kind=? AND origin='timesheet'",name,kind);
+   for(const x of ranges)await db.run("INSERT INTO team_timeoff(person,kind,start_day,end_day,note,version,updated_at,origin) VALUES(?,?,?,?,?,1,?,'timesheet')",name,kind,x.start,x.end,'From the timesheet',now());
+   await store.log('live',null,'timeoff',JSON.stringify({action:'timesheet',after:{person:name,kind,start:ranges[0]?.start||'',end:ranges.at(-1)?.end||'',note:`From the timesheet: ${ranges.map(x=>x.start===x.end?x.start:x.start+' – '+x.end).join(', ')||'removed'}`}}));}
+ }
+ async function fromCalendar(person,week){const name=await teamName(person);if(!name)return;const end=addDays(week,6);
+  const hand=await db.all("SELECT id,kind,start_day,end_day FROM team_timeoff WHERE person=? AND origin='' AND start_day<=? AND end_day>=? ORDER BY start_day,id",name,end,week);if(!hand.length)return;
+  const key='timesheet.calendar.'+person;let done;try{done=new Set(JSON.parse(await store.meta(key)||'[]'));}catch{done=new Set();}
+  const off=await holidaySet(),code=Object.fromEntries(Object.entries(OFF_KIND).map(([c,k])=>[k,c]));let changed=false;
+  await db.tx(async()=>{for(const h of hand){if(!code[h.kind])continue;
+   const r=await db.get(`SELECT ${COLS} FROM timesheet_rows WHERE person=? AND week=? AND code=? AND mark='' ORDER BY id`,person,week,code[h.kind]);if(!r)continue;
+   const m=out(r).minutes;let fill=false;
+   for(let i=0;i<7;i++){const d=addDays(week,i),k=h.id+':'+d;if(d<h.start_day||d>h.end_day||!weekday(d)||off.has(d)||done.has(k))continue;done.add(k);changed=true;if(!m[i]){m[i]=480;fill=true;}}
+   if(fill){await db.run('UPDATE timesheet_rows SET minutes_json=?,updated_at=?,updated_by=?,version=version+1 WHERE id=?',JSON.stringify(m),now(),'calendar',r.id);
+    await store.log('live',null,'timesheet',`Team calendar → timesheet of ${person}, week ${week}: ${h.kind} ${h.start_day} – ${h.end_day}`);}}
+   if(changed)await store.setMeta(key,JSON.stringify([...done].slice(-500)));});
+ }
  const mine=async(id,person,version)=>{const r=await one(id);if(!r)throw fail(404,'This row is no longer in the timesheet. Reload.');
   if(r.person!==person)throw fail(403,'This is not your timesheet.');if(version!=null&&Number(version)!==Number(r.version))throw fail(409,'This row was changed a moment ago (in another window?). Reload and try again.');return r;};
  const api={
@@ -32,6 +79,7 @@ export function createTimesheet(store,{register=null}={}){
    const have=new Set((await db.all("SELECT code FROM timesheet_rows WHERE person=? AND week=? AND mark='' AND category=''",person,week)).map(r=>r.code));
    const missing=[...FIXED,OTHERS].filter(f=>!have.has(f.code));
    if(missing.length)await db.tx(async()=>{for(const f of missing)await insert(person,week,{...f,source:'',reason:''},person);});
+   await fromCalendar(person,week);
    return (await db.all(`SELECT ${COLS} FROM timesheet_rows WHERE person=? AND week=? ORDER BY position,id`,person,week)).map(out);
   },
   // Everyone's rows of a week (administrator).
@@ -42,6 +90,8 @@ export function createTimesheet(store,{register=null}={}){
     if(added)await store.log('live',clean[0].code,'timesheet',`${by} added ${added} row${added>1?'s':''} to the timesheet of week ${week}: ${clean.slice(0,5).map(label).join('; ')}${clean.length>5?' …':''}`);
     return {added};});
   },
+  // Vacation, Sick and Time off hours go to the Team calendar (see toCalendar).
+  syncCalendar:person=>db.tx(()=>toCalendar(String(person))),
   async setHours(person,{id,version,day,minutes},by){day=Number(day);minutes=Math.round(Number(minutes));
    if(!(day>=0&&day<7))throw fail(400,'Unknown day');if(!(minutes>=0&&minutes<=24*60))throw fail(400,'A day has at most 24 hours');
    const period=await api.period();
@@ -50,6 +100,7 @@ export function createTimesheet(store,{register=null}={}){
     m[day]=minutes;
     await db.run('UPDATE timesheet_rows SET minutes_json=?,updated_at=?,updated_by=?,version=version+1 WHERE id=?',JSON.stringify(m),now(),String(by||''),r.id);
     await store.log('live',isSpecial(r.code)?null:r.code,'timesheet',`${by} timesheet ${addDays(r.week,day)} · ${label(r)}: ${formatHours(before)||'0'} → ${formatHours(minutes)||'0'}`);
+    if(OFF_KIND[r.code])await toCalendar(String(person));
     return out(await one(r.id));});
   },
   // The reminder: the last working day has less than 7 hours (work, vacation, sick, time off and others together).
@@ -180,6 +231,9 @@ export function createTimesheet(store,{register=null}={}){
    const changes=(await db.all("SELECT at,message,actor FROM events WHERE code=? AND kind='timesheet' AND message LIKE ? ORDER BY id DESC LIMIT 300",code,`%${category}%`)).filter(e=>hit(String(e.message))).slice(0,100).map(e=>({at:e.at,text:e.message}));
    return {code,category,mark,days,changes,total:days.reduce((a,d)=>a+d.minutes,0)};
   },
+  aliases,
+  async setAliases(text,by){const a=cleanAliases(text);await store.setMeta('timesheet.aliases',JSON.stringify(a));
+   await store.log('live',null,'timesheet',`${by} timesheet: same person in the Team calendar ${Object.entries(a).map(([k,v])=>k+' = '+v).join(', ')||'none'}`);return a;},
   // The time log period (see dayClosed): kept in meta, set by the administrator.
   async period(){try{return cleanPeriod(JSON.parse(await store.meta('timesheet.period')||'{}'));}catch{return cleanPeriod({});}},
   async setPeriod(value,by){const p=cleanPeriod(value);await store.setMeta('timesheet.period',JSON.stringify(p));

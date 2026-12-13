@@ -2,6 +2,12 @@
 
 Newest first. Each entry says what changed for users, then technical notes.
 
+## 2026-12-13 — Vacation, Sick and Time off with the Team calendar
+- Hours typed in Vacation, Sick or Time off appear in the Team calendar as Vacation, Sick leave or Day off (note "From the timesheet"); neighbouring days are one period, over weekends and holidays. Clearing the hours takes the day out again.
+- Time off entered in the Team calendar fills 8:00 on its working days in the person's timesheet, once: a day cleared afterwards stays cleared.
+- Hand entries in the calendar are never rewritten; days they cover get no copy. A period from the timesheet that is edited in the calendar becomes a hand entry.
+- The person is found in the Team by the same name, else by code (OPB is Polina Bilous) when only one Team name has it; when the codes differ, the administrator writes the pair in Timesheet › ⚙ Settings › Same person in the Team calendar (for example OTM = OVP); someone with no match gets no calendar link. Technical: migration 32 adds `team_timeoff.origin`.
+
 ## 2026-12-13 — Timesheet › Projects: filters
 - Timesheet › Projects has the filters of Project overview in its header: search, team (Revit / Tekla), status (one or several) and sort, with Clear filters and the number of projects. They are remembered in this browser.
 

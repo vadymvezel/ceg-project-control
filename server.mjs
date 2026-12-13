@@ -267,7 +267,7 @@ async function route(req,res,u,mode,user){
    const me=await personOf(user),admin=!user||user.role==='Admin',route=u.pathname.slice('/api/timesheet'.length),week=u.searchParams.get('week')||weekStart();
    if(req.method==='GET'){
     if(route==='')return send(res,200,(async()=>({week,person:me.id,admin,rows:await timesheet.week(me.id,week),myProjects:await chat.projectsOf(me.id),timer:await timesheet.timer(me.id),period:await timesheet.period()}))());
-    if(route==='/settings')return send(res,200,(async()=>({period:await timesheet.period(),people:admin?await store.db.all('SELECT id,name FROM people ORDER BY name,id'):[]}))());
+    if(route==='/settings')return send(res,200,(async()=>({period:await timesheet.period(),aliases:admin?await timesheet.aliases():{},people:admin?await store.db.all('SELECT id,name FROM people ORDER BY name,id'):[]}))());
     if(route==='/timer')return send(res,200,(async()=>({timer:await timesheet.timer(me.id),remind:await timesheet.remind(me.id,{notices,holidays:(await teamStore.holidays()).map(h=>h.day)})}))());
     if(route==='/marks'){const code=u.searchParams.get('code');await knownProject(mode,code);return send(res,200,timesheet.marks(mode,code,me.id));}
     if(route==='/history'){if(!admin)return send(res,403,{error:'Only the administrator sees the history'});return send(res,200,timesheet.history(u.searchParams.get('code'),u.searchParams.get('category'),u.searchParams.get('mark')));}
@@ -286,7 +286,7 @@ async function route(req,res,u,mode,user){
     if(route==='/hours')return send(res,200,timesheet.setHours(me.id,b,by));
     if(route==='/remove')return send(res,200,timesheet.remove(me.id,b,by));
     if(route==='/copy')return send(res,200,timesheet.copyLast(me.id,b.week,by));
-    if(route==='/settings'){if(!admin)return send(res,403,{error:'Only the administrator changes the timesheet settings.'});return send(res,200,timesheet.setPeriod(b.period,by));}
+    if(route==='/settings'){if(!admin)return send(res,403,{error:'Only the administrator changes the timesheet settings.'});return send(res,200,(async()=>{if(b.aliases!=null)await timesheet.setAliases(b.aliases,by);return timesheet.setPeriod(b.period,by);})());}
     if(route==='/work')return send(res,200,timesheet.changeWork(me.id,b,by));
     if(route==='/timer/start')return send(res,200,timesheet.startTimer(me.id,b,by));
     if(route==='/timer/stop')return send(res,200,timesheet.stopTimer(me.id,by));
