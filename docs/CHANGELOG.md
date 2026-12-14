@@ -2,6 +2,10 @@
 
 Newest first. Each entry says what changed for users, then technical notes.
 
+## 2026-12-14 — Timesheet: pause the timer
+- The timer has **⏸ Pause** (in the chip at the top and on the row) and **▶ Go on**. The paused time is not counted; Stop adds what ran, all runs together, to the day the timer was first started. A paused timer is amber, without the pulse, also on the Timesheet button of the left bar. Pause and go on are in the events log.
+- Technical: migration 33 adds `run_at`, `paused_at` and `banked_ms` to `timesheet_timers`; `POST /api/timesheet/timer/pause` and `/timer/resume`.
+
 ## 2026-12-14 — Timesheet: a Drawing row when a mark is assigned
 - When someone is chosen as **Modeller** of a mark in the element list, that person gets a Drawing row for the mark in the week it was assigned, marked «assigned», with no hours: they type them. One row per mark, however many control numbers it has. Plates (marks of the Plates Excel) give one Drawing row on **Plates**, without marks, however many plates are assigned; it goes (if it has no hours) only when the person has no plate of the project left.
 - When the mark is given to someone else (and the person has none of its control numbers left), their «assigned» rows that still have no hours go away; rows with hours stay. Every addition and removal is in the events log.

@@ -331,3 +331,21 @@ test('plates assigned as modeller: one Drawing row on Plates without marks, gone
  await assign('obb','PL-2');
  assert.deepEqual(await ts.autoFromAssignment('26545',{to:'obb',changed:[{key:'mark:PL-2',mark:'PL-2',before:'oaa'}]},{rows,plates,at}),{added:0,removed:1},'no plate left for oaa');
 });
+
+test('timer pause: the paused time is not counted; go on adds to what ran before',async()=>{
+ const s=await newStore(),ts=createTimesheet(s),week=weekStart(),ago=m=>new Date(Date.now()-m*60000).toISOString();
+ await ts.add('ovv',week,[{code:'26545',category:'PRODUCTION-TEE',work:'DRAWING',mark:'T-1'}],'OVV');
+ const [a]=(await ts.week('ovv',week)).filter(r=>r.mark);
+ await ts.startTimer('ovv',{id:a.id},'OVV');await assert.rejects(ts.pauseTimer('obb','OBB'),/No timer/);
+ await s.db.run('UPDATE timesheet_timers SET started_at=? WHERE person=?',ago(120),'ovv');
+ let t=await ts.pauseTimer('ovv','OVV');assert.equal(t.paused,true);assert.ok(Math.abs(t.elapsedMs/60000-120)<1,'2:00 ran');
+ assert.equal((await ts.pauseTimer('ovv','OVV')).paused,true,'pausing twice changes nothing');
+ // Paused for an hour: the banked time stays 2:00.
+ await s.db.run('UPDATE timesheet_timers SET paused_at=? WHERE person=?',ago(60),'ovv');
+ t=await ts.timer('ovv');assert.ok(Math.abs(t.elapsedMs/60000-120)<1);
+ t=await ts.resumeTimer('ovv','OVV');assert.equal(t.paused,false);
+ await s.db.run('UPDATE timesheet_timers SET run_at=? WHERE person=?',ago(30),'ovv');
+ const stopped=await ts.stopTimer('ovv','OVV'),day=(new Date(Date.now()-120*60000).getDay()+6)%7;
+ assert.ok(stopped.added>=149&&stopped.added<=151,'2:00 + 0:30, not the hour paused');assert.equal(stopped.row.minutes[day],stopped.added,'on the day it was first started');
+ assert.equal((await s.db.all("SELECT message FROM events WHERE message LIKE '%paused the timer%' OR message LIKE '%went on with the timer%'")).length,2);
+});

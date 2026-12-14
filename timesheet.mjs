@@ -8,6 +8,9 @@ import {writeWorkbook} from './xlsx.mjs';
 
 const fail=(status,message)=>Object.assign(Error(message),{status});
 const COLS='id,person,week,code,category,work,mark,source,reason,minutes_json,position,created_at,updated_at,version,origin';
+const TIMER='person,row_id,started_at,run_at,paused_at,banked_ms';
+// The time a timer has counted: what it ran before a pause, plus the current run unless it is paused.
+const elapsed=(t,at=Date.now())=>Number(t.banked_ms||0)+(t.paused_at?0:Math.max(0,at-new Date(t.run_at||t.started_at).getTime()));
 
 export function createTimesheet(store,{register=null}={}){
  const {db}=store,now=()=>new Date().toISOString();
@@ -267,9 +270,24 @@ export function createTimesheet(store,{register=null}={}){
   async setPeriod(value,by){const p=cleanPeriod(value);await store.setMeta('timesheet.period',JSON.stringify(p));
    await store.log('live',null,'timesheet',`${by} timesheet period: ${p.days==null?'no limit':`last ${p.days} day(s)`}${p.applyOnEdit?', also for changes':''}${p.exclude.length?`, not for ${p.exclude.join(', ')}`:''}`);return p;},
   // The timer: one per person, on a row of this week. It runs on the server, so it goes on with the tab or browser
-  // closed; stopping it adds the minutes to the row's day it was started on.
-  async timer(person){const t=await db.get('SELECT person,row_id,started_at FROM timesheet_timers WHERE person=?',String(person));if(!t)return null;
-   const r=await one(t.row_id);return {rowId:Number(t.row_id),startedAt:t.started_at,label:r?label(r):'(removed row)',code:r?.code||''};},
+  // closed; it can be paused and go on again (the paused time is not counted); stopping it adds the minutes to the
+  // row's day it was first started on.
+  async timer(person){const t=await db.get(`SELECT ${TIMER} FROM timesheet_timers WHERE person=?`,String(person));if(!t)return null;
+   const r=await one(t.row_id);return {rowId:Number(t.row_id),startedAt:t.started_at,runAt:t.run_at||t.started_at,paused:!!t.paused_at,bankedMs:Number(t.banked_ms||0),elapsedMs:elapsed(t),label:r?label(r):'(removed row)',code:r?.code||''};},
+  async pauseTimer(person,by){
+   return db.tx(async()=>{const t=await db.get(`SELECT ${TIMER} FROM timesheet_timers WHERE person=?`,String(person));if(!t)throw fail(400,'No timer is running');
+    if(t.paused_at)return api.timer(person);
+    await db.run('UPDATE timesheet_timers SET paused_at=?,banked_ms=? WHERE person=?',now(),elapsed(t),String(person));
+    const r=await one(t.row_id);await store.log('live',r&&!isSpecial(r.code)?r.code:null,'timesheet',`${by} paused the timer${r?' on '+label(r):''}`);
+    return api.timer(person);});
+  },
+  async resumeTimer(person,by){
+   return db.tx(async()=>{const t=await db.get(`SELECT ${TIMER} FROM timesheet_timers WHERE person=?`,String(person));if(!t)throw fail(400,'No timer is running');
+    if(!t.paused_at)return api.timer(person);
+    await db.run('UPDATE timesheet_timers SET run_at=?,paused_at=NULL WHERE person=?',now(),String(person));
+    const r=await one(t.row_id);await store.log('live',r&&!isSpecial(r.code)?r.code:null,'timesheet',`${by} went on with the timer${r?' on '+label(r):''}`);
+    return api.timer(person);});
+  },
   async startTimer(person,{id},by){
    return db.tx(async()=>{const r=await mine(id,String(person),null);
     if(r.week!==weekStart())throw fail(400,'The timer runs on a row of this week');
@@ -279,10 +297,10 @@ export function createTimesheet(store,{register=null}={}){
     return api.timer(person);});
   },
   async stopTimer(person,by){
-   return db.tx(async()=>{const t=await db.get('SELECT person,row_id,started_at FROM timesheet_timers WHERE person=?',String(person));if(!t)throw fail(400,'No timer is running');
+   return db.tx(async()=>{const t=await db.get(`SELECT ${TIMER} FROM timesheet_timers WHERE person=?`,String(person));if(!t)throw fail(400,'No timer is running');
     await db.run('DELETE FROM timesheet_timers WHERE person=?',String(person));
     const r=await one(t.row_id);if(!r)return {added:0};
-    const start=new Date(t.started_at),day=(start.getDay()+6)%7,m=out(r).minutes,elapsed=Math.max(1,Math.round((Date.now()-start.getTime())/60000)),added=Math.min(elapsed,24*60-m[day]);
+    const start=new Date(t.started_at),day=(start.getDay()+6)%7,m=out(r).minutes,added=Math.min(Math.max(1,Math.round(elapsed(t)/60000)),24*60-m[day]);
     m[day]+=added;await db.run('UPDATE timesheet_rows SET minutes_json=?,updated_at=?,updated_by=?,version=version+1 WHERE id=?',JSON.stringify(m),now(),String(by||''),r.id);
     await store.log('live',isSpecial(r.code)?null:r.code,'timesheet',`${by} stopped the timer on ${label(r)}: +${formatHours(added)} on ${addDays(r.week,day)}`);
     return {added,row:out(await one(r.id))};});

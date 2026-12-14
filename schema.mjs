@@ -179,7 +179,13 @@ CREATE TABLE IF NOT EXISTS timesheet_timers(person TEXT PRIMARY KEY,row_id INTEG
 ALTER TABLE timesheet_rows ADD COLUMN origin TEXT NOT NULL DEFAULT '';`},
  // Time off in the Team calendar written from the timesheet (Vacation, Sick, Time off hours): 'timesheet'; '' by hand.
  {id:32,name:'timeoff-origin',sql:()=>`
-ALTER TABLE team_timeoff ADD COLUMN origin TEXT NOT NULL DEFAULT '';`}
+ALTER TABLE team_timeoff ADD COLUMN origin TEXT NOT NULL DEFAULT '';`},
+ // A paused timer: run_at is when it last went on, paused_at when it was paused (NULL while running), banked_ms the
+ // time it ran before. started_at stays the first start (the day the time goes to).
+ {id:33,name:'timesheet-timer-pause',sql:()=>`
+ALTER TABLE timesheet_timers ADD COLUMN run_at TEXT;
+ALTER TABLE timesheet_timers ADD COLUMN paused_at TEXT;
+ALTER TABLE timesheet_timers ADD COLUMN banked_ms INTEGER NOT NULL DEFAULT 0;`}
 ];
 
 // Brings the database to the latest migration. Returns the ids that ran now.
