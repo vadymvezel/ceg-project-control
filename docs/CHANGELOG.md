@@ -2,6 +2,11 @@
 
 Newest first. Each entry says what changed for users, then technical notes.
 
+## 2026-12-14 — Timesheet: Revit support from REVIT_Assemblies
+- Any file that appears or is saved again in a project's REVIT MODEL\REVIT_Assemblies folder (the Revit assembly families, their backups too) gives whoever saved it (the Windows owner) a row **Erection · Details · Revit support** in the week it was saved, marked «auto», without hours: they type them. One row per person and week.
+- The files already in the folder are not counted: the first look only remembers them. They also appear in Activity (category Revit assemblies).
+- Technical: `elementFiles.assemblyFolder()`; Activity's watched folders (`WATCHED` in `activity.mjs`: plates and assemblies), `drawing_seen` rows `assemblies:<path>`, meta `activity.assemblies.<code>`.
+
 ## 2026-12-14 — Timesheet: hours on Plates from the plates folder
 - Any file that appears in a project's ~Production\~Plates folder (or is saved again there) now gives whoever saved it (the Windows owner of the file) a Drawing row on **Plates** in the week it was saved, marked «auto», without hours: they type them. A changed file gives an Update row. One row per person and week, however many plates.
 - The plates already in the folder are not counted: the first look only remembers them. Plate files also appear in Activity (category Plates).

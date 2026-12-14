@@ -79,3 +79,15 @@ test('the plates folder: any file new or changed is an event with who saved it; 
  got.length=0;assert.equal((await a.scan('26545')).events,0,'nothing changed');
  assert.equal((await s.db.all("SELECT path FROM drawing_seen WHERE code='26545' AND path LIKE 'plates:%' ORDER BY path")).length,2,'the drawings scan does not remove them');
 });
+
+test('REVIT_Assemblies is watched like the plates folder, with a baseline of its own',async()=>{
+ const s=await newStore(),reg=()=>({file:{id:1},drawings:{available:true},rows:[]});
+ await s.db.run("INSERT INTO element_files(code,kind,name,size,sha256,data,rows_json,row_count,columns_json,summary_json,status,uploaded_by,uploaded_at,version) VALUES('26545','production','p.xlsx',1,'x','','[]',0,'[]','{}','active',?,?,1)",'you','2026-12-01T00:00:00Z');
+ let asm=[{path:'REVIT MODEL/REVIT_Assemblies/(a)_ABC_PB-05.rfa',name:'(a)_ABC_PB-05.rfa',size:10,modified:'2026-12-01T10:00:00.000Z',savedBy:{login:'OAA',id:'oaa'}}];
+ const got=[];const a=createActivity({store:s,elementFiles:{register:async()=>reg(),assemblyFolder:async()=>({available:true,folder:'REVIT MODEL/REVIT_Assemblies',files:asm})},catalog:async()=>[['26545','Samsung']],
+  whoDrew:async()=>new Map(),checkerName:async c=>c,onEvents:async(code,ev)=>got.push(...ev)});
+ await a.scan('26545');assert.equal(got.length,0,'baseline');
+ asm=[...asm,{path:'REVIT MODEL/REVIT_Assemblies/(a)_ABC_PB-06.0001.rfa',name:'(a)_ABC_PB-06.0001.rfa',size:3,modified:new Date().toISOString(),savedBy:{login:'OAA',id:'oaa'}}];
+ assert.equal((await a.scan('26545')).events,1);
+ assert.deepEqual(got.map(e=>[e.mark,e.kind,e.folder,e.category]),[['(a)_ABC_PB-06.0001','new','assemblies','Revit assemblies']]);
+});

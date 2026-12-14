@@ -55,23 +55,26 @@ export function drawersByMark(tasks,logs,mapping={},checking=false){
 // onEvents(code,events,register): after new events are saved (Timesheet adds its rows from them).
 export function createActivity({store,elementFiles,catalog,whoDrew,checkerName,onEvents=null,everyMs=10*60000}){
  const {db}=store,lastScan=new Map();let running=null;
- const baselineKey=code=>'activity.baseline.'+code,platesKey=code=>'activity.plates.'+code;
- // The plates folder (~Production\~Plates): any file, new or changed, is an event (category Plates, the file name as
- // its mark) with who saved it. Kept in drawing_seen as "plates:<path>". The first look is the baseline (no events),
- // so the plates already there do not all come up as new.
- async function scanPlates(code){
-  if(!elementFiles.plateFolder)return [];const pf=await elementFiles.plateFolder(code);if(!pf.available||!pf.folder)return [];
-  const now=new Date().toISOString();
+ const baselineKey=code=>'activity.baseline.'+code;
+ // Watched folders: any file, new or changed, is an event (the file name as its mark) with who saved it, kept in
+ // drawing_seen as "<key>:<path>" apart from the drawings. The first look at a folder is its baseline (no events), so
+ // what is already there does not all come up as new. folder: the event's e.folder, read by the timesheet.
+ // · plates: ~Production\~Plates (since 14 Dec 2026) → Plates rows.
+ // · assemblies: REVIT MODEL\REVIT_Assemblies (since 14 Dec 2026) → Erection · Details · Revit support rows.
+ const WATCHED=[{key:'plates',meta:'activity.plates.',category:'Plates',list:'plateFolder'},{key:'assemblies',meta:'activity.assemblies.',category:'Revit assemblies',list:'assemblyFolder'}];
+ async function scanFolder(code,w){
+  if(!elementFiles[w.list])return [];const pf=await elementFiles[w.list](code);if(!pf.available||!pf.folder)return [];
+  const now=new Date().toISOString(),prefix=w.key+':';
   return db.tx(async()=>{
-   const previous=new Map((await db.all("SELECT path,size,modified FROM drawing_seen WHERE code=? AND path LIKE 'plates:%' ORDER BY path",code)).map(p=>[p.path,p]));
-   const first=!(await store.meta(platesKey(code))),events=[],keep=new Set();
-   for(const f of pf.files){const path='plates:'+f.path,p=previous.get(path),mark=f.name.replace(/\.[^.]+$/,'');keep.add(path);
+   const previous=new Map((await db.all("SELECT path,size,modified FROM drawing_seen WHERE code=? AND path LIKE ? ORDER BY path",code,prefix+'%')).map(p=>[p.path,p]));
+   const first=!(await store.meta(w.meta+code)),events=[],keep=new Set();
+   for(const f of pf.files){const path=prefix+f.path,p=previous.get(path),mark=f.name.replace(/\.[^.]+$/,'');keep.add(path);
     const kind=!p?'new':Number(p.size)!==Number(f.size||0)||String(p.modified||'')!==String(f.modified||'')?'updated':'';
-    if(kind&&!first){const e={mark,category:'Plates',kind,path:f.path,checker:'',at:f.modified||now,plate:true,savedBy:f.savedBy||null};
+    if(kind&&!first){const e={mark,category:w.category,kind,path:f.path,checker:'',at:f.modified||now,folder:w.key,plate:w.key==='plates',savedBy:f.savedBy||null};
      await db.insert('INSERT INTO drawing_events(code,mark,category,kind,path,checker,at,detected_at) VALUES(?,?,?,?,?,?,?,?)',code,e.mark,e.category,e.kind,e.path,'',e.at,now);events.push(e);}
-    await db.run('INSERT INTO drawing_seen(code,path,mark,status,size,modified,seen_at) VALUES(?,?,?,?,?,?,?) ON CONFLICT(code,path) DO UPDATE SET mark=excluded.mark,status=excluded.status,size=excluded.size,modified=excluded.modified,seen_at=excluded.seen_at',code,path,mark,'plate',f.size||0,f.modified,now);}
+    await db.run('INSERT INTO drawing_seen(code,path,mark,status,size,modified,seen_at) VALUES(?,?,?,?,?,?,?) ON CONFLICT(code,path) DO UPDATE SET mark=excluded.mark,status=excluded.status,size=excluded.size,modified=excluded.modified,seen_at=excluded.seen_at',code,path,mark,w.key,f.size||0,f.modified,now);}
    for(const p of previous.keys())if(!keep.has(p))await db.run('DELETE FROM drawing_seen WHERE code=? AND path=?',code,p);
-   if(first)await store.setMeta(platesKey(code),now);
+   if(first)await store.setMeta(w.meta+code,now);
    return events;});
  }
  // Looks at one project's folder and records what changed. Skips projects without a Production Excel or folder.
@@ -83,7 +86,7 @@ export function createActivity({store,elementFiles,catalog,whoDrew,checkerName,o
    for(const l of r.pdf.locations)current.push({path:l.path,mark:r.mark,category:r.category||'',status:l.status,size:l.size||0,modified:l.modified||null,checker:l.checker||''});}
   const now=new Date().toISOString();
   const result=await db.tx(async()=>{
-   const previous=await db.all("SELECT path,mark,status,size,modified FROM drawing_seen WHERE code=? AND path NOT LIKE 'plates:%' ORDER BY path",code);
+   const previous=await db.all("SELECT path,mark,status,size,modified FROM drawing_seen WHERE code=? AND path NOT LIKE 'plates:%' AND path NOT LIKE 'assemblies:%' ORDER BY path",code);
    const first=!(await store.meta(baselineKey(code)));
    const events=first?[]:diffDrawings(previous,current,now);
    for(const e of events)await db.insert('INSERT INTO drawing_events(code,mark,category,kind,path,checker,at,detected_at) VALUES(?,?,?,?,?,?,?,?)',code,e.mark,e.category,e.kind,e.path,e.checker,e.at,now);
@@ -93,8 +96,8 @@ export function createActivity({store,elementFiles,catalog,whoDrew,checkerName,o
    if(first)await store.setMeta(baselineKey(code),now);
    return {code,baseline:first,events,files:current.length};
   });
-  const plates=await scanPlates(code).catch(e=>{console.error('Activity › plates of '+code+':',e.message);return [];});
-  const all=[...result.events,...plates];
+  const all=[...result.events];
+  for(const w of WATCHED)all.push(...await scanFolder(code,w).catch(e=>{console.error('Activity › '+w.key+' of '+code+':',e.message);return [];}));
   if(onEvents&&all.length)try{await onEvents(code,all,reg);}catch(e){console.error('Activity → timesheet:',e.message);}
   return {...result,events:all.length};
  }

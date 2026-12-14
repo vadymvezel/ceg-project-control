@@ -365,3 +365,10 @@ test('a file in the plates folder: a Plates row without marks for whoever saved 
  assert.deepEqual((await ts.week('oaa','2026-12-14')).filter(r=>r.code==='26545').map(r=>[r.category,r.work,r.mark,r.origin]),[['PRODUCTION-PLATES','DRAWING','','auto']]);
  assert.deepEqual((await ts.week('obb','2026-12-14')).filter(r=>r.code==='26545').map(r=>[r.category,r.mark]),[['PRODUCTION-PLATES','']]);
 });
+
+test('a file saved in REVIT_Assemblies: Revit support on Erection · Details for whoever saved it',async()=>{
+ const s=await newStore(),ts=createTimesheet(s),at='2026-12-15T10:00:00.000Z';
+ const ev=[{mark:'A1',kind:'new',at,folder:'assemblies',savedBy:{login:'OAA',id:'oaa'}},{mark:'A1',kind:'updated',at,folder:'assemblies',savedBy:{login:'OAA',id:'oaa'}}];
+ assert.deepEqual(await ts.autoFromDrawings('26545',ev,{rows:[]}),{added:1},'one row however many files');
+ assert.deepEqual((await ts.week('oaa','2026-12-14')).filter(r=>r.code==='26545').map(r=>[r.category,r.work,r.mark,r.origin]),[['ERECTION-DETAILS','REVIT SUPPORT','','auto']]);
+});

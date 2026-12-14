@@ -170,13 +170,15 @@ export function createTimesheet(store,{register=null}={}){
   // a row removed by the person comes back only with a new event. personOf(login or initials) → person id or null.
   async autoFromDrawings(code,events,reg,{personByLogin=async()=>null,personByHandle=async()=>null}={}){
    const rows=new Map();for(const r of reg?.rows||[])if(r.mark&&!rows.has(r.mark))rows.set(r.mark,r);let added=0;
-   // A file in ~Production\~Plates (e.plate, any file): one row on Plates without marks for whoever saved it (e.savedBy).
-   for(const e of events||[]){const plate=!!e.plate,r=plate?null:rows.get(e.mark);const work={new:'DRAWING',updated:'UPDATE',checked:'CHECK'}[e.kind];if(!work)continue;
+   // A file in a watched folder (e.folder, any file), for whoever saved it (e.savedBy), one row without marks:
+   // ~Plates → Drawing (Update when changed) on Plates; REVIT_Assemblies → Revit support on Erection · Details.
+   for(const e of events||[]){const plate=e.folder==='plates'||!!e.plate,asm=e.folder==='assemblies',r=plate||asm?null:rows.get(e.mark);
+    const work=asm?(e.kind==='checked'?null:'REVIT SUPPORT'):{new:'DRAWING',updated:'UPDATE',checked:'CHECK'}[e.kind];if(!work)continue;
     let person=null;
     if(e.kind==='checked')person=e.checker?await personByHandle(e.checker):null;
-    else{const by=plate?e.savedBy:r?.pdf?.drawnBy;person=by?.id||(by?.login?await personByLogin(by.login):null);}
+    else{const by=plate||asm?e.savedBy:r?.pdf?.drawnBy;person=by?.id||(by?.login?await personByLogin(by.login):null);}
     if(!person)continue;
-    const category=plate?'PRODUCTION-PLATES':'PRODUCTION-'+String(e.category||r?.category||'OTHER').trim().toUpperCase(),mark=plate?'':e.mark,day=new Date(e.at||Date.now()),week=weekStart(day);
+    const category=asm?'ERECTION-DETAILS':plate?'PRODUCTION-PLATES':'PRODUCTION-'+String(e.category||r?.category||'OTHER').trim().toUpperCase(),mark=plate||asm?'':e.mark,day=new Date(e.at||Date.now()),week=weekStart(day);
     if(await insert(String(person),week,{code,category,work,mark,source:'',reason:'',origin:'auto'},'CEG One')){added++;
      await store.log('live',code,'timesheet',`CEG One timesheet ${week} · ${code} ${category} ${work} ${e.mark}: added for ${person} from the PDF (${e.kind})`);}
     // The same row already there from the assignment: it now comes from the PDF too (marked auto, hours kept).
