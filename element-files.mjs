@@ -165,10 +165,10 @@ export function createElementFiles(store,{projectsRoot=process.env.CEG_DRAWINGS_
   // saved it (the Windows owner) as {login, id, name}. The timesheet gives them rows (activity.mjs → timesheet.mjs).
   // · plateFolder: the plates folder of ~Production (~Plates, Plates, 10-Plates).
   // · assemblyFolder: REVIT MODEL\REVIT_Assemblies of the project folder (the Revit assembly families).
-  async plateFolder(code){const d=await api.drawings(code);if(!d.available)return {available:false,folder:null,files:[]};
-   let top=null;try{top=(await readdir(d.dir,{withFileTypes:true})).find(e=>e.isDirectory()&&/plates?$/i.test(e.name.replace(/[^A-Za-z]+$/,'')))?.name||null;}catch{}
+  async plateFolder(code){let dir=null;try{dir=await productionFolder(await roots(),code);}catch{}if(!dir)return {available:false,folder:null,files:[]};
+   let top=null;try{top=(await readdir(dir,{withFileTypes:true})).find(e=>e.isDirectory()&&/plates?$/i.test(e.name.replace(/[^A-Za-z]+$/,'')))?.name||null;}catch{}
    if(!top)return {available:true,folder:null,files:[]};
-   return {available:true,folder:top,files:await folderFiles(join(d.dir,top),[top])};},
+   return {available:true,folder:top,files:await folderFiles(join(dir,top),[top])};},
   async assemblyFolder(code){const where=await roots();let dir=null;try{dir=await projectFolder(where,code);}catch{}
    if(!dir)return {available:false,folder:null,files:[]};
    const sub=['REVIT MODEL','REVIT_Assemblies'];try{await stat(join(dir,...sub));}catch{return {available:true,folder:null,files:[]};}

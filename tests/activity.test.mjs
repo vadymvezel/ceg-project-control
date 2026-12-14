@@ -91,3 +91,12 @@ test('REVIT_Assemblies is watched like the plates folder, with a baseline of its
  assert.equal((await a.scan('26545')).events,1);
  assert.deepEqual(got.map(e=>[e.mark,e.kind,e.folder,e.category]),[['(a)_ABC_PB-06.0001','new','assemblies','Revit assemblies']]);
 });
+
+test('the watched folders are looked at in every project of the app, with or without a Production Excel',async()=>{
+ const s=await newStore();let files=[{path:'~Plates/A.pdf',name:'A.pdf',size:1,modified:'2026-12-01T10:00:00.000Z',savedBy:{login:'OAA',id:'oaa'}}];
+ const got=[];const a=createActivity({store:s,elementFiles:{register:async()=>({file:null,rows:[],drawings:{available:false}}),plateFolder:async()=>({available:true,folder:'~Plates',files})},
+  catalog:async()=>[['26575','Jefferson City P/G']],whoDrew:async()=>new Map(),checkerName:async c=>c,onEvents:async(code,ev)=>got.push(...ev.map(e=>code+' '+e.mark))});
+ await a.scanAll();assert.ok(await s.meta('activity.plates.26575'),'baseline of a project without a Production Excel');
+ files=[...files,{path:'~Plates/B.pdf',name:'B.pdf',size:1,modified:new Date().toISOString(),savedBy:{login:'OAA',id:'oaa'}}];
+ await a.scanAll();assert.deepEqual(got,['26575 B']);
+});

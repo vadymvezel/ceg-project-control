@@ -77,34 +77,38 @@ export function createActivity({store,elementFiles,catalog,whoDrew,checkerName,o
    if(first)await store.setMeta(w.meta+code,now);
    return events;});
  }
- // Looks at one project's folder and records what changed. Skips projects without a Production Excel or folder.
+ // Looks at one project's folders and records what changed: the drawing PDFs (with a Production Excel), the watched folders.
  async function scan(code){
   const reg=await elementFiles.register('live',code).catch(()=>null);lastScan.set(code,Date.now());
-  if(!reg?.file||!reg.drawings?.available)return {code,skipped:true};
-  const current=[],marks=new Set();
-  for(const r of reg.rows){const k=markKey(r.mark);if(!k||marks.has(k)||!r.pdf)continue;marks.add(k);
-   for(const l of r.pdf.locations)current.push({path:l.path,mark:r.mark,category:r.category||'',status:l.status,size:l.size||0,modified:l.modified||null,checker:l.checker||''});}
-  const now=new Date().toISOString();
-  const result=await db.tx(async()=>{
-   const previous=await db.all("SELECT path,mark,status,size,modified FROM drawing_seen WHERE code=? AND path NOT LIKE 'plates:%' AND path NOT LIKE 'assemblies:%' ORDER BY path",code);
-   const first=!(await store.meta(baselineKey(code)));
-   const events=first?[]:diffDrawings(previous,current,now);
-   for(const e of events)await db.insert('INSERT INTO drawing_events(code,mark,category,kind,path,checker,at,detected_at) VALUES(?,?,?,?,?,?,?,?)',code,e.mark,e.category,e.kind,e.path,e.checker,e.at,now);
-   const keep=new Set(current.map(f=>f.path));
-   for(const p of previous)if(!keep.has(p.path))await db.run('DELETE FROM drawing_seen WHERE code=? AND path=?',code,p.path);
-   for(const f of current)await db.run('INSERT INTO drawing_seen(code,path,mark,status,size,modified,seen_at) VALUES(?,?,?,?,?,?,?) ON CONFLICT(code,path) DO UPDATE SET mark=excluded.mark,status=excluded.status,size=excluded.size,modified=excluded.modified,seen_at=excluded.seen_at',code,f.path,f.mark,f.status,f.size,f.modified,now);
-   if(first)await store.setMeta(baselineKey(code),now);
-   return {code,baseline:first,events,files:current.length};
-  });
+  // The drawings: only for a project with a Production Excel and a ~Production folder. The watched folders: every project.
+  let result={code,skipped:true,events:[]};
+  if(reg?.file&&reg.drawings?.available){
+   const current=[],marks=new Set();
+   for(const r of reg.rows){const k=markKey(r.mark);if(!k||marks.has(k)||!r.pdf)continue;marks.add(k);
+    for(const l of r.pdf.locations)current.push({path:l.path,mark:r.mark,category:r.category||'',status:l.status,size:l.size||0,modified:l.modified||null,checker:l.checker||''});}
+   const now=new Date().toISOString();
+   result=await db.tx(async()=>{
+    const previous=await db.all("SELECT path,mark,status,size,modified FROM drawing_seen WHERE code=? AND path NOT LIKE 'plates:%' AND path NOT LIKE 'assemblies:%' ORDER BY path",code);
+    const first=!(await store.meta(baselineKey(code)));
+    const events=first?[]:diffDrawings(previous,current,now);
+    for(const e of events)await db.insert('INSERT INTO drawing_events(code,mark,category,kind,path,checker,at,detected_at) VALUES(?,?,?,?,?,?,?,?)',code,e.mark,e.category,e.kind,e.path,e.checker,e.at,now);
+    const keep=new Set(current.map(f=>f.path));
+    for(const p of previous)if(!keep.has(p.path))await db.run('DELETE FROM drawing_seen WHERE code=? AND path=?',code,p.path);
+    for(const f of current)await db.run('INSERT INTO drawing_seen(code,path,mark,status,size,modified,seen_at) VALUES(?,?,?,?,?,?,?) ON CONFLICT(code,path) DO UPDATE SET mark=excluded.mark,status=excluded.status,size=excluded.size,modified=excluded.modified,seen_at=excluded.seen_at',code,f.path,f.mark,f.status,f.size,f.modified,now);
+    if(first)await store.setMeta(baselineKey(code),now);
+    return {code,baseline:first,events,files:current.length};
+   });
+  }
   const all=[...result.events];
   for(const w of WATCHED)all.push(...await scanFolder(code,w).catch(e=>{console.error('Activity › '+w.key+' of '+code+':',e.message);return [];}));
   if(onEvents&&all.length)try{await onEvents(code,all,reg);}catch(e){console.error('Activity → timesheet:',e.message);}
   return {...result,events:all.length};
  }
- // Every project with an Active Production Excel, one after another.
+ // Every project, one after another.
  async function scanAll(){
   if(running)return running;
-  running=(async()=>{const codes=(await db.all("SELECT DISTINCT code FROM element_files WHERE kind='production' AND status='active' ORDER BY code")).map(r=>r.code);
+  // Every project of the app: the drawings where there is a Production Excel, the watched folders everywhere.
+  running=(async()=>{const codes=(await catalog()).map(p=>String(p[0])).sort();
    const out=[];for(const c of codes){try{out.push(await scan(c));}catch(e){out.push({code:c,error:e.message});}}return out;})().finally(()=>{running=null;});
   return running;
  }

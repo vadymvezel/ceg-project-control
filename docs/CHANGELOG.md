@@ -2,6 +2,9 @@
 
 Newest first. Each entry says what changed for users, then technical notes.
 
+## 2026-12-14 — ~Plates and REVIT_Assemblies watched in every project
+- The ~Plates and REVIT MODEL\REVIT_Assemblies folders are now looked at in every project of CEG One, also those without a Production Excel (for example a project only in Erection), so their Plates and Revit support rows come everywhere. The drawing PDFs are still followed only where there is a Production Excel. As before, the first look at a project's folder only remembers the files already there.
+
 ## 2026-12-14 — Timesheet: Revit support from REVIT_Assemblies
 - Any file that appears or is saved again in a project's REVIT MODEL\REVIT_Assemblies folder (the Revit assembly families, their backups too) gives whoever saved it (the Windows owner) a row **Erection · Details · Revit support** in the week it was saved, marked «auto», without hours: they type them. One row per person and week.
 - The files already in the folder are not counted: the first look only remembers them. They also appear in Activity (category Revit assemblies).
