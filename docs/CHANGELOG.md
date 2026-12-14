@@ -2,6 +2,9 @@
 
 Newest first. Each entry says what changed for users, then technical notes.
 
+## 2026-12-14 — Timesheet: Erection categories when the marks do not load
+- ＋ Add work offered no category at all when the marks of a project could not be read (for example while CEG One was restarting for an update), so nothing could be added ("Choose a category"). The Erection categories and Plates need no marks and are now always offered, with a note to choose the project again for the marks.
+
 ## 2026-12-14 — Timesheet: pause the timer
 - The timer has **⏸ Pause** (in the chip at the top and on the row) and **▶ Go on**. The paused time is not counted; Stop adds what ran, all runs together, to the day the timer was first started. A paused timer is amber, without the pulse, also on the Timesheet button of the left bar. Pause and go on are in the events log.
 - Technical: migration 33 adds `run_at`, `paused_at` and `banked_ms` to `timesheet_timers`; `POST /api/timesheet/timer/pause` and `/timer/resume`.

@@ -18,6 +18,9 @@ const today=()=>{const d=new Date();return `${d.getFullYear()}-${String(d.getMon
 const FILTERS=[['mine','Mine',m=>m.mine],['todo','Not finished',m=>!/In USA|Submitted|Ready/i.test(m.status)],['nopdf','No PDF yet',m=>!m.status],['all','All',()=>true]];
 function markMatch(query){const q=String(query||'').trim(),range=q.match(/^(\d+)\s*-\s*(\d+)$/),num=m=>Number((m.match(/(\d+)(?!.*\d)/)||[])[1]);
  return m=>!q||(range?num(m.mark)>=+range[1]&&num(m.mark)<=+range[2]:q.split(/[\s,]+/).some(t=>t&&m.mark.toLowerCase().includes(t.toLowerCase())));}
+// The categories of the picker: those of the Production Excel (with marks), then the fixed ones without marks
+// (Erection task lists, Plates) that are not there already.
+export const withSheetCategories=cats=>[...(cats||[]),...SHEET_CATEGORIES.filter(n=>!(cats||[]).some(c=>c.name===n)).map(name=>({name,marks:null}))];
 export function shownMarks(marks,filter,query){const fn=(FILTERS.find(f=>f[0]===filter)||FILTERS[3])[2],match=markMatch(query);return (marks||[]).filter(m=>fn(m)&&match(m));}
 
 export function createTimesheetPanel({root,api,toast,projects=()=>[]}){
@@ -161,9 +164,12 @@ export function createTimesheetPanel({root,api,toast,projects=()=>[]}){
  async function choose(code,preset={}){const st=preset.stage||stageOf(preset.category||'');picker={code,stage:st,category:preset.category||'',work:preset.work||worksFor(st)[0],source:'',reason:'',query:'',filter:'mine',chosen:new Set(),categories:[],loading:!!code,error:''};render();
   if(!code)return;
   try{const d=await loadMarks(code);if(picker?.code!==code)return;
-   picker.categories=[...d.categories,...SHEET_CATEGORIES.filter(n=>!d.categories.some(c=>c.name===n)).map(name=>({name,marks:null}))];
+   picker.categories=withSheetCategories(d.categories);
    pickStage(picker.stage,picker.category);
-  }catch(e){picker.error=e.message;}picker.loading=false;render();
+  }catch(e){if(picker?.code!==code)return;
+   // The marks did not load (the server was restarting, …): Erection and Plates need no marks, so they are still offered.
+   picker.categories=withSheetCategories([]);pickStage(picker.stage,picker.category);picker.error="The marks did not load (the server did not answer). Erection and Plates can be added; choose the project again for the marks.";console.error("Timesheet marks: "+e.message);}
+  picker.loading=false;render();
  }
  async function addChosen(){const p=picker,whole=noMarks(p.work),cat=whole?null:p.categories.find(c=>c.name===p.category);
   if(!p.code){p.error='Choose a project';return render();}if(!p.category){p.error='Choose a category';return render();}

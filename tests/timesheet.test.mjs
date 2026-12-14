@@ -7,7 +7,7 @@ import {newStore} from './fixtures.mjs';
 import {createTimesheet} from '../timesheet.mjs';
 import {readWorkbook} from '../xlsx.mjs';
 import {parseHours,formatHours,personCode,weekStart,cleanRow,exportBlocks} from '../public/timesheet.js';
-import {shownMarks} from '../public/timesheet-panel.js';
+import {shownMarks,withSheetCategories} from '../public/timesheet-panel.js';
 
 test('hours as people type them; weeks start on Monday; person codes',()=>{
  assert.equal(parseHours('1:30'),90);assert.equal(parseHours('1.5'),90);assert.equal(parseHours('1,25'),75);assert.equal(parseHours('45m'),45);assert.equal(parseHours(''),0);assert.equal(parseHours('8'),480);
@@ -348,4 +348,10 @@ test('timer pause: the paused time is not counted; go on adds to what ran before
  const stopped=await ts.stopTimer('ovv','OVV'),day=(new Date(Date.now()-120*60000).getDay()+6)%7;
  assert.ok(stopped.added>=149&&stopped.added<=151,'2:00 + 0:30, not the hour paused');assert.equal(stopped.row.minutes[day],stopped.added,'on the day it was first started');
  assert.equal((await s.db.all("SELECT message FROM events WHERE message LIKE '%paused the timer%' OR message LIKE '%went on with the timer%'")).length,2);
+});
+
+test('the picker offers the Erection categories and Plates even when a project has no marks or they did not load',()=>{
+ const none=withSheetCategories([]);assert.ok(none.some(c=>c.name==='ERECTION-HORIZONTAL FRAMING'&&c.marks===null));assert.ok(none.some(c=>c.name==='PRODUCTION-PLATES'));
+ const some=withSheetCategories([{name:'PRODUCTION-PLATES',marks:[{mark:'PL-1'}]},{name:'PRODUCTION-COL',marks:[]}]);
+ assert.equal(some.filter(c=>c.name==='PRODUCTION-PLATES').length,1,'a category of the Excel is not added twice');assert.equal(some[0].marks.length,1);
 });
