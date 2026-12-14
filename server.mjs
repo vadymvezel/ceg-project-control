@@ -239,6 +239,8 @@ async function route(req,res,u,mode,user){
      for(const m of ticketMessages({by,code:b.code,project,label:String(b.label||'').slice(0,80),to:r.to,changed:r.changed}))
       // A notice (pop-up), not a chat message: the ticket itself is in their Task list › Tickets.
       try{await notices.add({to:m.person,by,kind:'ticket',title:m.title,body:m.body,code:b.code});}catch(e){console.error('Ticket notice to '+m.person+' failed: '+e.message);}
+     // The new modeller gets a Drawing row in this week's timesheet; whoever had it loses such rows that have no hours.
+     if(mode==='live'&&r.changed.length)try{await timesheet.autoFromAssignment(b.code,r,{rows:(await elementFiles.activeRows(b.code))?.rows||[],plates:(await elementFiles.activeRows(b.code,'plates'))?.rows||[]});}catch(e){console.error('Timesheet rows from the assignment failed: '+e.message);}
      return send(res,200,{...r,assignments:await elementFiles.assignments(b.code)});}
     // Moving PDFs on the projects share: Admin only (auth.mjs); preview first, then move, and move back by batch.
     if(route==='/move-preview')return send(res,200,elementFiles.movePreview(mode,b));

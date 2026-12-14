@@ -287,3 +287,47 @@ test('Vacation, Sick and Time off: timesheet → Team calendar and back, hand en
  const v2=(await ts.week(x.id,week)).find(r=>r.code==='VACATION');await ts.setHours(x.id,{id:v2.id,version:v2.version,day:2,minutes:480},'OXZ');
  assert.ok((await team.timeOff()).some(o=>o.person==='Polina Bilous'&&o.start==='2026-12-09'));
 });
+
+test('a mark assigned as modeller: a Drawing row for the person; taken off: rows without hours go, rows with hours stay',async()=>{
+ const s=await newStore(),ts=createTimesheet(s),at='2026-12-15T09:00:00.000Z',rows=[{mark:'C52-1',category:'52x52 Column'},{mark:'C52-2',category:'52x52 Column'}];
+ const assign=async(person,list)=>{for(const [item,mark] of list)await s.db.run("INSERT INTO element_assignments(code,item,mark,assignee,assigned_by,assigned_at,version) VALUES('26545',?,?,?,'ovv',?,1) ON CONFLICT(code,item) DO UPDATE SET assignee=excluded.assignee",item,mark,person,at);};
+ await assign('oaa',[['5001','C52-1'],['5002','C52-1'],['5003','C52-2']]);
+ const first={to:'oaa',changed:[{key:'5001',mark:'C52-1',before:null},{key:'5002',mark:'C52-1',before:null},{key:'5003',mark:'C52-2',before:null}]};
+ assert.deepEqual(await ts.autoFromAssignment('26545',first,{rows,at}),{added:2,removed:0},'one row per mark, not per control number');
+ assert.deepEqual(await ts.autoFromAssignment('26545',first,{rows,at}),{added:0,removed:0},'once');
+ const week=await ts.week('oaa','2026-12-14'),c1=week.find(r=>r.mark==='C52-1');
+ assert.deepEqual([c1.work,c1.category,c1.origin,c1.minutes.reduce((a,b)=>a+b)],['DRAWING','PRODUCTION-52X52 COLUMN','assigned',0]);
+ const c2=week.find(r=>r.mark==='C52-2');await ts.setHours('oaa',{id:c2.id,version:c2.version,day:1,minutes:60},'OAA');
+ // One control number of C52-1 to obb: oaa still has the other, so their row stays; obb gets one.
+ await assign('obb',[['5001','C52-1']]);
+ assert.deepEqual(await ts.autoFromAssignment('26545',{to:'obb',changed:[{key:'5001',mark:'C52-1',before:'oaa'}]},{rows,at}),{added:1,removed:0});
+ // All of C52-1 and C52-2 to obb: oaa's C52-1 row (no hours) goes, the C52-2 row with an hour stays.
+ await assign('obb',[['5002','C52-1'],['5003','C52-2']]);
+ assert.deepEqual(await ts.autoFromAssignment('26545',{to:'obb',changed:[{key:'5002',mark:'C52-1',before:'oaa'},{key:'5003',mark:'C52-2',before:'oaa'}]},{rows,at}),{added:1,removed:1});
+ assert.deepEqual((await ts.week('oaa','2026-12-14')).filter(r=>r.code==='26545').map(r=>r.mark),['C52-2']);
+ assert.ok((await s.db.all("SELECT message FROM events WHERE message LIKE '%assigned as modeller%'")).length===4);
+ assert.equal((await s.db.all("SELECT message FROM events WHERE message LIKE '%no longer the modeller%'")).length,1);
+});
+
+test('the PDF of an assigned mark: the row from the assignment becomes auto and stays when the mark is given away',async()=>{
+ const s=await newStore(),ts=createTimesheet(s),at='2026-12-15T09:00:00.000Z',rows=[{mark:'C52-1',category:'Col'}];
+ await ts.autoFromAssignment('26545',{to:'oaa',changed:[{key:'5001',mark:'C52-1',before:null}]},{rows,at});
+ const reg={rows:[{mark:'C52-1',category:'Col',pdf:{drawnBy:{login:'OAA',id:'oaa'}}}]};
+ assert.deepEqual(await ts.autoFromDrawings('26545',[{mark:'C52-1',category:'Col',kind:'new',at:'2026-12-16T10:00:00.000Z'}],reg),{added:1});
+ let w=(await ts.week('oaa','2026-12-14')).filter(r=>r.mark==='C52-1');assert.deepEqual(w.map(r=>[r.work,r.origin]),[['DRAWING','auto']],'one row, from the PDF now');
+ assert.deepEqual(await ts.autoFromDrawings('26545',[{mark:'C52-1',category:'Col',kind:'new',at:'2026-12-23T10:00:00.000Z'}],reg),{added:1},'a PDF in a later week: a row of that week');
+ assert.deepEqual(await ts.autoFromAssignment('26545',{to:'obb',changed:[{key:'5001',mark:'C52-1',before:'oaa'}]},{rows,at}),{added:1,removed:0},'rows from the PDF stay');
+ assert.equal((await ts.week('oaa','2026-12-14')).filter(r=>r.mark==='C52-1').length,1);
+});
+
+test('plates assigned as modeller: one Drawing row on Plates without marks, gone when no plate is left',async()=>{
+ const s=await newStore(),ts=createTimesheet(s),at='2026-12-15T09:00:00.000Z',rows=[{mark:'C52-1',category:'Col'}],plates=[{mark:'PL-1',category:'Plates'},{mark:'PL-2',category:'Plates'}];
+ const assign=async(person,mark)=>s.db.run("INSERT INTO element_assignments(code,item,mark,assignee,assigned_by,assigned_at,version) VALUES('26545',?,?,?,'ovv',?,1) ON CONFLICT(code,item) DO UPDATE SET assignee=excluded.assignee",'mark:'+mark,mark,person,at);
+ await assign('oaa','PL-1');await assign('oaa','PL-2');
+ assert.deepEqual(await ts.autoFromAssignment('26545',{to:'oaa',changed:[{key:'mark:PL-1',mark:'PL-1',before:null},{key:'mark:PL-2',mark:'PL-2',before:null}]},{rows,plates,at}),{added:1,removed:0});
+ assert.deepEqual((await ts.week('oaa','2026-12-14')).filter(r=>r.code==='26545').map(r=>[r.category,r.work,r.mark,r.origin]),[['PRODUCTION-PLATES','DRAWING','','assigned']]);
+ await assign('obb','PL-1');
+ assert.deepEqual(await ts.autoFromAssignment('26545',{to:'obb',changed:[{key:'mark:PL-1',mark:'PL-1',before:'oaa'}]},{rows,plates,at}),{added:1,removed:0},'oaa still has PL-2');
+ await assign('obb','PL-2');
+ assert.deepEqual(await ts.autoFromAssignment('26545',{to:'obb',changed:[{key:'mark:PL-2',mark:'PL-2',before:'oaa'}]},{rows,plates,at}),{added:0,removed:1},'no plate left for oaa');
+});

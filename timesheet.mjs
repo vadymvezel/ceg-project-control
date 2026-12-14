@@ -174,8 +174,36 @@ export function createTimesheet(store,{register=null}={}){
     if(!person)continue;
     const category='PRODUCTION-'+String(e.category||r?.category||'OTHER').trim().toUpperCase(),day=new Date(e.at||Date.now()),week=weekStart(day);
     if(await insert(String(person),week,{code,category,work,mark:e.mark,source:'',reason:'',origin:'auto'},'CEG One')){added++;
-     await store.log('live',code,'timesheet',`CEG One timesheet ${week} · ${code} ${category} ${work} ${e.mark}: added for ${person} from the PDF (${e.kind})`);}}
+     await store.log('live',code,'timesheet',`CEG One timesheet ${week} · ${code} ${category} ${work} ${e.mark}: added for ${person} from the PDF (${e.kind})`);}
+    // The same row already there from the assignment: it now comes from the PDF too (marked auto, hours kept).
+    else if((await db.run("UPDATE timesheet_rows SET origin='auto',updated_at=?,version=version+1 WHERE person=? AND week=? AND code=? AND category=? AND work=? AND mark=? AND origin='assigned'",now(),String(person),week,code,category,work,e.mark))?.changes){added++;
+     await store.log('live',code,'timesheet',`CEG One timesheet ${week} · ${code} ${category} ${work} ${e.mark}: the PDF of ${person} (${e.kind}), the row from the assignment kept`);}}
    return {added};
+  },
+  // Rows from the Modeller column: a mark assigned to someone → a Drawing row for that person in the week it was
+  // assigned, without hours; a mark of the Plates Excel → one Drawing row on Plates, without marks. Taken off them (and
+  // nothing of it left theirs: no control number of that mark, no plate at all) → their rows that came from an
+  // assignment and still have no hours go away; rows with hours stay. rows / plates: the Production and Plates Excel
+  // rows (the category of each mark). The result of elementFiles.assign: {to, changed:[{key, mark, before}]}.
+  async autoFromAssignment(code,{to,changed},{rows=[],plates=[],at=new Date()}={}){
+   const cats=new Map();for(const r of rows||[])if(r?.mark&&!cats.has(r.mark))cats.set(r.mark,r.category);
+   const plate=new Set((plates||[]).map(r=>r?.mark).filter(m=>m&&!cats.has(m)));
+   const week=weekStart(new Date(at)),PLATES='PRODUCTION-PLATES';
+   const target=m=>plate.has(m)?{category:PLATES,mark:''}:{category:'PRODUCTION-'+String(cats.get(m)||'OTHER').trim().toUpperCase(),mark:m};
+   const still=async(person,t)=>t.mark?!!await db.get('SELECT item FROM element_assignments WHERE code=? AND mark=? AND assignee=?',code,t.mark,person)
+    :(await db.all('SELECT mark FROM element_assignments WHERE code=? AND assignee=? ORDER BY item',code,person)).some(r=>plate.has(r.mark));
+   const targets=new Map();for(const c of changed||[]){if(!c.mark)continue;const t=target(c.mark),k=t.category+'|'+t.mark;
+    if(!targets.has(k))targets.set(k,{...t,before:new Set()});if(c.before&&c.before!==to)targets.get(k).before.add(c.before);}
+   let added=0,removed=0;
+   return db.tx(async()=>{
+    for(const t of targets.values()){const what=`${code} ${t.category} DRAWING${t.mark?' '+t.mark:''}`;
+     if(to&&await insert(String(to),week,{code,category:t.category,work:'DRAWING',mark:t.mark,source:'',reason:'',origin:'assigned'},'CEG One')){added++;
+      await store.log('live',code,'timesheet',`CEG One timesheet ${week} · ${what}: added for ${to} (assigned as modeller)`);}
+     for(const before of t.before){if(await still(before,t))continue;
+      for(const r of (await db.all(`SELECT ${COLS} FROM timesheet_rows WHERE person=? AND code=? AND category=? AND mark=? AND origin='assigned' ORDER BY id`,before,code,t.category,t.mark)).map(out)){
+       if(total(r.minutes))continue;await db.run('DELETE FROM timesheet_rows WHERE id=?',r.id);removed++;
+       await store.log('live',code,'timesheet',`CEG One timesheet ${r.week} · ${label(r)}: removed for ${before} (no longer the modeller, no hours)`);}}}
+    return {added,removed};});
   },
   // The summary sheet of a project: every mark of the Production Excel by category with its PDF status, who drew it
   // (the Windows owner of its PDF, else whoever logged the most Drawing hours), who checked it (the initials in the PDF
@@ -222,7 +250,7 @@ export function createTimesheet(store,{register=null}={}){
    if(!/^\d{5}$/.test(code)||!category)throw fail(400,'Choose a mark');
    const people=new Map((await db.all('SELECT id,name FROM people ORDER BY id')).map(p=>[p.id,p.name]));
    const rows=(await db.all(`SELECT ${COLS} FROM timesheet_rows WHERE code=? AND category=? AND mark=? ORDER BY week,id`,code,category,mark)).map(out);
-   const days=[];for(const r of rows)r.minutes.forEach((m,i)=>{if(m)days.push({day:addDays(r.week,i),person:personCode(people.get(r.person)||r.person),name:people.get(r.person)||r.person,work:r.work,minutes:m,source:r.source||'',reason:r.reason||'',auto:r.origin==='auto'});});
+   const days=[];for(const r of rows)r.minutes.forEach((m,i)=>{if(m)days.push({day:addDays(r.week,i),person:personCode(people.get(r.person)||r.person),name:people.get(r.person)||r.person,work:r.work,minutes:m,source:r.source||'',reason:r.reason||'',auto:r.origin==='auto'||r.origin==='assigned'});});
    days.sort((a,b)=>b.day.localeCompare(a.day)||a.person.localeCompare(b.person));
    const esc_=x=>x.replace(/[.*+?^${}()|[\]\\]/g,'\\$&'),head=`${esc_(code)} ${esc_(category)} [A-Z/ ]+?`;
    // "… 26545 PRODUCTION-COL DRAWING C-1: 0 → 2:00", "… DRAWING: 8:00 split over 3 marks (C-1, C-2, C-3)", rows added.

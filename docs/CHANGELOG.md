@@ -2,6 +2,12 @@
 
 Newest first. Each entry says what changed for users, then technical notes.
 
+## 2026-12-14 — Timesheet: a Drawing row when a mark is assigned
+- When someone is chosen as **Modeller** of a mark in the element list, that person gets a Drawing row for the mark in the week it was assigned, marked «assigned», with no hours: they type them. One row per mark, however many control numbers it has. Plates (marks of the Plates Excel) give one Drawing row on **Plates**, without marks, however many plates are assigned; it goes (if it has no hours) only when the person has no plate of the project left.
+- When the mark is given to someone else (and the person has none of its control numbers left), their «assigned» rows that still have no hours go away; rows with hours stay. Every addition and removal is in the events log.
+- Rows from the drawing PDFs go on as before: a PDF saved in a later week adds a Drawing row in that week; a PDF saved in the week of the assignment turns the «assigned» row into «auto» (hours kept), and such a row is not removed when the mark is given to someone else.
+- Technical: `timesheet.autoFromAssignment()` (origin `assigned`), called after `POST /api/element-files/assign`; tests in `tests/timesheet.test.mjs`.
+
 ## 2026-12-13 — Calendar: Office hours of the year by week
 - A new **Office hours** button in the Calendar header opens the year by week: every project's logged hours stacked (the 12 biggest of the year in their own colours, the rest together), with the internal hours on top in grey — Others · education · admin, then Vacation · sick · time off — and a dashed capacity line (everyone who logged an hour that week × 40 h).
 - Beside the chart the projects are listed one under another with their hours of the year; click one to hide or show it. Hover a week for its hours, people and % of capacity. Choose another year at the top.
