@@ -2,6 +2,11 @@
 
 Newest first. Each entry says what changed for users, then technical notes.
 
+## 2026-12-14 — Timesheet: checks of plates are Check, not Drawing
+- In ~Plates a file in a Redmarks folder (UKR Redmarks…) or with the checker's initials at the end of its name (SPP412-ovv.pdf) now gives the checker a **Check** row on Plates; before it gave a Drawing row as if it were a new plate.
+- A drawn plate PDF changed within a day of such a check (the checker marked it up in place) is that check too: Windows keeps the first saver as the file's owner, so it no longer gives the drafter an Update row.
+- Technical: `plateChecks()` in `activity.mjs`; the event is `checked` with the checker's initials.
+
 ## 2026-12-14 — ~Plates and REVIT_Assemblies watched in every project
 - The ~Plates and REVIT MODEL\REVIT_Assemblies folders are now looked at in every project of CEG One, also those without a Production Excel (for example a project only in Erection), so their Plates and Revit support rows come everywhere. The drawing PDFs are still followed only where there is a Production Excel. As before, the first look at a project's folder only remembers the files already there.
 

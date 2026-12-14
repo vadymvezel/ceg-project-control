@@ -175,7 +175,9 @@ export function createTimesheet(store,{register=null}={}){
    for(const e of events||[]){const plate=e.folder==='plates'||!!e.plate,asm=e.folder==='assemblies',r=plate||asm?null:rows.get(e.mark);
     const work=asm?(e.kind==='checked'?null:'REVIT SUPPORT'):{new:'DRAWING',updated:'UPDATE',checked:'CHECK'}[e.kind];if(!work)continue;
     let person=null;
-    if(e.kind==='checked')person=e.checker?await personByHandle(e.checker):null;
+    if(e.kind==='checked'){person=e.checker?await personByHandle(e.checker):null;
+     // A check file in ~Plates whose initials are nobody known: whoever saved it.
+     if(!person&&plate&&e.own){const by=e.savedBy;person=by?.id||(by?.login?await personByLogin(by.login):null);}}
     else{const by=plate||asm?e.savedBy:r?.pdf?.drawnBy;person=by?.id||(by?.login?await personByLogin(by.login):null);}
     if(!person)continue;
     const category=asm?'ERECTION-DETAILS':plate?'PRODUCTION-PLATES':'PRODUCTION-'+String(e.category||r?.category||'OTHER').trim().toUpperCase(),mark=plate||asm?'':e.mark,day=new Date(e.at||Date.now()),week=weekStart(day);

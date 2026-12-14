@@ -372,3 +372,14 @@ test('a file saved in REVIT_Assemblies: Revit support on Erection · Details for
  assert.deepEqual(await ts.autoFromDrawings('26545',ev,{rows:[]}),{added:1},'one row however many files');
  assert.deepEqual((await ts.week('oaa','2026-12-14')).filter(r=>r.code==='26545').map(r=>[r.category,r.work,r.mark,r.origin]),[['ERECTION-DETAILS','REVIT SUPPORT','','auto']]);
 });
+
+test('a check in the plates folder: a Check row on Plates for the checker, not Drawing or Update',async()=>{
+ const s=await newStore(),ts=createTimesheet(s),at='2026-12-15T10:00:00.000Z';
+ const ev=[{mark:'SPP413-ovv',kind:'checked',checker:'OVV',own:true,at,folder:'plates',plate:true,savedBy:{login:'OVV',id:'ovv'}},
+  {mark:'SPP413',kind:'checked',checker:'OVV',own:false,at,folder:'plates',plate:true,savedBy:{login:'OAA',id:'oaa'}},
+  {mark:'SPP600',kind:'checked',checker:'OZZ',own:true,at,folder:'plates',plate:true,savedBy:{login:'OBB',id:null}}];
+ assert.deepEqual(await ts.autoFromDrawings('26545',ev,{rows:[]},{personByHandle:async h=>h==='OVV'?'ovv':null,personByLogin:async l=>l==='OBB'?'obb':null}),{added:2});
+ assert.deepEqual((await ts.week('ovv','2026-12-14')).filter(r=>r.code==='26545').map(r=>[r.category,r.work,r.mark]),[['PRODUCTION-PLATES','CHECK','']]);
+ assert.deepEqual((await ts.week('oaa','2026-12-14')).filter(r=>r.code==='26545'),[],'the drafter gets nothing for the checker marking the PDF up');
+ assert.deepEqual((await ts.week('obb','2026-12-14')).filter(r=>r.code==='26545').map(r=>r.work),['CHECK'],'unknown initials: whoever saved the check file');
+});

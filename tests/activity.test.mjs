@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {newStore} from './fixtures.mjs';
-import {diffDrawings,drawersByMark,createActivity} from '../activity.mjs';
+import {diffDrawings,drawersByMark,createActivity,plateChecks} from '../activity.mjs';
 import {tabOf,tabs} from '../access.mjs';
 import {groupActivity} from '../public/news.js';
 
@@ -99,4 +99,14 @@ test('the watched folders are looked at in every project of the app, with or wit
  await a.scanAll();assert.ok(await s.meta('activity.plates.26575'),'baseline of a project without a Production Excel');
  files=[...files,{path:'~Plates/B.pdf',name:'B.pdf',size:1,modified:new Date().toISOString(),savedBy:{login:'OAA',id:'oaa'}}];
  await a.scanAll();assert.deepEqual(got,['26575 B']);
+});
+
+test('plates: a Redmarks file or one with initials is a check; the drawn PDF marked up the same day is that check too',()=>{
+ const at='2026-12-14T14:20:00.000Z',later='2026-12-14T14:24:00.000Z',drafter={login:'OAA'};
+ const files=[{path:'~Plates/Drawn/UKR Redmarks/SPP413-ovv.pdf',name:'SPP413-ovv.pdf',modified:at,savedBy:{login:'OVV'}},
+  {path:'~Plates/Drawn/SPP413.pdf',name:'SPP413.pdf',modified:later,savedBy:drafter},{path:'~Plates/Drawn/FOR ERECTION/SPP413.pdf',name:'SPP413.pdf',modified:later,savedBy:drafter},
+  {path:'~Plates/Drawn/SPP500.pdf',name:'SPP500.pdf',modified:later,savedBy:drafter},{path:'~Plates/Drawn/UKR Redmarks/SPP600.pdf',name:'SPP600.pdf',modified:at,savedBy:{login:'OVP'}},
+  {path:'~Plates/Drawn/SPP413.pdf',name:'SPP413.pdf',modified:'2026-12-20T10:00:00.000Z',savedBy:drafter}];
+ const c=plateChecks(files);
+ assert.deepEqual(files.map(f=>c(f)),[{checker:'OVV',own:true},{checker:'OVV',own:false},{checker:'OVV',own:false},null,{checker:'OVP',own:true},null]);
 });

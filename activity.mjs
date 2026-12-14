@@ -5,13 +5,26 @@
 //  checked  a new PDF of the mark in UKR Redmarks, a second check too (the checker is the "_OOM" at the end of its name).
 // The first look at a project only remembers what is there: nothing that existed before CEG One looked is called new.
 // Who drew a mark comes from Zoho: whoever logged the most time on its element task (checking steps left out).
-import {markKey,drawingStages} from './drawings.mjs';
+import {markKey,drawingStages,checkerOf} from './drawings.mjs';
 import {minutes} from './time-logs.mjs';
 
 const watched=new Set(['drawn','ukr']);
 
 // What changed between the last snapshot and the files found now. previous: [{path,mark,status,size,modified}];
 // current: [{path,mark,category,status,size,modified,checker}]. Returns events [{mark,category,kind,path,checker,at}].
+// In the plates folder a check is a file in a Redmarks folder or with the checker's initials at the end of its name
+// (SPP412-ovv.pdf → OVV). A plate changed within a day of a check of it is that check too (the checker marked the
+// drawn PDF up in place: Windows keeps the first saver as its owner, so it is not their update). files: the folder's
+// files [{path, name, modified, savedBy}]. Returns f → {checker, own} for a check, else null.
+export function plateChecks(files){
+ const stem=f=>f.name.replace(/\.[^.]+$/,'');
+ const base=f=>{const n=stem(f),c=checkerOf(n);return markKey(c?n.replace(new RegExp('[^A-Za-z0-9]*'+c+'$','i'),''):n);};
+ const isCheck=f=>!!checkerOf(stem(f))||/(^|\/)[^/]*redmarks?[^/]*\//i.test(f.path);
+ const checks=(files||[]).filter(isCheck).map(f=>({key:base(f),checker:checkerOf(stem(f))||f.savedBy?.login||'',at:Date.parse(f.modified||0)}));
+ return f=>{if(isCheck(f))return {checker:checkerOf(stem(f))||f.savedBy?.login||'',own:true};
+  const k=base(f),t=Date.parse(f.modified||0),c=checks.find(x=>x.key===k&&Math.abs(x.at-t)<=86400000);
+  return c?{checker:c.checker,own:false}:null;};
+}
 export function diffDrawings(previous,current,now=new Date().toISOString()){
  const before=new Map(previous.map(p=>[p.path,p])),seenMarks=new Set(previous.map(p=>markKey(p.mark)));
  const byMark=new Map();for(const f of current){const k=markKey(f.mark);if(!byMark.has(k))byMark.set(k,[]);byMark.get(k).push(f);}
@@ -67,11 +80,11 @@ export function createActivity({store,elementFiles,catalog,whoDrew,checkerName,o
   const now=new Date().toISOString(),prefix=w.key+':';
   return db.tx(async()=>{
    const previous=new Map((await db.all("SELECT path,size,modified FROM drawing_seen WHERE code=? AND path LIKE ? ORDER BY path",code,prefix+'%')).map(p=>[p.path,p]));
-   const first=!(await store.meta(w.meta+code)),events=[],keep=new Set();
+   const first=!(await store.meta(w.meta+code)),events=[],keep=new Set(),check=w.key==='plates'?plateChecks(pf.files):()=>null;
    for(const f of pf.files){const path=prefix+f.path,p=previous.get(path),mark=f.name.replace(/\.[^.]+$/,'');keep.add(path);
     const kind=!p?'new':Number(p.size)!==Number(f.size||0)||String(p.modified||'')!==String(f.modified||'')?'updated':'';
-    if(kind&&!first){const e={mark,category:w.category,kind,path:f.path,checker:'',at:f.modified||now,folder:w.key,plate:w.key==='plates',savedBy:f.savedBy||null};
-     await db.insert('INSERT INTO drawing_events(code,mark,category,kind,path,checker,at,detected_at) VALUES(?,?,?,?,?,?,?,?)',code,e.mark,e.category,e.kind,e.path,'',e.at,now);events.push(e);}
+    if(kind&&!first){const c=check(f),e={mark,category:w.category,kind:c?'checked':kind,path:f.path,checker:c?.checker||'',own:!!c?.own,at:f.modified||now,folder:w.key,plate:w.key==='plates',savedBy:f.savedBy||null};
+     await db.insert('INSERT INTO drawing_events(code,mark,category,kind,path,checker,at,detected_at) VALUES(?,?,?,?,?,?,?,?)',code,e.mark,e.category,e.kind,e.path,e.checker,e.at,now);events.push(e);}
     await db.run('INSERT INTO drawing_seen(code,path,mark,status,size,modified,seen_at) VALUES(?,?,?,?,?,?,?) ON CONFLICT(code,path) DO UPDATE SET mark=excluded.mark,status=excluded.status,size=excluded.size,modified=excluded.modified,seen_at=excluded.seen_at',code,path,mark,w.key,f.size||0,f.modified,now);}
    for(const p of previous.keys())if(!keep.has(p))await db.run('DELETE FROM drawing_seen WHERE code=? AND path=?',code,p);
    if(first)await store.setMeta(w.meta+code,now);
