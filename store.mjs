@@ -97,6 +97,21 @@ export async function createStore(target) {
    });
    this.touch();
   },
+  // Time logs of the internal Zoho project (CEG-UKRAINE) for Office hours: kept under the code OFFICE, which is not in the
+  // catalog, with only what the chart needs (no notes). A full update replaces them; an incremental one adds and changes.
+  async officeState(){try{return JSON.parse(await this.meta('office.sync')||'{}');}catch{return {};}},
+  async commitOffice({logs,full,zohoId,name},stamp){
+   const slim=[...new Map(logs.filter(x=>x.id).map(x=>[String(x.id),{id:String(x.id),date:String(x.date||'').slice(0,10),log_hour:x.log_hour,owner:{zpuid:x.owner?.zpuid??null,name:x.owner?.name??null},module_detail:{id:x.module_detail?.id??null,name:x.module_detail?.name??null}}])).values()];
+   const old=await this.officeState();
+   await db.tx(async()=>{
+    if(full)await db.run("DELETE FROM records WHERE code='OFFICE' AND kind='logs'");
+    for(let i=0;i<slim.length;i+=BATCH){const part=slim.slice(i,i+BATCH);
+     await db.run(`INSERT INTO records(code,kind,id,json) VALUES ${part.map(()=>'(?,?,?,?)').join(',')} ON CONFLICT(code,kind,id) DO UPDATE SET json=excluded.json`,...part.flatMap(x=>['OFFICE','logs',x.id,JSON.stringify(x)]));}
+    await db.run('INSERT INTO meta(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value','office.sync',JSON.stringify({zohoId,name,lastSynced:stamp,lastFull:full?stamp:old.lastFull||null}));
+    await log('live','OFFICE','sync',`Office hours (${name}): ${full?'full reconciliation':'incremental update'} · ${slim.length} time logs`);
+   });
+   this.touch();
+  },
   async meta(key){return (await db.get('SELECT value FROM meta WHERE key=?',key))?.value??null;},
   async setMeta(key,value){await db.run('INSERT INTO meta(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value',key,String(value));}
  };

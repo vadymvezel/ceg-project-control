@@ -67,6 +67,7 @@ Comments are kept per section (`erection:<stage>`, `phase:<id>`, `masters`, `pro
 | Table | Content | Source |
 |---|---|---|
 | `catalog`, `auto` | Zoho projects, tasks, time logs, derived totals | Zoho sync (overwritten) |
+| `records` code `OFFICE`, `meta` `office.sync` | Time logs of the internal Zoho project CEG-UKRAINE (config `officeProject`; '' switches it off), from 1 January of last year (`officeLogStartDate`): id, date, hours, person, task name only. Not a catalog project; used by Calendar › Office hours (`public/office-hours.js`, `GET /api/schedule/office-hours?year=`) | Zoho sync, read only (`Zoho.syncOffice`; full once a day, otherwise by modified time) |
 | `timesheet_rows` | Timesheet (`timesheet.mjs`, migration 29): a person's row of a week (`week` = Monday) — project `code`, `category`, `work`, `mark` ('' = the whole category), `source`/`reason` for Update and Revision — with `minutes_json` (7 days, Monday first), `position` (order added) and `version`. `code` VACATION / OTHERS are the two fixed rows. Hours are kept only in CEG One. |
 | `timesheet_rows.origin` | Migration 31: '' typed by the person, 'auto' added from a drawing PDF event (activity.mjs `onEvents` → `timesheet.autoFromDrawings`). |
 | `timesheet_timers` | The running timer of a person (migration 30): `person` (one at most), `row_id`, `started_at`. Stopping it adds the minutes to the row's day it started on. |

@@ -2,6 +2,12 @@
 
 Newest first. Each entry says what changed for users, then technical notes.
 
+## 2026-12-13 — Calendar: Office hours of the year by week
+- A new **Office hours** button in the Calendar header opens the year by week: every project's logged hours stacked (the 12 biggest of the year in their own colours, the rest together), with the internal hours on top in grey — Others · education · admin, then Vacation · sick · time off — and a dashed capacity line (everyone who logged an hour that week × 40 h).
+- Beside the chart the projects are listed one under another with their hours of the year; click one to hide or show it. Hover a week for its hours, people and % of capacity. Choose another year at the top.
+- The grey hours come from the Zoho project CEG-UKRAINE, which the Zoho update now also reads (read only, from 1 January of last year). Vacation, sick and time off are told apart by the task name. They appear after the first Zoho update of this version.
+- Technical: `public/office-hours.js` (`officeHours`, `officeKind`, `yearWeeks`), `public/office-hours-view.js`; `Zoho.syncOffice` and `Zoho.logsBetween` in `zoho.mjs`; `store.commitOffice`/`officeState` keep the logs under records code `OFFICE` (no notes) and `meta` `office.sync`; `GET /api/schedule/office-hours?year=` (Calendar schedule tab), cached until the data changes. Config `officeProject` (default CEG-UKRAINE, '' to switch off) and `officeLogStartDate`. No schema change.
+
 ## 2026-12-13 — Element Excel files: the category is the first column
 - The category of a row in a Production or Plates Excel is now always the first column, whatever its heading (CODE, FAMILY, NAME…), since each file names it differently. Only when the first column is a known one (MARK, CONTROL NO…) is a FAMILY / NAME / CATEGORY / TYPE / GROUP column used, as before.
 - Files already loaded are read again once from their stored originals on the first start of this version, so their categories follow the new rule too (each changed file is logged in Activity). Manual data is not touched.

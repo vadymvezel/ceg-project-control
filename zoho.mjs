@@ -97,12 +97,7 @@ export class Zoho {
     const logStart=(map.logStartDate||p.start_date||p.created_time||'').slice(0,10),logEnd=stamp.slice(0,10);
     if(full){
      if(!logStart||!/^\d{4}-\d{2}-\d{2}$/.test(logStart)||logStart>logEnd)throw new Error('A valid logStartDate or project start date is required');
-     logs=[];let cursor=logStart;
-     while(cursor<=logEnd){const until=new Date(cursor+'T00:00:00Z');until.setUTCDate(until.getUTCDate()+179);const end=until.toISOString().slice(0,10)<logEnd?until.toISOString().slice(0,10):logEnd;
-      logs.push(...flattenLogs(await this.all(path+'/timelogs','time_logs',{view_type:'customdate',start_date:cursor,end_date:end,module:JSON.stringify({type:'task'})})));
-      const next=new Date(end+'T00:00:00Z');next.setUTCDate(next.getUTCDate()+1);cursor=next.toISOString().slice(0,10);
-     }
-     logs=[...new Map(logs.map(log=>[String(log.id),log])).values()];
+     logs=await this.logsBetween(path,logStart,logEnd);
     }
     else {
      const start=new Date(Date.parse(old.lastSynced)-86400000).toISOString().slice(0,10),end=stamp.slice(0,10);
@@ -114,6 +109,30 @@ export class Zoho {
     await store.commitSync(code,{summary,tasks,logs,lists,full},stamp);ok++;
    }catch(e){await store.log('live',code,'error',e.message);if(['ZOHO_REAUTH_REQUIRED','ZOHO_RATE_LIMIT'].includes(e.code))throw e;}
   }
+  await this.syncOffice(store,portal,projects,force);
   return {ok,total:catalog.length};
+ }
+ // Every task time log of a project between two days, in windows of 180 days (Zoho's limit), each log once.
+ async logsBetween(path,from,to){
+  const logs=[];let cursor=from;
+  while(cursor<=to){const until=new Date(cursor+'T00:00:00Z');until.setUTCDate(until.getUTCDate()+179);const end=until.toISOString().slice(0,10)<to?until.toISOString().slice(0,10):to;
+   logs.push(...flattenLogs(await this.all(path+'/timelogs','time_logs',{view_type:'customdate',start_date:cursor,end_date:end,module:JSON.stringify({type:'task'})})));
+   const next=new Date(end+'T00:00:00Z');next.setUTCDate(next.getUTCDate()+1);cursor=next.toISOString().slice(0,10);
+  }
+  return [...new Map(logs.map(log=>[String(log.id),log])).values()];
+ }
+ // The internal Zoho project (officeProject, by default CEG-UKRAINE: education, admin, vacation, sick, time off) is not a
+ // project of the catalog: only its time logs are read, for the Office hours chart, from 1 January of last year
+ // (officeLogStartDate). Read only, like everything else; a failure here never stops the project updates.
+ async syncOffice(store,portal,projects,force=false){
+  const name=this.c.officeProject??'CEG-UKRAINE',p=name?projects.find(x=>String(x.name||'').trim()===name):null;if(!p)return null;
+  try{
+   const path=`/portal/${portal}/projects/${p.id}`,stamp=new Date().toISOString(),today=stamp.slice(0,10),old=await store.officeState();
+   const full=force||!old.lastSynced||!old.lastFull||Date.now()-Date.parse(old.lastFull)>86400000;
+   const start=this.c.officeLogStartDate||`${Number(today.slice(0,4))-1}-01-01`;
+   if(!/^\d{4}-\d{2}-\d{2}$/.test(start))throw new Error('officeLogStartDate must be YYYY-MM-DD');
+   const logs=full?await this.logsBetween(path,start,today):flattenLogs(await this.all(path+'/timelogs','time_logs',{view_type:'customdate',start_date:new Date(Date.parse(old.lastSynced)-86400000).toISOString().slice(0,10),end_date:today,fetch_by_modified_time:true,module:JSON.stringify({type:'task'})}));
+   await store.commitOffice({logs,full,zohoId:String(p.id),name},stamp);return {full,logs:logs.length};
+  }catch(e){await store.log('live',null,'error','Office hours ('+name+'): '+e.message);if(['ZOHO_REAUTH_REQUIRED','ZOHO_RATE_LIMIT'].includes(e.code))throw e;return null;}
  }
 }

@@ -18,7 +18,7 @@ export const DEFAULT_HIDDEN=tabs.map(t=>t[0]).filter(k=>k!=='dialogs'&&k!=='time
 // The tab a data request belongs to, or null when it serves every tab. GET /api/schedule?code= stays open: the project
 // card of Project overview shows the project's own chart from it.
 export function tabOf(method,path){
- if(path==='/api/schedule/portfolio'||(path==='/api/schedule'&&method!=='GET'))return 'schedule';
+ if(path==='/api/schedule/portfolio'||path==='/api/schedule/office-hours'||(path==='/api/schedule'&&method!=='GET'))return 'schedule';
  if(path==='/api/team'||path.startsWith('/api/team/'))return 'team';
  if(path==='/api/timesheet'||path.startsWith('/api/timesheet/'))return 'timesheet';
  if(path==='/api/chat'||path.startsWith('/api/chat/'))return 'dialogs';
