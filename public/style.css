@@ -1365,3 +1365,8 @@ table.tsum col.c-who{width:118px}.tsum-log li{white-space:normal;overflow-wrap:a
 .ts-timer.paused{border-color:#e6c27a;background:#fff9ec}.ts-timer.paused b{color:#8a5a00}.ts-timer.paused .ts-dot{background:#d99a1e;animation:none}
 .ts-run.on.paused{background:#fff3d6;border-color:#e6c27a;color:#8a5a00}
 .nav.timer-on.timer-paused::after{background:#d99a1e}
+/* Timesheet: Saturday and Sunday stand apart (a soft grey-blue band down the week and the team) */
+.ts-table th.ts-we{background:#eef1f6;color:#7b8a9b}
+.ts-table td.ts-we{background:#f3f5f9}
+.ts-table td.ts-we .ts-cell:placeholder-shown{background:#f3f5f9}
+.ts-table th.ts-we.today{background:#e3f4fc;color:#066c9e}

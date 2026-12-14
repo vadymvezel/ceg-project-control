@@ -2,6 +2,9 @@
 
 Newest first. Each entry says what changed for users, then technical notes.
 
+## 2026-12-14 — Timesheet: weekends stand apart
+- Saturday and Sunday have a soft grey-blue background down the week (heading, day cells, day total) and in Team, so the working days are easy to tell from the weekend.
+
 ## 2026-12-14 — Timesheet: Erection categories when the marks do not load
 - ＋ Add work offered no category at all when the marks of a project could not be read (for example while CEG One was restarting for an update), so nothing could be added ("Choose a category"). The Erection categories and Plates need no marks and are now always offered, with a note to choose the project again for the marks.
 
