@@ -7,6 +7,7 @@ import {controlKey} from './element-files.js';
 import {usaChecked,filterByColumns,columnValues,activeRule,addTerm,sortRows,nextSort,folderLocations,isRedmark,categoryNav,extraHeaders,typeHeader,assignKey,treeGroups,modellersOf,modellersWithPdf,geometryExtras,submittalHeader,submittalList,rowsOfSubmittal,orderColumns,viewKey,controlGroups,submittalShort} from './element-columns.js';
 import {moveInOrder} from './chat-order.js';
 import {pinLabel} from './pins.js';
+import {markCardHtml} from './mark-history.js';
 const isRedmarkPath=path=>isRedmark({dir:String(path||'').split('/').slice(0,-1).join('/')});
 const escape=value=>String(value??'').replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
 const value=x=>x==null?'—':escape(x);
@@ -246,7 +247,7 @@ export function createElementDialog({api,getMode,formatDate,onOpenChat,canMove=(
    return `<button type="button" class="hold-btn${all?' on':n?' some':''}" data-hold="${i}" aria-pressed="${all}" title="${all?'On hold — click to release':n?`${n} of ${keys.length} on hold — click to hold all`:'Click to put on hold'}${keys.length>1?` (${keys.length} control no. of ${escape(label)})`:''}${last?.on?` · ${escape(last.by)} · ${escape(formatDate(last.at))}`:''}">${all?'⏸ On hold':n?`⏸ ${n}/${keys.length}`:'Hold'}</button>`;};
   const zohoCol=(key,label,flag,word)=>({key,label,sub:'Zoho',vals:r=>[yesNo(r.zoho?.[flag])],html:r=>mark(r.zoho?r.zoho[flag]:null,word)});
   function buildColumns(){const all=[
-   {key:'mark',label:excel?'Mark':'Element',vals:r=>[r.mark],html:r=>`<strong>${escape(r.mark)}</strong>`,fixed:true},
+   {key:'mark',label:excel?'Mark':'Element',vals:r=>[r.mark],html:r=>`<button type="button" class="mark-open" data-mark-card="${escape(r.mark)}" title="The path of ${escape(r.mark)}: drawn, checked, updated, In USA, Job use — with the hours">${escape(r.mark)}</button>`,fixed:true},
    ...(excel?[
     {key:'controlNo',label:'Control No',vals:r=>r.controlNos,html:r=>r.controlNos.length?escape(controlRanges(r.controlNos)):'<span class="muted">—</span>',cls:'control-nos'},
     ...(schedule?[{key:'schedule',label:schedule.label,sub:'Customer',vals:r=>withDate(r.dates).map(d=>d.date).sort(),html:r=>dateHtml(r.dates),cls:'date-cell'},
@@ -437,6 +438,11 @@ export function createElementDialog({api,getMode,formatDate,onOpenChat,canMove=(
   }
   // The filter of one column: Contains / Doesn't contain and its values (+ adds to Contains, − to Doesn't contain).
   function closePopup(){popup?.remove();popup=null;}
+  async function openMarkCard(mark,anchor){closePopup();const el=document.createElement('div');popup=el;el.className='colfilter-pop mark-card';el.setAttribute('role','dialog');el.setAttribute('aria-label','Path of '+mark);
+   el.innerHTML=`<p class="mh-empty">Loading ${escape(mark)}…</p>`;dialog.append(el);place(el,anchor);
+   try{const h=await api('/api/element-files/mark-history?code='+q+'&mark='+encodeURIComponent(mark));if(popup!==el)return;el.innerHTML=markCardHtml(h);}
+   catch(e){if(popup!==el)return;el.innerHTML=`<p class="mh-empty">${escape(e.message)}</p>`;}
+   el.querySelector('[data-mh-close]')?.addEventListener('click',closePopup);place(el,anchor);}
   function place(el,anchor){const d=dialog.getBoundingClientRect(),a=anchor.getBoundingClientRect();el.style.left=Math.max(8,Math.min(a.left-d.left,d.width-el.offsetWidth-8))+'px';el.style.top=Math.min(a.bottom-d.top+4,d.height-el.offsetHeight-8)+'px';}
   // + More adds another Contains line: terms in one line are OR, the lines are AND (element-columns.js).
   function openFilter(key,anchor){
@@ -576,6 +582,8 @@ export function createElementDialog({api,getMode,formatDate,onOpenChat,canMove=(
     editor(b.closest('td'),{placeholder:`Comment on ${t.label} (${t.marks.length} marks) — it is posted to the chat once (Enter). Task@name makes a task.`,label:'Send to chat',mentions:true,
      save:text=>api('/api/chat/element-comment',{code,elements:t.marks,label:t.label,category:categoryOf(t.marks[0]),body:text})});});
    table.querySelectorAll('[data-filter-col]').forEach(b=>b.onclick=e=>{e.stopPropagation();const open=popup?.isConnected&&popup.dataset.col===b.dataset.filterCol;closePopup();if(!open){openFilter(b.dataset.filterCol,b);popup.dataset.col=b.dataset.filterCol;}});
+   // A mark: its card with the path from Drawn to Job use and Revision (GET /api/element-files/mark-history).
+   table.querySelectorAll('[data-mark-card]').forEach(b=>b.onclick=e=>{e.stopPropagation();openMarkCard(b.dataset.markCard,b);});
    table.querySelectorAll('[data-move-mark]').forEach(b=>b.onclick=()=>openMove(shownItems.filter(r=>r.mark===b.dataset.moveMark).slice(0,1)));
    const viewer=(mark,markup)=>{const r=shownItems.find(x=>x.mark===mark);if(r?.pdf&&openOverlay)openOverlay({mark:r.mark,code,category:categoryOf(r.mark),markup,files:r.pdf.locations.map(l=>({...l,href:pdfHref(l)}))});};
    table.querySelectorAll('[data-overlay-mark]').forEach(b=>b.onclick=()=>viewer(b.dataset.overlayMark,false));

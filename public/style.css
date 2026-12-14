@@ -1370,3 +1370,24 @@ table.tsum col.c-who{width:118px}.tsum-log li{white-space:normal;overflow-wrap:a
 .ts-table td.ts-we{background:#f3f5f9}
 .ts-table td.ts-we .ts-cell:placeholder-shown{background:#f3f5f9}
 .ts-table th.ts-we.today{background:#e3f4fc;color:#066c9e}
+/* Element list: a mark opens its card — the path from Drawn to Job use and Revision, newest on top */
+.mark-open{border:0;background:none;padding:0;font:inherit;font-weight:700;color:inherit;cursor:pointer;text-align:left}
+.mark-open:hover{color:#1f5f99;text-decoration:underline}
+.colfilter-pop.mark-card{width:440px;overflow:auto;gap:8px}
+.mh-head{display:flex;align-items:flex-start;gap:8px}.mh-head>div{flex:1;min-width:0}
+.mh-mark{font-size:15px;display:block}.mh-head small{display:block;color:#5f7286;font-size:11px;margin-top:2px}
+.mh-status{font-size:11px;padding:2px 8px;border-radius:10px;background:#eef1f6;color:#3d536a;white-space:nowrap}
+.mh-status.mh-jobuse{background:#e4f5ea;color:#1e6b3c}.mh-status.mh-revision{background:#fbe8e2;color:#8a3418}
+.mh-x{border:0;background:none;font-size:18px;line-height:1;color:#7b8a9b;cursor:pointer;padding:0 2px}
+.mh-figs{display:grid;grid-template-columns:repeat(auto-fit,minmax(80px,1fr));gap:6px}
+.mh-figs span{background:#f3f5f9;border-radius:6px;padding:5px 8px;font-size:10px;color:#5f7286}.mh-figs b{display:block;font-size:14px;color:#1f3248}
+.mh-steps{list-style:none;margin:2px 0 0;padding:0}
+.mh-step{display:grid;grid-template-columns:18px 1fr auto;gap:8px;position:relative;padding:6px 0}
+.mh-step:not(:last-child)::after{content:"";position:absolute;left:8px;top:18px;bottom:-6px;width:1px;background:#c8d4e1}
+.mh-dot{width:10px;height:10px;border-radius:50%;margin:4px 0 0 3px;background:#9fb4ca;position:relative;z-index:1}
+.mh-drawn .mh-dot{background:#378add}.mh-checked .mh-dot,.mh-jobuse .mh-dot{background:#1d9e75}.mh-updated .mh-dot{background:#ba7517}
+.mh-inusa .mh-dot,.mh-redmarks .mh-dot,.mh-ready .mh-dot{background:#7f77dd}.mh-revision .mh-dot{background:#d85a30}
+.mh-body b{font-size:12px}.mh-body small{display:block;color:#5f7286;font-size:11px;margin-top:1px;overflow-wrap:anywhere}
+.mh-src{font-size:10px;padding:1px 6px;border-radius:8px;background:#fdf1d8;color:#7a4f00}
+.mh-hours{text-align:right;font-weight:600;font-size:12px;white-space:nowrap}.mh-hours small{display:block;font-weight:400;font-size:10px;color:#5f7286;white-space:normal;max-width:150px}
+.mh-note,.mh-empty{margin:2px 0 0;font-size:10px;color:#5f7286}.mh-empty{font-size:12px}

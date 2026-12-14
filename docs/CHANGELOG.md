@@ -2,6 +2,12 @@
 
 Newest first. Each entry says what changed for users, then technical notes.
 
+## 2026-12-14 — Element list: the path of a mark
+- A click on a mark in the element list opens its card: the path from bottom to top — Drawn, Checked, Updated, In USA, Redmarks USA, Updated, Job use, Revision — each step with who, the date and the file, newest on top; on top the hours, the number of updates and revisions and the days from Drawn to Job use.
+- For the administrator each step also shows the hours of the timesheet spent on it (Drawing on Drawn, Check on Checked, each Update or Revision on the nearest step, with who it came through); others see the steps without hours, as in Timesheet › Projects.
+- Dates come from the PDF folders and Activity, which watches Drawn and UKR since 11 Dec 2026: earlier steps are dated by the file in the folder.
+- Technical: `public/mark-history.js` (`markHistory()`, `markCardHtml()`), `GET /api/element-files/mark-history?code=&mark=`; tests in `tests/mark-history.test.mjs`.
+
 ## 2026-12-14 — Timesheet: checks of plates are Check, not Drawing
 - In ~Plates a file in a Redmarks folder (UKR Redmarks…) or with the checker's initials at the end of its name (SPP412-ovv.pdf) now gives the checker a **Check** row on Plates; before it gave a Drawing row as if it were a new plate.
 - A drawn plate PDF changed within a day of such a check (the checker marked it up in place) is that check too: Windows keeps the first saver as the file's owner, so it no longer gives the drafter an Update row.
