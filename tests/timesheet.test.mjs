@@ -355,3 +355,13 @@ test('the picker offers the Erection categories and Plates even when a project h
  const some=withSheetCategories([{name:'PRODUCTION-PLATES',marks:[{mark:'PL-1'}]},{name:'PRODUCTION-COL',marks:[]}]);
  assert.equal(some.filter(c=>c.name==='PRODUCTION-PLATES').length,1,'a category of the Excel is not added twice');assert.equal(some[0].marks.length,1);
 });
+
+test('a file in the plates folder: a Plates row without marks for whoever saved it',async()=>{
+ const s=await newStore(),ts=createTimesheet(s),at='2026-12-15T10:00:00.000Z';
+ await ts.autoFromAssignment('26545',{to:'oaa',changed:[{key:'mark:PL-1',mark:'PL-1',before:null}]},{plates:[{mark:'PL-1'}],at});
+ const ev=[{mark:'PL-1',category:'Plates',kind:'new',at,plate:true,savedBy:{login:'OAA',id:'oaa'}},{mark:'NMB-3',category:'Plates',kind:'new',at,plate:true,savedBy:{login:'OAA',id:'oaa'}},
+  {mark:'X-9',category:'Plates',kind:'new',at,plate:true,savedBy:{login:'OBB',id:null}},{mark:'X-10',category:'Plates',kind:'new',at,plate:true,savedBy:null}];
+ assert.deepEqual(await ts.autoFromDrawings('26545',ev,{rows:[]},{personByLogin:async l=>l==='OBB'?'obb':null}),{added:2},'oaa: the assigned Plates row becomes auto; obb gets one; nobody known: none');
+ assert.deepEqual((await ts.week('oaa','2026-12-14')).filter(r=>r.code==='26545').map(r=>[r.category,r.work,r.mark,r.origin]),[['PRODUCTION-PLATES','DRAWING','','auto']]);
+ assert.deepEqual((await ts.week('obb','2026-12-14')).filter(r=>r.code==='26545').map(r=>[r.category,r.mark]),[['PRODUCTION-PLATES','']]);
+});

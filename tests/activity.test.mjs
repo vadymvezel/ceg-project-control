@@ -64,3 +64,18 @@ test('grouping by project and construction; the tab is closable',()=>{
  assert.equal(groupActivity(ev,{today:'2026-12-06'}).events.length,1);
  assert.equal(tabOf('GET','/api/activity'),'news');assert.ok(tabs.some(t=>t[0]==='news'));
 });
+
+test('the plates folder: any file new or changed is an event with who saved it; the first look only remembers',async()=>{
+ const s=await newStore(),reg=()=>({file:{id:1},drawings:{available:true},rows:[]});
+ await s.db.run("INSERT INTO element_files(code,kind,name,size,sha256,data,rows_json,row_count,columns_json,summary_json,status,uploaded_by,uploaded_at,version) VALUES('26545','production','p.xlsx',1,'x','','[]',0,'[]','{}','active',?,?,1)",'you','2026-12-01T00:00:00Z');
+ let files=[{path:'~Plates/PL-01.pdf',name:'PL-01.pdf',size:10,modified:'2026-12-01T10:00:00.000Z',savedBy:{login:'OAA',id:'oaa'}}];
+ const got=[];const a=createActivity({store:s,elementFiles:{register:async()=>reg(),plateFolder:async()=>({available:true,folder:'~Plates',files})},catalog:async()=>[['26545','Samsung']],
+  whoDrew:async()=>new Map(),checkerName:async c=>c,onEvents:async(code,ev)=>got.push(...ev)});
+ assert.equal((await a.scan('26545')).baseline,true);assert.equal(got.length,0,'the plates already there are not news');
+ const at=new Date().toISOString();
+ files=[{...files[0],size:12,modified:at},{path:'~Plates/Sleeves/NMB-3.dwg',name:'NMB-3.dwg',size:5,modified:at,savedBy:{login:'OBB',id:null}}];
+ assert.equal((await a.scan('26545')).events,2);
+ assert.deepEqual(got.map(e=>[e.mark,e.kind,e.category,e.plate,e.savedBy.login]).sort(),[['NMB-3','new','Plates',true,'OBB'],['PL-01','updated','Plates',true,'OAA']]);
+ got.length=0;assert.equal((await a.scan('26545')).events,0,'nothing changed');
+ assert.equal((await s.db.all("SELECT path FROM drawing_seen WHERE code='26545' AND path LIKE 'plates:%' ORDER BY path")).length,2,'the drawings scan does not remove them');
+});

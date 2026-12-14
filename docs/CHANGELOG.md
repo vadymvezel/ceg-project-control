@@ -2,6 +2,11 @@
 
 Newest first. Each entry says what changed for users, then technical notes.
 
+## 2026-12-14 — Timesheet: hours on Plates from the plates folder
+- Any file that appears in a project's ~Production\~Plates folder (or is saved again there) now gives whoever saved it (the Windows owner of the file) a Drawing row on **Plates** in the week it was saved, marked «auto», without hours: they type them. A changed file gives an Update row. One row per person and week, however many plates.
+- The plates already in the folder are not counted: the first look only remembers them. Plate files also appear in Activity (category Plates).
+- Technical: `elementFiles.plateFolder()`, `drawing_seen` rows `plates:<path>`, meta `activity.plates.<code>`; events carry `plate` and `savedBy` to `timesheet.autoFromDrawings()`.
+
 ## 2026-12-14 — Timesheet: weekends stand apart
 - Saturday and Sunday have a soft grey-blue background down the week (heading, day cells, day total) and in Team, so the working days are easy to tell from the weekend.
 

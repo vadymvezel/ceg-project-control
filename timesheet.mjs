@@ -170,16 +170,17 @@ export function createTimesheet(store,{register=null}={}){
   // a row removed by the person comes back only with a new event. personOf(login or initials) → person id or null.
   async autoFromDrawings(code,events,reg,{personByLogin=async()=>null,personByHandle=async()=>null}={}){
    const rows=new Map();for(const r of reg?.rows||[])if(r.mark&&!rows.has(r.mark))rows.set(r.mark,r);let added=0;
-   for(const e of events||[]){const r=rows.get(e.mark);const work={new:'DRAWING',updated:'UPDATE',checked:'CHECK'}[e.kind];if(!work)continue;
+   // A file in ~Production\~Plates (e.plate, any file): one row on Plates without marks for whoever saved it (e.savedBy).
+   for(const e of events||[]){const plate=!!e.plate,r=plate?null:rows.get(e.mark);const work={new:'DRAWING',updated:'UPDATE',checked:'CHECK'}[e.kind];if(!work)continue;
     let person=null;
     if(e.kind==='checked')person=e.checker?await personByHandle(e.checker):null;
-    else person=r?.pdf?.drawnBy?.id||(r?.pdf?.drawnBy?.login?await personByLogin(r.pdf.drawnBy.login):null);
+    else{const by=plate?e.savedBy:r?.pdf?.drawnBy;person=by?.id||(by?.login?await personByLogin(by.login):null);}
     if(!person)continue;
-    const category='PRODUCTION-'+String(e.category||r?.category||'OTHER').trim().toUpperCase(),day=new Date(e.at||Date.now()),week=weekStart(day);
-    if(await insert(String(person),week,{code,category,work,mark:e.mark,source:'',reason:'',origin:'auto'},'CEG One')){added++;
+    const category=plate?'PRODUCTION-PLATES':'PRODUCTION-'+String(e.category||r?.category||'OTHER').trim().toUpperCase(),mark=plate?'':e.mark,day=new Date(e.at||Date.now()),week=weekStart(day);
+    if(await insert(String(person),week,{code,category,work,mark,source:'',reason:'',origin:'auto'},'CEG One')){added++;
      await store.log('live',code,'timesheet',`CEG One timesheet ${week} · ${code} ${category} ${work} ${e.mark}: added for ${person} from the PDF (${e.kind})`);}
     // The same row already there from the assignment: it now comes from the PDF too (marked auto, hours kept).
-    else if((await db.run("UPDATE timesheet_rows SET origin='auto',updated_at=?,version=version+1 WHERE person=? AND week=? AND code=? AND category=? AND work=? AND mark=? AND origin='assigned'",now(),String(person),week,code,category,work,e.mark))?.changes){added++;
+    else if((await db.run("UPDATE timesheet_rows SET origin='auto',updated_at=?,version=version+1 WHERE person=? AND week=? AND code=? AND category=? AND work=? AND mark=? AND origin='assigned'",now(),String(person),week,code,category,work,mark))?.changes){added++;
      await store.log('live',code,'timesheet',`CEG One timesheet ${week} · ${code} ${category} ${work} ${e.mark}: the PDF of ${person} (${e.kind}), the row from the assignment kept`);}}
    return {added};
   },

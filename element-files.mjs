@@ -146,6 +146,25 @@ export function createElementFiles(store,{projectsRoot=process.env.CEG_DRAWINGS_
    return {file:{id:files[i].id,name:files[i].name},label,extras,dates:scheduleDates(f.rows,prev)};},
   // The drawing PDFs of a project (cached for a minute; fresh reads the folders again, at most every 2 s). Read only:
   // nothing is ever written to the share.
+  // Every file in the plates folder of ~Production (~Plates, Plates, 10-Plates; not Void, not Office's ~$ temporary
+  // files), with who saved it (the Windows owner) as {login, id, name}. Read only. The timesheet gives them Plates rows.
+  async plateFolder(code){const d=await api.drawings(code);if(!d.available)return {available:false,folder:null,files:[]};
+   let top=null;try{top=(await readdir(d.dir,{withFileTypes:true})).find(e=>e.isDirectory()&&/plates?$/i.test(e.name.replace(/[^A-Za-z]+$/,'')))?.name||null;}catch{}
+   if(!top)return {available:true,folder:null,files:[]};
+   const files=[];
+   const walk=async(path,segments)=>{let entries;try{entries=await readdir(path,{withFileTypes:true});}catch{return;}
+    for(const e of entries){if(e.name.startsWith('.')||e.name.startsWith('~$'))continue;
+     if(e.isDirectory()){if(/^void$/i.test(e.name)||/\.pschd\./i.test(e.name))continue;await walk(join(path,e.name),[...segments,e.name]);continue;}
+     if(!e.isFile()||/^(thumbs\.db|desktop\.ini)$/i.test(e.name))continue;
+     let modified=null,size=0;try{const st=await stat(join(path,e.name));modified=st.mtime.toISOString();size=st.size;}catch{}
+     files.push({path:[...segments,e.name].join('/'),name:e.name,full:join(path,e.name),modified,size});}};
+   await walk(join(d.dir,top),[top]);
+   let found={};try{found=await owners(files.map(f=>({full:f.full,modified:f.modified})));}catch{}
+   const who=new Map();
+   for(const f of files){const login=found[f.full];delete f.full;if(!login)continue;
+    if(!who.has(login)){let person=null;try{person=await people?.byAccount?.('windows:'+login)||null;}catch{}who.set(login,person);}
+    const person=who.get(login);f.savedBy={login:login.split('\\').pop().toUpperCase(),id:person?.id||null,name:person?.name||null};}
+   return {available:true,folder:top,files};},
   async drawings(code,{fresh=false}={}){const hit=scans.get(code);if(hit&&Date.now()-hit.time<(fresh?2000:60000))return hit;
    const where=await roots();let dir=null;try{dir=await productionFolder(where,code);}catch{}
    const result=dir?{available:true,dir,files:await scanDrawings(dir),at:new Date().toISOString(),time:Date.now()}:{available:false,reason:where.length?`No ~Production folder of ${code} was found under ${where.join(' or ')}.`:'No project folders are set (Zoho connection page → Project folders).',files:[],time:Date.now()};
