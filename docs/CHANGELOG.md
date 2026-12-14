@@ -2,6 +2,10 @@
 
 Newest first. Each entry says what changed for users, then technical notes.
 
+## 2026-12-14 — Claude Code agent: precast engineer
+- For development only, nothing changes in the app: a Claude Code subagent `precast-engineer` answers precast questions (elements, marks and control numbers, the ~Production stages, PCI/ACI references), checks mark lists and drawings, and judges CEG One features as a practitioner. It only reads and advises; it never touches `data/`, the Z: drive or Zoho.
+- Technical: `.claude/agents/precast-engineer.md`.
+
 ## 2026-12-14 — Element list: the path of a mark
 - A click on a mark in the element list opens its card: the path from bottom to top — Drawn, Checked, Updated, In USA, Redmarks USA, Updated, Job use, Revision — each step with who, the date and the file, newest on top; on top the hours, the number of updates and revisions and the days from Drawn to Job use.
 - For the administrator each step also shows the hours of the timesheet spent on it (Drawing on Drawn, Check on Checked, each Update or Revision on the nearest step, with who it came through); others see the steps without hours, as in Timesheet › Projects.
