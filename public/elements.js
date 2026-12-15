@@ -251,7 +251,7 @@ export function createElementDialog({api,getMode,formatDate,onOpenChat,canMove=(
    ...(excel?[
     {key:'controlNo',label:'Control No',vals:r=>r.controlNos,html:r=>r.controlNos.length?escape(controlRanges(r.controlNos)):'<span class="muted">—</span>',cls:'control-nos'},
     ...(schedule?[{key:'schedule',label:schedule.label,sub:'Customer',vals:r=>withDate(r.dates).map(d=>d.date).sort(),html:r=>dateHtml(r.dates),cls:'date-cell'},
-     // Location (plant) and Product Code from the same schedule.
+     // Location (plant), Product Code and Mix Design from the same schedule.
      ...(schedule.extras||[]).map(x=>({key:'sch:'+x.field,label:x.label,sub:'Customer',vals:r=>uniq(r.dates.map(d=>d[x.field])),html:r=>cell(uniq(r.dates.map(d=>d[x.field])).join(', ')||null)}))]:[]),
     {key:'qty',label:'Qty',vals:r=>[r.count],html:r=>cell(r.count)},
     {key:'modeller',label:'Modeller',vals:r=>{const m=modellersWithPdf([r],assignments),all=[...m.names,...m.pdf];return all.length?all:[''];},html:r=>modellerHtml([r],r.controlNos.length===1?`${r.mark} · ${r.controlNos[0]}`:r.mark),

@@ -56,8 +56,8 @@ export function parseElementSheet(sheet,kind='production'){
 // The date column is the first heading with one of these words (SHOP CARD first).
 const scheduleDateHeads=['SHOPCARD','DUEDATE','DEADLINE','DATE'];
 // Other columns of the schedule shown beside the date, by their heading (the part after a dot: Content.Location):
-// the plant (Location: Lithko, Tindall-TX…) and the Product Code.
-export const scheduleExtraFields=[['location','LOCATION'],['productCode','PRODUCTCODE']];
+// the plant (Location: Lithko, Tindall-TX…), the Product Code and the concrete's Mix Design (Mix #1, CHN685…).
+export const scheduleExtraFields=[['location','LOCATION'],['productCode','PRODUCTCODE'],['mixDesign','MIXDESIGN']];
 const tailHeader=h=>normalizeHeader(String(h??'').includes('.')?String(h).slice(String(h).lastIndexOf('.')+1):h);
 const isoDay=(y,m,d)=>{const t=new Date(Date.UTC(y,m-1,d));return t.getUTCFullYear()===y&&t.getUTCMonth()===m-1&&t.getUTCDate()===d?t.toISOString().slice(0,10):'';};
 // An Excel day number (46332) or a written date (2026-11-06, or 11/6/2026 month first, as in US files) → 'YYYY-MM-DD';
@@ -72,7 +72,7 @@ export function excelDate(value){
 // The key a control number is matched by: trimmed, upper case (FAB-01-29-0524).
 export const controlKey=v=>String(v??'').trim().toUpperCase();
 // rows: the sheet. The heading row has a CONTROL NO. column and a date column. Returns {columns, rows:[{category, mark,
-// controlNo, date, location, productCode}]}: category is the date's month (YYYY-MM, or "No date") so the file's summary shows dates per month.
+// controlNo, date, location, productCode, mixDesign}]}: category is the date's month (YYYY-MM, or "No date") so the file's summary shows dates per month.
 export function parseScheduleSheet(sheet){
  const table=(sheet||[]).map(r=>(r||[]).map(c=>String(c??'').trim()));
  const dateIndex=head=>{for(const k of scheduleDateHeads){const i=head.findIndex(h=>normalizeHeader(h).includes(k));if(i>=0)return i;}return -1;};
@@ -87,8 +87,8 @@ export function parseScheduleSheet(sheet){
  return {columns:[{header:head[ci],field:'controlNo'},{header:head[di],field:'date'},...(mi>=0?[{header:head[mi],field:'mark'}]:[]),...extras.map(x=>({header:head[x.i],field:x.field}))],rows};
 }
 // The dates of the Active schedule by control number, and the date the file before it gave when that one was different:
-// {KEY: {date, was, location, productCode}} (was: only when the control number was in the previous file with another
-// date; location and productCode only when the file has them).
+// {KEY: {date, was, location, productCode, mixDesign}} (was: only when the control number was in the previous file with another
+// date; location, productCode and mixDesign only when the file has them).
 export function scheduleDates(rows,previous=null){
  const before=new Map((previous||[]).map(r=>[controlKey(r.controlNo),r.date||'']));const out={};
  for(const r of rows||[]){const k=controlKey(r.controlNo);if(!k)continue;const d={date:r.date||''};for(const [f] of scheduleExtraFields)if(r[f])d[f]=r[f];if(before.has(k)&&before.get(k)!==d.date)d.was=before.get(k);out[k]=d;}

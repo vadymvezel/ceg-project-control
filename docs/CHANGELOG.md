@@ -2,6 +2,11 @@
 
 Newest first. Each entry says what changed for users, then technical notes.
 
+## 2026-12-15 — Element list: Mix Design from the customer's schedule
+- When the Schedule Excel (Samsung "Shop Card Schedule by PID") has a **Mix Design** column, the element list shows it beside Location and Product Code, marked *Customer*: filter, sort and group by it like any column. It can also be chosen in **Fill from Production**. A grouped mark lists its different mixes.
+- A schedule without that column looks as before. To see the mixes, add the new Schedule Excel to the project; the dates stay the same.
+- Technical: `mixDesign` in `scheduleExtraFields` (`public/element-files.js`); test in `tests/element-files.test.mjs`.
+
 ## 2026-12-15 — Plan: beams and girders that could not be chosen
 - On the floor plans many elements of the list opened "Not in the list", had no colour or could not be clicked. Four causes, all fixed:
   - Revit exported some outlines twice, one on the other (RB-3020 on LEVEL 04 of 26545): the mark went to the lower one, the click to the empty one on top. They are one element now.

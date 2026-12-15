@@ -152,7 +152,7 @@ export function createElementFiles(store,{projectsRoot=process.env.CEG_DRAWINGS_
   // The customer's dates by control number from the Active Schedule file: {file, label (its date heading, such as
   // "Shop Card to L/T"), dates:{CONTROL NO: {date, was}}}; was = the date in the file added before it, when it changed.
   // null when the project has no Schedule file (the column then does not show).
-  // extras: the other columns shown beside the date [{field, label}] (Location, Product Code). Each file is read again
+  // extras: the other columns shown beside the date [{field, label}] (Location, Product Code, Mix Design). Each file is read again
   // from its original (once per server start), so a file added before a column was known shows it too.
   async schedule(code){const files=await db.all("SELECT id,name,status FROM element_files WHERE code=? AND kind='schedule' AND status<>'inactive' ORDER BY id",code);
    const i=files.findIndex(f=>f.status==='active');if(i<0)return null;const f=await scheduleFile(files[i].id),prev=i>0?(await scheduleFile(files[i-1].id)).rows:null;

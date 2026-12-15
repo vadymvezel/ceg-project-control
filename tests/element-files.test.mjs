@@ -369,6 +369,19 @@ test('Schedule: Location (plant) and Product Code beside the date, also for a fi
  assert.equal(sch.dates['FAB-01-29-0524'].location,'Lithko');
 });
 
+test('Schedule: Mix Design is read like Product Code, and only when the file has it',async t=>{
+ const rows=[['Content.CONTROL_MARK','Content.CONTROL_NUMBER','Content.Location','Product Code','Mix Design','Shop Card to L/T'],['RB-3059','SUW-02A-12-0870','Lithko',999,'Mix #2',46373],['RB-3537','SUW-02A-08-01536','Tindall-INFRA',831,'CHN685',46372]];
+ const p=parseElementWorkbook(readWorkbook(makeXlsx([{name:'PID List',rows}])),'schedule');
+ assert.deepEqual(p.rows.map(r=>[r.productCode,r.mixDesign]),[['999','Mix #2'],['831','CHN685']]);
+ const {files,code}=await setup();if(!code)return t.skip('no project in the fixture catalog');
+ const add=(name,r)=>files.upload('live',{by:'you',code,kind:'schedule',name,data:b64(makeXlsx([{name:'PID List',rows:r}]))}),schedule=async()=>(await files.register('live',code)).schedule;
+ await add('Old.xlsx',rows.map(r=>r.filter((_,i)=>i!==4)));
+ assert.deepEqual((await schedule()).extras.map(x=>x.field),['location','productCode'],'no empty column for a file without it');
+ await add('New.xlsx',rows);const sch=await schedule();
+ assert.deepEqual(sch.extras.at(-1),{field:'mixDesign',label:'Mix Design'});
+ assert.equal(sch.dates['SUW-02A-12-0870'].mixDesign,'Mix #2');assert.equal(sch.dates['SUW-02A-12-0870'].was,undefined,'the same date is not a change');
+});
+
 test('the list ticks OVV checked per control number, with an older tick on the mark as the fallback',async()=>{
  const src=await (await import('node:fs/promises')).readFile(new URL('../public/elements.js',import.meta.url),'utf8');
  assert.match(src,/const ovvOf=\(r,k\)=>flags\[k\]\?\.ovv\|\|flags\[r\.mark\]\?\.ovv;/);
