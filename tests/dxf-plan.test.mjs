@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import {mkdtemp,mkdir,writeFile,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {readDxf,buildPlan,layerClass,plainText,levelName,findPlans,safePlanPath,projectFolder,outlines} from '../dxf-plan.mjs';
+import {readDxf,buildPlan,layerClass,plainText,levelName,findPlans,safePlanPath,projectFolder,outlines,onePerBox} from '../dxf-plan.mjs';
 import {matchPlan,sectorOf,planSectors,cleanShapes} from '../public/plan-match.js';
 import {newStore,seedPeople} from './fixtures.mjs';
 import {createElementFiles} from '../element-files.mjs';
@@ -70,6 +70,36 @@ test('dxf plan: each element gets its row by the control number next to it, else
  // A row is used once: two tags of the same control number do not colour two elements.
  const twice=matchPlan({...plan,texts:[...plan.texts,{t:'SUW-01-06-0133',x:2000,y:60,k:'tag'}]},rows);
  assert.equal(twice.byElement.filter(r=>r===0).length,1);});
+
+test('dxf plan: an element exported twice on the same spot is one element, with its mark', ()=>{
+ const once=sample(),twice=once.replace(mtext('S-BEAM-IDEN','C52-3051',1000,40).join('\n'),
+  [[0,'INSERT',8,'S-BEAM',2,'COLUMN - PCC52',10,1000,20,0],mtext('S-BEAM-IDEN','C52-3051',1000,40)].flat(Infinity).join('\n'));
+ assert.notEqual(twice,once);
+ const plan=buildPlan(readDxf(twice));assert.equal(plan.elements.length,3,'not four');
+ const m=matchPlan(plan,[{mark:'C52-3051',controlNos:['SUW-01-06-0133']},{mark:'C52-3052',controlNos:['SUW-01-06-0134']},{mark:'C52-9999',controlNos:[]}]);
+ assert.equal(m.matched,3);assert.ok(m.byElement.every(r=>r>=0),'no empty outline to click');
+ // The outline with more lines stays; a neighbour of another size is another element.
+ const kept=onePerBox([{b:[0,0,40,460],s:[1,1,1,1]},{b:[0.1,0,40,460],s:[1,1,1,1,2,2,2,2]},{b:[0,0,36,68],s:[3,3,3,3]}]);
+ assert.deepEqual(kept.map(e=>e.s.length),[8,4]);});
+
+test('dxf plan: a girder with pockets (lines meeting by three) is an element; loose ends do not make one', ()=>{
+ // 376 × 40 with one pocket in the upper edge, whose opening is also drawn: three lines meet at both its corners.
+ const girder=[0,0,376,0, 376,0,376,40, 376,40,136,40, 136,40,136,32, 136,32,96,32, 96,32,96,40, 96,40,0,40, 0,40,0,0, 96,40,136,40];
+ const els=[];assert.equal(outlines([...girder, 9000,0,9000,9000],els).length,4);
+ assert.deepEqual(els.map(e=>e.b),[[0,0,376,40]]);
+ // A loose end on it changes nothing; a star of three lines is no outline.
+ const tail=[];outlines([...girder,376,40,400,60, 400,60,400,60, 9000,0,9000,9000],tail);assert.deepEqual(tail.map(e=>e.b),[[0,0,376,40]]);
+ const star=[];outlines([0,0,10,0, 0,0,0,10, 0,0,-10,0, 5000,0,5000,5000],star);assert.equal(star.length,0);});
+
+test('dxf plan: a mark with its control number is one tag; an outline inside a column is part of it', ()=>{
+ const el=(x,y,w,h)=>({b:[x-w/2,y-h/2,x+w/2,y+h/2],s:[]}),tag=(t,x,y)=>({t,x,y,h:13,k:'tag'});
+ const rows=[{mark:'RB-1',controlNos:['SUW-04-08-0001']},{mark:'RB-1',controlNos:['SUW-04-09-0002']},{mark:'C52-1',controlNos:['SUW-03-08-0003']}];
+ const plan={bounds:[0,0,10000,5000],elements:[el(1000,1000,40,460),el(1150,1000,36,490),el(1500,1000,52,52),el(1500,1001,36,36)],
+  texts:[tag('RB-1',990,1016),tag('SUW-04-08-0001',990,1000),tag('C52-1',1500,1056),tag('SUW-03-08-0003',1500,1040)]};
+ const m=matchPlan(plan,rows);
+ assert.equal(m.byElement[0],0);assert.equal(m.byElement[1],-1,'the beam without a tag does not get the number of another sector');
+ assert.deepEqual([m.byElement[2],m.byElement[3]],[2,2],'a click on the column or on the section inside it opens the column');
+ assert.deepEqual(m.part,[false,false,false,true]);assert.equal(m.matched,2);});
 
 test('dxf plan: level names from the file names', ()=>{
  assert.equal(levelName('23533 Samsung Central_(r23) - Section - PLAN LEVEL 02A.dxf'),'LEVEL 02A');

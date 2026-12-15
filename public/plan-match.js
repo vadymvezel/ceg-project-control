@@ -9,7 +9,7 @@ const center=e=>[(e.b[0]+e.b[2])/2,(e.b[1]+e.b[3])/2];
 
 // plan: {elements:[{b:[x0,y0,x1,y1]}], texts:[{t,x,y,k}], bounds}; rows: [{mark, controlNos:[…]}].
 // Returns {byElement: row index or -1 per element, tags (tags of the list found), matched, missing: rows of the list
-// whose tag is on the plan but went to no element}.
+// whose tag is on the plan but went to no element, part: true for an outline inside another one that shares its row}.
 export function matchPlan(plan,rows){
  const byCtl=new Map(),byMark=new Map();
  rows.forEach((r,i)=>{for(const c of r.controlNos||[]){const k=controlKey(c);if(k&&!byCtl.has(k))byCtl.set(k,i);}
@@ -20,6 +20,8 @@ export function matchPlan(plan,rows){
  const tags={ctl:[],mark:[]};
  for(const t of plan.texts||[]){if(t.k!=='tag')continue;const c=byCtl.get(controlKey(t.t));
   if(c!=null)tags.ctl.push({t,row:c});else{const m=byMark.get(markKeyOf(t.t));if(m)tags.mark.push({t,rows:m});}}
+ // A mark written with its control number is the same tag: alone it would take a second element for another control number.
+ const pair=tags.ctl.map(x=>x.t);tags.mark=tags.mark.filter(({t})=>!pair.some(c=>Math.hypot(c.x-t.x,c.y-t.y)<=3*Math.max(c.h||0,t.h||0)));
  const byElement=new Array(els.length).fill(-1),used=new Set();
  // The three nearest elements of each tag, then the closest pairs first.
  const pairs=list=>{const out=[];list.forEach((x,ti)=>{const near=[];
@@ -31,8 +33,16 @@ export function matchPlan(plan,rows){
  const takenMark=new Set();
  for(const [ti,i] of pairs(tags.mark)){if(takenMark.has(ti)||byElement[i]>=0)continue;
   const free=tags.mark[ti].rows.find(r=>!used.has(r));if(free==null)continue;byElement[i]=free;used.add(free);takenMark.add(ti);}
+ // A smaller outline inside a column (its section above, a corbel) is a part of it: a row that only the inner one got goes
+ // to the column, and an inner one without a row shows the column's, so a click anywhere on it opens the same card.
+ const size=els.map(e=>[e.b[2]-e.b[0],e.b[3]-e.b[1]]),matched=byElement.filter(r=>r>=0).length,part=new Array(els.length).fill(false);
+ const outer=i=>els.findIndex((o,j)=>j!==i&&size[j][0]*size[j][1]>size[i][0]*size[i][1]&&Math.max(...size[j])<=2*Math.max(...size[i])
+  &&o.b[0]<=centers[i][0]&&centers[i][0]<=o.b[2]&&o.b[1]<=centers[i][1]&&centers[i][1]<=o.b[3]);
+ const outers=els.map((_,i)=>outer(i));
+ outers.forEach((o,i)=>{if(o>=0&&byElement[i]>=0&&byElement[o]<0){byElement[o]=byElement[i];byElement[i]=-1;}});
+ outers.forEach((o,i)=>{if(o>=0&&byElement[i]<0&&byElement[o]>=0){byElement[i]=byElement[o];part[i]=true;}});
  const missing=tags.ctl.filter((x,ti)=>!taken.has(ti)).map(x=>x.row);
- return {byElement,tags:tags.ctl.length+tags.mark.length,matched:byElement.filter(r=>r>=0).length,missing};}
+ return {byElement,tags:tags.ctl.length+tags.mark.length,matched,missing,part};}
 
 // A markup kept on a plan: up to 200 shapes (pen, line, arrow, box, text) in plan units, checked the same way in the
 // browser and on the server. Anything else is dropped; a pen keeps up to 2000 points.

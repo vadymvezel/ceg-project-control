@@ -121,11 +121,12 @@ export function createPlanView({api,mount,code,rows,shown=()=>null,tint,status,o
   let inFilter=0;
   svg.querySelectorAll('.plan-el').forEach(g=>{const i=g.dataset.el,r=list[match.byElement[i]],t=r?tint(r):'unknown',sec=sectors.of[i];
    const filtered=pass&&!(r&&pass.has(r.keys?.[0])),out=(chosen.size&&!chosen.has(sec))||filtered;
-   if(sec&&!filtered){const c=bySector[sec]??={};c[t]=(c[t]||0)+1;}if(!out){counts[t]=(counts[t]||0)+1;inFilter++;}
+   // An outline inside a column has the column's colour and is counted once, with it.
+   const part=match.part[i];if(sec&&!filtered&&!part){const c=bySector[sec]??={};c[t]=(c[t]||0)+1;}if(!out&&!part){counts[t]=(counts[t]||0)+1;inFilter++;}
    g.setAttribute('class',`plan-el t-${t}${q&&r&&(markKeyOf(r.mark).includes(qk)||(r.controlNos||[]).some(c=>controlKey(c)===qc))?' hit':''}${out?' dim':''}`);});
   svg.querySelectorAll('.plan-sector').forEach(g=>g.classList.toggle('on',chosen.has(g.dataset.sector)));drawSectors(bySector);placeLabels();
   const filteredNote=pass&&pass.size<list.length?` · list filters: ${inFilter} shown`:'';
-  legend.innerHTML=planTints.filter(([k])=>counts[k]).map(([k,l])=>`<span class="plan-key t-${k}"><i></i>${escape(l)} <b>${counts[k]}</b></span>`).join('')+`<span class="plan-key muted" title="Tags of the list on this plan that found an element">${match.matched} of ${plan.elements.length} found in the list${chosen.size?` · sector ${escape([...chosen].sort().join(', '))}`:''}${filteredNote}</span>`;}
+  legend.innerHTML=planTints.filter(([k])=>counts[k]).map(([k,l])=>`<span class="plan-key t-${k}"><i></i>${escape(l)} <b>${counts[k]}</b></span>`).join('')+`<span class="plan-key muted" title="Tags of the list on this plan that found an element">${match.matched} of ${match.part.filter(x=>!x).length} found in the list${chosen.size?` · sector ${escape([...chosen].sort().join(', '))}`:''}${filteredNote}</span>`;}
  // ── Comments and markups on the plan ──
  const pinsBox=$('.plan-pins'),levelLabel=()=>plans.find(p=>p.path===level)?.level||'';
  async function loadNotes(){const at=level;try{const list=await api(`/api/element-files/plan-notes?code=${encodeURIComponent(code)}&plan=${encodeURIComponent(at)}`);if(at===level){notes=list;drawPins();drawKept();}}catch{notes=[];drawPins();drawKept();}}
@@ -140,7 +141,7 @@ export function createPlanView({api,mount,code,rows,shown=()=>null,tint,status,o
  function placeLabels(){clearTimeout(labelsTimer);labelsBox?.classList.add('moving');labelsTimer=setTimeout(drawLabels,60);}
  function drawLabels(){if(!labelsBox)return;labelsBox.classList.remove('moving');const use=fields.filter(f=>labelsOn.has(f.key));labelsBox.textContent='';if(!view||!plan||!match||!labelsShown||!use.length)return;
   const W=svg.clientWidth,H=svg.clientHeight,k=Math.min(W/view.w,H/view.h),ox=(W-view.w*k)/2,oy=(H-view.h*k)/2,list=rows(),pass=shown();
-  const inView=[];plan.elements.forEach((e,i)=>{const r=list[match.byElement[i]];if(!r)return;const [x0,y0,x1,y1]=e.b;
+  const inView=[];plan.elements.forEach((e,i)=>{const r=list[match.byElement[i]];if(!r||match.part[i])return;const [x0,y0,x1,y1]=e.b;
    if(x1<view.x||x0>view.x+view.w||-y0<view.y||-y1>view.y+view.h)return;if(chosen.size&&!chosen.has(sectors.of[i]))return;if(pass&&!pass.has(r.keys?.[0]))return;inView.push([e,r]);});
   if(inView.length>300){const p=document.createElement('span');p.className='plan-labels-hint';p.textContent=`Zoom in to see the labels (${inView.length} elements in view)`;labelsBox.append(p);return;}
   // Boxes already on screen (the marks' frames, then the labels placed): a label that would cover one goes under it.

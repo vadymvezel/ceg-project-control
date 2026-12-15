@@ -2,6 +2,15 @@
 
 Newest first. Each entry says what changed for users, then technical notes.
 
+## 2026-12-15 — Plan: beams and girders that could not be chosen
+- On the floor plans many elements of the list opened "Not in the list", had no colour or could not be clicked. Four causes, all fixed:
+  - Revit exported some outlines twice, one on the other (RB-3020 on LEVEL 04 of 26545): the mark went to the lower one, the click to the empty one on top. They are one element now.
+  - Girders with pockets (RG, RLB) were only lines: now they are elements, with their mark, colour and card.
+  - Their tags went to column sections nearby, so some columns showed a girder. The sections drawn inside a column now open the column.
+  - A mark written with its control number could also give a second, untagged element the number of another sector. It no longer does.
+- What has no tag on the plan view itself still opens "Not in the list": it needs a tag in Revit and a new export.
+- Technical: `onePerBox()` and the closed-outline rule of `outlines()` in `dxf-plan.mjs`; `matchPlan()` returns `part`; tests in `tests/dxf-plan.test.mjs`.
+
 ## 2026-12-14 — Claude Code agent: precast engineer
 - For development only, nothing changes in the app: a Claude Code subagent `precast-engineer` answers precast questions (elements, marks and control numbers, the ~Production stages, PCI/ACI references), checks mark lists and drawings, and judges CEG One features as a practitioner. It only reads and advises; it never touches `data/`, the Z: drive or Zoho.
 - Technical: `.claude/agents/precast-engineer.md`.

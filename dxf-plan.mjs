@@ -90,11 +90,18 @@ export function buildPlan(dxf){
  const grow=(a)=>{for(let i=0;i<a.length;i+=2){if(a[i]<x0)x0=a[i];if(a[i]>x1)x1=a[i];if(a[i+1]<y0)y0=a[i+1];if(a[i+1]>y1)y1=a[i+1];}};
  for(const k of ['grid','gridTag','struct'])grow(lines[k]);for(const e of elements)grow(e.b);
  if(x0===Infinity){grow(lines.other);grow(lines.tag);}
- return {units:dxf.units,bounds:x0===Infinity?[0,0,1,1]:[x0,y0,x1,y1],lines,elements:elements.map(({b,s})=>({b,s})),texts};}
+ return {units:dxf.units,bounds:x0===Infinity?[0,0,1,1]:[x0,y0,x1,y1],lines,elements:onePerBox(elements).map(({b,s})=>({b,s})),texts};}
 
-// Structure drawn as loose lines (a linked model's columns): every closed outline of joined lines that is small next to the
+// Revit may export one element twice, one outline exactly on the other. Only one is kept (the one with more lines):
+// the mark goes to one of them, and the empty one on top would take the clicks and the next tag.
+export function onePerBox(elements){const at=new Map();
+ for(const e of elements){const k=e.b.map(v=>Math.round(v)).join(','),was=at.get(k);if(!was||e.s.length>was.s.length)at.set(k,e);}
+ return [...at.values()];}
+
+// Structure drawn as loose lines (a linked model's columns, girders with pockets): every closed outline of joined lines that is small next to the
 // whole plan (at most 1/20 of its larger side, size; by default of these lines) becomes an element; the rest stays
-// lines. Returns the lines left.
+// lines. Closed means that a loop is left when the loose ends are taken off: the pockets of a girder add lines along its
+// edge, so three lines may meet in a point. Returns the lines left.
 export function outlines(segs,elements,size=0){
  const n=segs.length/4;if(!n)return segs;
  const parent=new Int32Array(n).map((_,i)=>i),find=i=>{while(parent[i]!==i){parent[i]=parent[parent[i]];i=parent[i];}return i;};
@@ -102,11 +109,15 @@ export function outlines(segs,elements,size=0){
  let x0=Infinity,y0=Infinity,x1=-Infinity,y1=-Infinity;
  for(let i=0;i<n;i++)for(const k of [0,2]){const x=segs[i*4+k],y=segs[i*4+k+1];if(x<x0)x0=x;if(x>x1)x1=x;if(y<y0)y0=y;if(y>y1)y1=y;
   const id=key(x,y),j=ends.get(id);if(j==null)ends.set(id,i);else parent[find(i)]=find(j);}
- const degree=new Map();for(let i=0;i<n;i++)for(const k of [0,2]){const id=key(segs[i*4+k],segs[i*4+k+1]);degree.set(id,(degree.get(id)||0)+1);}
+ // The lines of a group without its loose ends (a line of no length, then every line that ends at a free point).
+ const loop=list=>{const a=i=>key(segs[i*4],segs[i*4+1]),b=i=>key(segs[i*4+2],segs[i*4+3]);let live=list.filter(i=>a(i)!==b(i));
+  for(;;){const degree=new Map();for(const i of live)for(const id of [a(i),b(i)])degree.set(id,(degree.get(id)||0)+1);
+   const next=live.filter(i=>degree.get(a(i))>1&&degree.get(b(i))>1);if(next.length===live.length)return live;live=next;}};
  const groups=new Map();for(let i=0;i<n;i++){const r=find(i);if(!groups.has(r))groups.set(r,[]);groups.get(r).push(i);}
  const limit=(size||Math.max(x1-x0,y1-y0))/20,rest=[];
- for(const list of groups.values()){let a=Infinity,b=Infinity,c=-Infinity,d=-Infinity,closed=list.length>=3;const s=[];
-  for(const i of list){for(const k of [0,2]){const x=segs[i*4+k],y=segs[i*4+k+1];a=Math.min(a,x);c=Math.max(c,x);b=Math.min(b,y);d=Math.max(d,y);if(degree.get(key(x,y))%2)closed=false;}s.push(segs[i*4],segs[i*4+1],segs[i*4+2],segs[i*4+3]);}
+ for(const list of groups.values()){let a=Infinity,b=Infinity,c=-Infinity,d=-Infinity;const s=[],round=loop(list),closed=round.length>=3;
+  for(const i of round)for(const k of [0,2]){const x=segs[i*4+k],y=segs[i*4+k+1];a=Math.min(a,x);c=Math.max(c,x);b=Math.min(b,y);d=Math.max(d,y);}
+  for(const i of list){s.push(segs[i*4],segs[i*4+1],segs[i*4+2],segs[i*4+3]);}
   if(closed&&Math.max(c-a,d-b)<=limit&&c>a&&d>b)elements.push({b:[a,b,c,d],s});else rest.push(...s);}
  return rest;}
 
