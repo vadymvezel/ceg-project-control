@@ -235,8 +235,9 @@ export function createElementDialog({api,getMode,formatDate,onOpenChat,canMove=(
    return `<label title="${escape((on&&f?tickMeta(f):'')||(on?'Checked':'Not checked'))}"><input type="checkbox" data-tick="${i}" aria-label="OVV checked ${escape(label)}" ${on?'checked':''}></label>`;};
   const commentsHtml=m=>{const list=talk.comments[m]||[],k=escape(m);
    return `<span class="talk-actions"><button type="button" class="talk-add" data-talk-comment="${k}" title="Comment — it goes to the chat" aria-label="Comment on ${k}">＋</button>${list.length?`<button type="button" class="talk-add" data-talk-open="${k}" title="Open the chat" aria-label="Open the chat of ${k}">↗</button>`:''}</span><div class="talk-row">${list.map(c=>`<div class="talk-line" title="${escape(c.byName||c.by)} · ${escape(formatDate(c.at))}"><b>${escape(c.byName||c.by)}:</b> ${escape(c.text)}</div>`).join('')}</div>`;};
-  const noteMeta=n=>n?`${n.byName||n.by} · ${formatDate(n.at)}`:'';
-  const noteHtml=m=>{const n=talk.notes[m],k=escape(m);return `<textarea class="note-area" data-note="${k}" rows="1" maxlength="2000" aria-label="Note on ${k}" placeholder="Add a note…" title="${escape(noteMeta(n))}">${escape(n?.note||'')}</textarea><p class="talk-error" role="alert"></p>`;};
+  const noteMeta=n=>n?`${n.byName||n.by} · ${formatDate(n.at)}${n.list?.length>1?` · ${n.list.length} notes, click the mark to see them all`:''}`:'';
+  // The last note, and a box for a new one; all of them are in the mark's card.
+  const noteHtml=m=>{const n=talk.notes[m],k=escape(m);return `<div class="note-last" data-note-last="${k}" title="${escape(noteMeta(n))}"${n?'':' hidden'}>${escape(n?.note||'')}</div><textarea class="note-area" data-note="${k}" rows="1" maxlength="2000" aria-label="New note on ${k}" placeholder="Add a note…"></textarea><p class="talk-error" role="alert"></p>`;};
   // A modeller cell (one row or a whole group): who has it, or + Assign; a click opens the list of people.
   const target=(rows,label)=>{const items=[],seen=new Set();for(const r of rows)for(const k of r.keys||[])if(!seen.has(k)){seen.add(k);items.push({key:k,mark:r.mark,version:assignments[k]?.version||0});}
    targets.push({items,label,marks:[...new Set(rows.map(r=>r.mark))],category:rows[0]?.group||''});return targets.length-1;};
@@ -248,7 +249,7 @@ export function createElementDialog({api,getMode,formatDate,onOpenChat,canMove=(
    return `<button type="button" class="modeller-cell${m.names.length?' set':onlyPdf?' from-pdf':''}" data-assign="${i}" title="Modeller of ${escape(label)} (${keys.length} control no.)${escape(pdfNote)} — click to choose">${text}</button>`;};
   // On hold: a button per control number, or for every control number of a type or mark at once.
   const holdHtml=(rows,label)=>{const keys=[...new Set(rows.flatMap(r=>r.keys||[]))];if(!keys.length)return '';const n=keys.filter(k=>flags[k]?.hold?.on).length;
-   targets.push({hold:true,keys,label});const i=targets.length-1,all=n===keys.length,last=keys.length===1?flags[keys[0]]?.hold:null;
+   targets.push({hold:true,keys,label,marks:Object.fromEntries(rows.flatMap(r=>(r.keys||[]).map(k=>[k,r.mark])))});const i=targets.length-1,all=n===keys.length,last=keys.length===1?flags[keys[0]]?.hold:null;
    return `<button type="button" class="hold-btn${all?' on':n?' some':''}" data-hold="${i}" aria-pressed="${all}" title="${all?'On hold — click to release':n?`${n} of ${keys.length} on hold — click to hold all`:'Click to put on hold'}${keys.length>1?` (${keys.length} control no. of ${escape(label)})`:''}${last?.on?` · ${escape(last.by)} · ${escape(formatDate(last.at))}`:''}">${all?'⏸ On hold':n?`⏸ ${n}/${keys.length}`:'Hold'}</button>`;};
   const zohoCol=(key,label,flag,word)=>({key,label,sub:'Zoho',vals:r=>[yesNo(r.zoho?.[flag])],html:r=>mark(r.zoho?r.zoho[flag]:null,word)});
   function buildColumns(){const all=[
@@ -361,7 +362,7 @@ export function createElementDialog({api,getMode,formatDate,onOpenChat,canMove=(
       {key:'status',label:'Status',icon:'●',value:r=>onHold(r)?'On hold':r.pdf?.label||(r.zoho?elementStage(r.zoho).label:'')},
       ...(subHead?[{key:'submittal',label:'Submittal',icon:'▣',value:r=>r.extra?.[subHead]||''}]:[]),
       {key:'note',label:'Note',icon:'✎',value:r=>talk.notes?.[r.mark]?.note||''}],
-     saveNote:async(r,text)=>{await api('/api/chat/element-note',{code,element:r.mark,note:text,version:talk.notes?.[r.mark]?.version||0});talk=await api('/api/chat/element-notes?code='+q);},
+     saveNote:async(r,text)=>{await api('/api/chat/element-note',{code,element:r.mark,note:text});talk=await api('/api/chat/element-notes?code='+q);},
      assign:(r,anchor)=>openAssign({items:r.keys.map(k=>({key:k,mark:r.mark,version:assignments[k]?.version||0})),label:r.mark,marks:[r.mark],category:r.group},anchor)});
     else planView.refresh();
     footer.textContent=`Plan — the DXF plans in the project folder of ${code}, each element coloured by its status in the list (PDF folder, else Zoho; On hold red). The list's filters above dim what they leave out. Drag to move, wheel to zoom, click an element for its card.`;return;}
@@ -465,10 +466,13 @@ export function createElementDialog({api,getMode,formatDate,onOpenChat,canMove=(
     catch(e){if(shown()){drawCard(el,h,anchor);say('audit',e.message);}}};
    el.querySelectorAll('[data-audit-tick]').forEach(b=>b.onchange=()=>{b.disabled=true;tick(b.dataset.auditTick,b.checked);});
    el.querySelectorAll('[data-audit-why]').forEach(b=>b.onclick=()=>{const why=prompt('Why is this not a mistake? The next audit reads it.');if(why?.trim())tick(b.dataset.auditWhy,true,why.trim());});
-   const send=(form,save)=>{const area=form.querySelector('textarea'),b=form.querySelector('button');form.onsubmit=async e=>{e.preventDefault();if(b.disabled)return;b.disabled=true;
-    try{await save(area.value.trim());area.value=area.defaultValue;talk=await api('/api/chat/element-notes?code='+q);changed();}catch(error){b.disabled=false;if(shown())say('talk',error.message);}};};
-   send(el.querySelector('[data-card-message]'),async body=>{if(!body)throw Error('Write a message first');return api('/api/chat/element-comment',{code,element:h.mark,category:categoryOf(h.mark),body});});
-   send(el.querySelector('[data-card-note]'),note=>api('/api/chat/element-note',{code,element:h.mark,note,version:talk.notes?.[h.mark]?.version||0}));
+   {const list=el.querySelector('[data-talk-list]');if(list)list.scrollTop=list.scrollHeight;}
+   const form=el.querySelector('[data-card-talk]'),area=form.querySelector('textarea'),buttons=[...form.querySelectorAll('button')];
+   const talked=async save=>{buttons.forEach(b=>b.disabled=true);try{await save();talk=await api('/api/chat/element-notes?code='+q);changed();}catch(error){buttons.forEach(b=>b.disabled=false);if(shown())say('talk',error.message);}};
+   attachMentions(area,{people:mentionPeople(api),channel:()=>true});
+   form.onsubmit=e=>{e.preventDefault();if(buttons[0].disabled)return;const body=area.value.trim(),chat=e.submitter?.value==='chat';if(!body){say('talk',chat?'Write a message first':'Write a note first');return;}
+    talked(async()=>{await (chat?api('/api/chat/element-comment',{code,element:h.mark,category:categoryOf(h.mark),body}):api('/api/chat/element-note',{code,element:h.mark,note:body}));area.value='';});};
+   el.querySelectorAll('[data-note-delete]').forEach(b=>b.onclick=()=>{if(confirm('Delete your note?'))talked(()=>api('/api/chat/element-note-delete',{code,id:Number(b.dataset.noteDelete)}));});
    place(el,anchor);}
   // An anchor that was drawn again is gone from the page: what it opened stays where it is.
   function place(el,anchor){if(!anchor.isConnected&&el.style.left)return;const d=dialog.getBoundingClientRect(),a=anchor.getBoundingClientRect();el.style.left=Math.max(8,Math.min(a.left-d.left,d.width-el.offsetWidth-8))+'px';el.style.top=Math.min(a.bottom-d.top+4,d.height-el.offsetHeight-8)+'px';}
@@ -595,13 +599,22 @@ export function createElementDialog({api,getMode,formatDate,onOpenChat,canMove=(
    form.querySelector('[data-talk-cancel]').onclick=()=>render();
    form.onsubmit=async e=>{e.preventDefault();try{await save(area.value);talk=await api('/api/chat/element-notes?code='+q);render();}catch(error){form.querySelector('.talk-error').textContent=error.message;}};}
   const same=(attr,m)=>[...table.querySelectorAll(`[${attr}]`)].filter(el=>el.getAttribute(attr)===m);
-  async function saveNote(area){const m=area.dataset.note,n=talk.notes[m],text=area.value.trim(),error=area.parentElement.querySelector('.talk-error');
-   if(text===(n?.note||'').trim())return;error.textContent='';
-   // Saved or refused (409: someone else changed it), the notes are read again so the cell shows what is stored.
-   let failed=false;try{await api('/api/chat/element-note',{code,element:m,note:text,version:n?.version||0});}catch(e){failed=true;error.textContent=e.message+' — your text is kept here; press Enter to save it over.';}
-   try{talk=await api('/api/chat/element-notes?code='+q);}catch{}
-   const now=talk.notes[m];for(const el of same('data-note',m))if(el!==document.activeElement&&!(failed&&el===area))el.value=now?.note||'';
-   for(const el of same('data-note',m))el.title=noteMeta(now);}
+  async function saveNote(area){const m=area.dataset.note,text=area.value.trim(),error=area.parentElement.querySelector('.talk-error');
+   if(!text||area.disabled)return;error.textContent='';area.disabled=true;
+   try{await api('/api/chat/element-note',{code,element:m,note:text});area.value='';}catch(e){error.textContent=e.message+' — your text is kept here; press Enter to try again.';area.disabled=false;return;}
+   area.disabled=false;try{talk=await api('/api/chat/element-notes?code='+q);}catch{}
+   const now=talk.notes[m];for(const el of same('data-note-last',m)){el.textContent=now?.note||'';el.title=noteMeta(now);el.hidden=!now;}}
+  // On hold needs a reason (as for a package in Project overview): it is kept as a note on each mark.
+  function openHold(t,anchor){closePopup();const el=popup=document.createElement('div');el.className='colfilter-pop hold-pop';el.setAttribute('role','dialog');el.setAttribute('aria-label','Why is it on hold');
+   const keys=t.keys.filter(k=>!flags[k]?.hold?.on);
+   el.innerHTML=`<h4>Why is it on hold?</h4><p class="colfilter-help">${escape(t.label)} · ${keys.length} control no.</p><form class="talk-form"><textarea rows="3" maxlength="2000" required aria-label="Reason" placeholder="For example: waiting for RFI 21"></textarea><span><button class="primary small">Put on hold</button> <button type="button" class="linkbutton" data-hold-cancel>Cancel</button></span><p class="talk-error" role="alert"></p></form>`;
+   dialog.append(el);place(el,anchor);const form=el.querySelector('form'),area=el.querySelector('textarea');area.focus();attachMentions(area,{people:mentionPeople(api),channel:()=>true});
+   el.querySelector('[data-hold-cancel]').onclick=closePopup;el.onkeydown=e=>{if(e.key==='Escape'){e.preventDefault();e.stopPropagation();closePopup();}};
+   area.onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();form.requestSubmit();}};
+   form.onsubmit=async e=>{e.preventDefault();const b=form.querySelector('.primary'),note=area.value.trim();if(b.disabled)return;if(!note){form.querySelector('.talk-error').textContent='Write why it is on hold';return;}b.disabled=true;
+    try{await setHold(t,true,note);if(popup===el)closePopup();render();}catch(error){b.disabled=false;form.querySelector('.talk-error').textContent=error.message;if(error.status===409)await reloadRegister();}};}
+  async function setHold(t,on,note=''){const r=await api('/api/element-files/hold',{code,on,note,label:t.label,items:t.keys.map(k=>({element:k,mark:t.marks[k],version:flags[k]?.hold?.version||0}))});
+   for(const x of r.items)(flags[x.element]??={}).hold=x;try{talk=await api('/api/chat/element-notes?code='+q);}catch{}}
   function wire(){
    table.querySelector('[data-show-more]')?.addEventListener('click',()=>{limit+=500;render();});
    table.querySelectorAll('[data-tree]').forEach(b=>b.onclick=()=>{const k=b.dataset.tree;openGroups.has(k)?openGroups.delete(k):openGroups.add(k);render();});
@@ -628,13 +641,11 @@ export function createElementDialog({api,getMode,formatDate,onOpenChat,canMove=(
    table.querySelectorAll('[data-talk-comment]').forEach(b=>b.onclick=()=>{const m=b.dataset.talkComment;editor(b.closest('td'),{placeholder:'Comment on '+m+' — it is posted to the chat (Enter)',label:'Send to chat',mentions:true,save:text=>api('/api/chat/element-comment',{code,element:m,category:categoryOf(m),body:text})});});
    table.querySelectorAll('[data-talk-open]').forEach(b=>b.onclick=()=>{const list=talk.comments[b.dataset.talkOpen]||[],c=list[list.length-1];if(c&&onOpenChat){minimize();onOpenChat({type:'channel',id:c.channelId});}});
    table.querySelectorAll('[data-note]').forEach(area=>{
-    area.onfocus=()=>{area.dataset.before=area.value;};
-    area.onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();area.blur();}else if(e.key==='Escape'){e.preventDefault();e.stopPropagation();area.value=area.dataset.before??area.value;area.blur();}};
+    area.onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();saveNote(area);}else if(e.key==='Escape'){e.preventDefault();e.stopPropagation();area.value='';area.blur();}};
     area.onblur=()=>saveNote(area);});
    table.querySelectorAll('[data-hold]').forEach(b=>b.onclick=async()=>{const t=targets[Number(b.dataset.hold)];if(!t?.hold)return;
-    const on=!t.keys.every(k=>flags[k]?.hold?.on);b.disabled=true;
-    try{const r=await api('/api/element-files/hold',{code,on,label:t.label,items:t.keys.map(k=>({element:k,version:flags[k]?.hold?.version||0}))});
-     for(const x of r.items)(flags[x.element]??={}).hold=x;}
+    if(!t.keys.every(k=>flags[k]?.hold?.on))return openHold(t,b);
+    b.disabled=true;try{await setHold(t,false);}
     catch(e){alert(e.message);if(e.status===409)await reloadRegister();}
     render();});
    // OVV checked: only the control number(s) of this row are ticked or cleared, never the other rows of the mark.

@@ -1,5 +1,6 @@
 // Excel files of the element register: our own .xlsx reader, heading rules (the usual spellings from Revit /
 // Product Schedule files), Production vs Plates, Active / Outdated / Inactive, duplicates, download, audit.
+import {notesOf} from '../element-notes.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {crc32,deflateRawSync} from 'node:zlib';
@@ -177,12 +178,14 @@ test('register: Excel rows with mark history, PDFs from ~Production and OVV tick
   const log=(await s.db.all("SELECT message FROM events WHERE kind='element-files' ORDER BY id")).map(x=>x.message).join('\n');
   assert.match(log,/master ticked OVV checked on T-001/);assert.match(log,/you cleared OVV checked on T-001/);
   // On hold: per control number, several at once (a whole type or mark), all or nothing on a conflict, one log line.
-  const held=await files.setFlags('live',{by:'you',code,flag:'hold',on:true,label:'TEE',items:[{element:'C-1',version:0},{element:'mark:T-002',version:0},{element:'C-1',version:0}]});
+  const held=await files.setFlags('live',{by:'you',code,flag:'hold',on:true,note:'Waiting for RFI 21',label:'TEE',items:[{element:'C-1',mark:'T-001',version:0},{element:'mark:T-002',version:0},{element:'C-1',version:0}]});
   assert.equal(held.changed,2);assert.deepEqual(held.items.map(x=>[x.element,x.on,x.version]),[['C-1',true,1],['mark:T-002',true,1]]);
   await assert.rejects(files.setFlags('live',{by:'me',code,flag:'hold',on:false,items:[{element:'C-1',version:1},{element:'mark:T-002',version:0}]}),e=>e.status===409);
   assert.equal((await files.register('live',code)).flags['C-1'].hold.on,true,'nothing changed by the refused call');
-  const again=await files.setFlags('live',{by:'me',code,flag:'hold',on:true,items:[{element:'C-1',version:1}]});assert.equal(again.changed,0,'already on hold');
-  await files.setFlags('live',{by:'me',code,flag:'hold',on:false,items:[{element:'C-1',version:1},{element:'mark:T-002',version:1}]});
+  const again=await files.setFlags('live',{by:'me',code,flag:'hold',on:true,note:'again',items:[{element:'C-1',version:1}]});assert.equal(again.changed,0,'already on hold');
+  await files.setFlags('live',{by:'me',code,flag:'hold',on:false,items:[{element:'C-1',mark:'T-001',version:1},{element:'mark:T-002',version:1}]});
+  await assert.rejects(files.setFlags('live',{by:'me',code,flag:'hold',on:true,note:' ',items:[{element:'C-1',version:2}]}),/why it is on hold/);await assert.rejects(files.setFlag('live',{by:'me',code,element:'C-1',flag:'hold',on:true,version:2}),/reason/);
+  const said=await notesOf(s.db,code);assert.deepEqual(said['T-001'].list.map(n=>[n.kind,n.text]),[['hold','⏸ On hold · Waiting for RFI 21 · C-1'],['release','▶ Off hold · C-1']],'setting it again while on hold adds nothing');assert.equal(said['T-002'].list[0].text,'⏸ On hold · Waiting for RFI 21');
   const f=(await files.register('live',code)).flags;assert.equal(f['C-1'].hold.on,false);assert.equal(f['mark:T-002'].hold.version,2);
   await assert.rejects(files.setFlags('live',{by:'me',code,flag:'hold',on:true,items:[]}),/Choose an element/);
   const log2=(await s.db.all("SELECT message FROM events WHERE kind='element-files' ORDER BY id")).map(x=>x.message).join('\n');

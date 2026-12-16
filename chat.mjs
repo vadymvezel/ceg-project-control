@@ -1,5 +1,6 @@
 // Chat: channels per project (a project channel has sub-channels as a branch), workspace channels and direct messages.
 // People are the same as in Dialogs (people.mjs). Tables: schema.mjs.
+import {addNote,notesOf,removeNote,NOTE_MAX} from './element-notes.mjs';
 import {createPeople} from './people.mjs';
 import {matchElementCategories} from './public/project-data.js';
 // "@Full Name" picked in a message box is kept as "@handle" (mentions, notifications and Task@ read handles).
@@ -339,7 +340,7 @@ export async function createChat(store,people=createPeople(store)){
   standardElements:()=>standardElements,
   // Element specification: every chat comment (oldest first, the whole text) and the note of every mark of a project.
   async elementNotes(by,code){await user(by);const c=clean(code,20);
-   const notes={},comments={};for(const r of await db.all('SELECT element,note,updated_by,updated_at,version FROM element_notes WHERE code=? ORDER BY element',c))notes[r.element]={note:r.note,by:r.updated_by,byName:await userName(r.updated_by),at:r.updated_at,version:r.version};
+   const notes=await notesOf(db,c,{reader:by,name:userName}),comments={};
    const rows=await db.all("SELECT m.id,m.channel_id,m.element,m.author,m.body,m.created_at FROM chat_messages m JOIN chat_channels ch ON ch.id=m.channel_id WHERE ch.kind='channel' AND ch.code=? AND m.element IS NOT NULL ORDER BY m.id",c);
    const group=await groupOf(c),hidden=group&&(await closedFor(by)).has(group.id);
    // A comment on a group of marks (Type → Mark in the list) is one message kept on every mark of it ("A|B|C").
@@ -364,14 +365,11 @@ export async function createChat(store,people=createPeople(store)){
    touch(by);const r=await db.tx(async()=>{const body=`[${title}] ${text||'(markup)'}`,id=await db.insert('INSERT INTO chat_messages(channel_id,author,body,created_at,element,image) VALUES(?,?,?,?,?,?)',target.id,by,body,now(),mark,img);await markRead(by,target.id);
     return {id,...await makeTasks(by,target,id,body,found)};});
    await audit(`${by} commented on ${c} ${title} in chat “${target.name}”`);store.touch?.();return {id:r.id,channelId:target.id,channel:target.name,tasks:r.tasks,unknown:r.unknown};},
-  // A note stays on the mark (not in the chat). version must be the one the screen showed (409 otherwise); an empty note removes it.
-  async elementNote({user:by,code,element,note,version=0}){await user(by);const c=clean(code,20),mark=clean(element,60),text=String(note??'').trim().slice(0,2000);if(!c||!mark)throw bad('Choose an element');
-   return db.tx(async()=>{const row=await db.get('SELECT note,version FROM element_notes WHERE code=? AND element=?',c,mark);
-    if((row?.version||0)!==Number(version||0))throw bad('Someone else changed this note — reopen to see it',409);
-    if(!text){if(row)await db.run('DELETE FROM element_notes WHERE code=? AND element=?',c,mark);}
-    else await db.run('INSERT INTO element_notes(code,element,note,updated_by,updated_at,version) VALUES(?,?,?,?,?,?) ON CONFLICT(code,element) DO UPDATE SET note=excluded.note,updated_by=excluded.updated_by,updated_at=excluded.updated_at,version=excluded.version',c,mark,text,by,now(),(row?.version||0)+1);
-    await audit(`${by} ${text?'set':'removed'} the note on ${c} ${mark}${row?` (was: ${snippet(row.note).slice(0,80)})`:''}`);
-    return {element:mark,note:text,version:text?(row?.version||0)+1:0};});}
+  // A note stays on the mark (not in the chat), as a message of its own: the ones before it are kept (element-notes.mjs).
+  async elementNote({user:by,code,element,note}){await user(by);const c=clean(code,20),mark=clean(element,60),text=String(note??'').trim().slice(0,NOTE_MAX);if(!c||!mark)throw bad('Choose an element');if(!text)throw bad('Write a note first');
+   return db.tx(async()=>{const id=await addNote(db,{code:c,element:mark,body:text,by,at:now()});await audit(`${by} added a note on ${c} ${mark}: ${snippet(text).slice(0,80)}`);return {id,element:mark,note:text};});},
+  async deleteElementNote({user:by,code,id}){await user(by);const c=clean(code,20);
+   return db.tx(async()=>{const r=await removeNote(db,{code:c,id,by,at:now()});await audit(`${by} deleted their note on ${c} ${r.element} (was: ${snippet(r.body).slice(0,80)})`);return {removed:r.id};});}
  };
  return api;
 }

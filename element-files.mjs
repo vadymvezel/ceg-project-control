@@ -4,6 +4,7 @@
 // public/element-files.js. Every change is written to the events log.
 import {createHash} from 'node:crypto';
 import {readWorkbook} from './xlsx.mjs';
+import {holdNotes,NOTE_MAX} from './element-notes.mjs';
 import {parseElementWorkbook,summarizeRows,fileKinds,fileStatuses,maxFileBytes,isPlaceholderMark,markHistories,parseProjectFolders,scheduleDates,scheduleExtraFields,matchScheduleDates} from './public/element-files.js';
 import {drawingStages,markKey,productionFolder,scanDrawings,matchDrawings,safePdfPath,defaultProjectsRoot,projectRoots,listFolders,planMoves,moveDrawing,replaceDrawing,asidePath,drawnFile,statusByNumber} from './drawings.mjs';
 import {createNumberReader} from './pdf-numbers.mjs';
@@ -218,25 +219,29 @@ export function createElementFiles(store,{projectsRoot=process.env.CEG_DRAWINGS_
   async pdf(mode,code,path){await known(mode,code);const d=await api.drawings(code);if(!d.available)throw bad(d.reason,404);
    const full=safePdfPath(d.dir,path);try{return {name:basename(full),data:await readFile(full)}}catch{throw bad('That PDF is no longer there — it may have been moved',404);}},
   // A manual tick on a mark (OVV checked). version must be the one the screen showed (409 otherwise).
-  async setFlag(mode,{by,code,element,flag,on,version=0}){await known(mode,code);if(!elementFlags[flag])throw bad('Unknown tick');const mark=String(element??'').trim().slice(0,60);if(!mark)throw bad('Choose an element');
+  async setFlag(mode,{by,code,element,flag,on,version=0}){await known(mode,code);if(!elementFlags[flag])throw bad('Unknown tick');if(flag==='hold')throw bad('On hold needs a reason — reload the page');const mark=String(element??'').trim().slice(0,60);if(!mark)throw bad('Choose an element');
    return db.tx(async()=>{const r=await db.get('SELECT value,version FROM element_flags WHERE code=? AND element=? AND flag=?',code,mark,flag);
     if((r?Number(r.version):0)!==Number(version||0))throw bad('Someone else changed this tick — reload to see it',409);
     const v=(r?Number(r.version):0)+1,at=now();
     await db.run('INSERT INTO element_flags(code,element,flag,value,updated_by,updated_at,version) VALUES(?,?,?,?,?,?,?) ON CONFLICT(code,element,flag) DO UPDATE SET value=excluded.value,updated_by=excluded.updated_by,updated_at=excluded.updated_at,version=excluded.version',code,mark,flag,on?1:0,by,at,v);
     await log(mode,code,`${by} ${on?'ticked':'cleared'} ${elementFlags[flag]} on ${mark}`);return {element:mark,flag,on:!!on,by,at,version:v};});},
   // One flag on several elements at once (On hold for a whole mark or type): all or nothing, one line in the log.
-  // items = [{element, version}] with the versions the screen showed (409 if any changed).
-  async setFlags(mode,{by,code,items,flag,on,label=''}){await known(mode,code);if(!elementFlags[flag])throw bad('Unknown tick');
+  // items = [{element, version, mark}] with the versions the screen showed (409 if any changed). On hold needs a reason
+  // (note): it becomes a note on each mark, and releasing writes one by itself (element-notes.mjs).
+  async setFlags(mode,{by,code,items,flag,on,label='',note=''}){await known(mode,code);if(!elementFlags[flag])throw bad('Unknown tick');
    const list=[...new Map((Array.isArray(items)?items:[]).map(i=>[String(i?.element??'').trim().slice(0,80),Number(i?.version||0)])).entries()].filter(([e])=>e);
    if(!list.length)throw bad('Choose an element');if(list.length>5000)throw bad('Too many elements at once');
+   const reason=String(note??'').trim().slice(0,NOTE_MAX);if(flag==='hold'&&on&&!reason)throw bad('Write why it is on hold');
+   const marks=new Map(items.filter(i=>i?.mark).map(i=>[String(i?.element??'').trim().slice(0,80),String(i?.mark??'').replace(/\s+/g,' ').trim().slice(0,60)])),news=[];
    return db.tx(async()=>{const at=now(),out=[];let changed=0;
     for(const [element,version] of list){const r=await db.get('SELECT value,version FROM element_flags WHERE code=? AND element=? AND flag=?',code,element,flag);
      if((r?Number(r.version):0)!==version)throw bad('Someone else changed one of these — reload to see it',409);
      if(r&&!!Number(r.value)===!!on){out.push({element,flag,on:!!on,version:Number(r.version)});continue;}
-     const v=(r?Number(r.version):0)+1;changed++;
+     const v=(r?Number(r.version):0)+1;changed++;news.push({element,mark:marks.get(element)||''});
      await db.run('INSERT INTO element_flags(code,element,flag,value,updated_by,updated_at,version) VALUES(?,?,?,?,?,?,?) ON CONFLICT(code,element,flag) DO UPDATE SET value=excluded.value,updated_by=excluded.updated_by,updated_at=excluded.updated_at,version=excluded.version',code,element,flag,on?1:0,by,at,v);
      out.push({element,flag,on:!!on,by,at,version:v});}
-    if(changed)await log(mode,code,`${by} ${on?'set':'cleared'} ${elementFlags[flag]} on ${changed} element(s)${label?' of '+String(label).slice(0,80):''}: ${list.slice(0,8).map(x=>x[0].replace(/^mark:/,'')).join(', ')}${list.length>8?'…':''}`);
+    if(flag==='hold'&&changed)await holdNotes(db,{code,changed:news,on:!!on,reason,by,at});
+    if(changed)await log(mode,code,`${by} ${on?'set':'cleared'} ${elementFlags[flag]} on ${changed} element(s)${label?' of '+String(label).slice(0,80):''}: ${list.slice(0,8).map(x=>x[0].replace(/^mark:/,'')).join(', ')}${list.length>8?'…':''}${flag==='hold'&&on?` — ${reason.slice(0,200)}`:''}`);
     return {items:out,changed};});},
   // ── Modellers: who draws each control number. Anyone can assign; the person gets a message (server.mjs) ──
   async assignments(code){const out={};

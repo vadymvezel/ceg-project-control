@@ -97,7 +97,7 @@ The watched folders below are looked at for every project of the app (the drawin
 | `sheet_cells` | One filled cell of a sheet (`sheet_id`, `r`, `c`): text, style (fill, align, bold), an optional pasted picture (data URL), the sheet `rev` of its last change and `version` (409 when two people change the same cell). |
 | `chat_messages.element`, `.image` | A markup sent from the PDF viewer (`public/pdf-overlay.js`) is a chat message on the mark with a picture of the marked area; the PDF is not changed | Users |
 | `chat_messages.source` | Migration 20: where an imported message came from (`cliq:<Cliq message id>`), unique, so an import never adds a message twice; the notification feed skips messages with a source | System |
-| `element_notes` | A note on an element mark of a project (element specification); stays on the mark, not sent to the chat. `version` guards edits. Comments on marks are chat messages with `chat_messages.element` set | Users |
+| `element_notes` | A note on an element mark of a project (element specification); stays on the mark, not sent to the chat. Only the last one; all of them, with the reasons of On hold, are in `element_note_log` (migration 38, `element-notes.mjs`), where nothing is written over and a deleted note is only marked. Comments on marks are chat messages with `chat_messages.element` set | Users |
 | `mark_audit_checks`, `mark_audit_items` | Audit of marks (`mark-audit.mjs`): each check of a mark (number, PDF, when, who recorded it) and its remarks with the employee's tick (`done`) and the audit's (`ok`); closed = both. `version` guards the ticks, the number of the last check guards a new audit. Recorded with `scripts/audit.mjs` | Users |
 | `events` | Audit log of every change and sync | System |
 

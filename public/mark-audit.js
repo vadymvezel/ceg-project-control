@@ -43,10 +43,11 @@ export function auditHtml(a){
  <p class="talk-error" role="alert" data-audit-error></p>`;
 }
 
-// Messages (the chat comments on the mark) and its note.
-export function talkHtml(mark,comments=[],note=null){
- return `<h4>Messages and notes</h4>${comments.length?comments.map(c=>`<div class="ma-msg"><small>${esc(c.byName||c.by)} · ${when(c.at)}</small><span>${esc(c.text)}</span></div>`).join(''):'<p class="mh-empty">No messages yet.</p>'}
- <form data-card-message><textarea rows="2" maxlength="3500" aria-label="Message on ${esc(mark)}" placeholder="Write a message (goes to the chat)"></textarea><button class="tool-button">Send to chat</button></form>
- <form data-card-note><small>Note${note?` · ${esc(note.byName||note.by)} · ${when(note.at)}`:' (stays on the mark)'}</small><textarea rows="3" maxlength="2000" aria-label="Note on ${esc(mark)}" placeholder="Add a note">${esc(note?.note||'')}</textarea><button class="tool-button">Save note</button></form>
+// Messages (the chat comments on the mark) and its notes, as one conversation by time; the newest at the bottom, beside the
+// box to write in. notes: {list} of element-notes.mjs.
+export function talkHtml(mark,comments=[],notes=null){
+ const all=[...comments.map(c=>({...c,tag:'chat'})),...(notes?.list||[]).map(n=>({...n,tag:n.kind==='note'?'note':n.kind}))].sort((a,b)=>String(a.at).localeCompare(String(b.at)));
+ return `<h4>Messages and notes</h4>${all.length?`<div class="ma-talk" data-talk-list>${all.map(c=>`<div class="ma-msg ma-msg-${c.tag}"><small>${esc(c.byName||c.by)} · ${when(c.at)} · ${c.tag==='chat'?'chat':'note'}${c.mine&&c.tag==='note'?` <button type="button" data-note-delete="${c.id}" title="Delete my note" aria-label="Delete my note">×</button>`:''}</small><span>${esc(c.text)}</span></div>`).join('')}</div>`:'<p class="mh-empty">No messages or notes yet.</p>'}
+ <form data-card-talk><textarea rows="3" maxlength="2000" aria-label="Note or message on ${esc(mark)}" placeholder="Write a note (stays on the mark) or a message to the chat"></textarea><span><button class="tool-button" value="note">Save note</button> <button class="tool-button" value="chat">Send to chat</button></span></form>
  <p class="talk-error" role="alert" data-talk-error></p>`;
 }

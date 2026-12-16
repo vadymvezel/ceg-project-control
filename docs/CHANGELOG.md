@@ -2,6 +2,13 @@
 
 Newest first. Each entry says what changed for users, then technical notes.
 
+## 2026-12-17 — Notes as messages; On hold asks why
+- **Hold** on a control number, a mark or a type now asks **Why is it on hold?**, as for a package in Project overview. Without a reason nothing is put on hold. The reason is kept as a note on each mark; releasing writes "▶ Off hold" by itself.
+- **Notes are messages:** a new note no longer replaces the one before. The list and the plan show the last note, with a box under it for a new one. A click on the mark shows all of them, with author and time, together with its chat messages.
+- A note stays on the mark and is not sent to the chat; "Send to chat" in the card does that. You can delete your own note (×); the reasons of On hold stay.
+- The notes written before are kept as the first message.
+- Technical: `element-notes.mjs`, migration 38 (`element_note_log`; `element_notes` keeps the last note, so an older version still reads it), `note` and `mark` in `POST /api/element-files/hold`, `POST /api/chat/element-note-delete`.
+
 ## 2026-12-16 — Audit of marks
 - **⚠ Audit: 3 open** beside the PDF status of a mark in the Mark list and Plates: an audit of its drawing left remarks that are not closed. Click it, or the mark, to see them. Filter the PDF column by "Audit open" for all such marks.
 - The card of a mark now has three columns: **Status** (as before), **Audit** and **Messages and notes**.

@@ -196,13 +196,15 @@ export function createPlanView({api,mount,code,rows,shown=()=>null,tint,status,o
  function setMode(m){mode=mode===m?null:m;svg.classList.toggle('commenting',mode==='comment');svg.classList.toggle('marking',mode==='markup');mk.hidden=mode!=='markup';
   for(const [cls,k] of [['.plan-comment','comment'],['.plan-markup','markup']]){const b=$(cls);b.classList.toggle('on',mode===k);b.setAttribute('aria-pressed',String(mode===k));}selMk();}
  // The element card: mark and full control number(s), status, modeller (with Assign), the mark's note, comment to chat.
+ const lastNote=n=>n?`<span>${escape(n.note)}</span><span class="muted plan-card-small">${escape(n.byName||n.by)} · ${escape(new Date(n.at).toLocaleString())}</span>`:'';
  function showCard(i,at){const r=rows()[match.byElement[i]];
   if(!r){card.innerHTML=`<b>Not in the list</b><span class="muted">No mark or control number of the list was found next to this element.</span><button type="button" class="tool-button" data-card-comment>💬 Comment here</button>`;}
   else{const n=note(r),who=modeller(r);
    card.innerHTML=`<div class="plan-card-head"><b>${escape(r.mark)}</b><span class="stage-chip stage-${escape(tint(r)==='usa'&&r.pdf?.status==='usachecked'?'usacheck':tint(r))}">${escape(status(r))}</span></div>
     <span class="plan-card-ctl" title="Control number">${escape((r.controlNos||[]).join(', ')||'—')}</span>${r.group?`<span class="muted">${escape(r.group)}</span>`:''}
     <div class="plan-card-row"><span>Modeller: <b>${escape(who||'—')}</b></span>${assign?`<button type="button" class="tool-button" data-card-assign>Assign…</button>`:''}</div>
-    <label class="plan-card-label">Note on ${escape(r.mark)}<div class="plan-ta"><textarea rows="2" maxlength="2000" data-card-note placeholder="A note that stays on the mark (Enter to save)">${escape(n?.note||'')}</textarea></div></label>${n?.byName?`<span class="muted plan-card-small">${escape(n.byName)} · ${escape(new Date(n.at).toLocaleString())}</span>`:''}
+    <div data-card-last>${lastNote(n)}</div>
+    <label class="plan-card-label">New note on ${escape(r.mark)}<div class="plan-ta"><textarea rows="2" maxlength="2000" data-card-note placeholder="A note that stays on the mark (Enter to save)"></textarea></div></label>
     <p class="talk-error" role="alert"></p>
     <span class="plan-card-buttons"><button type="button" class="tool-button" data-card-comment>💬 Comment to chat</button><button type="button" class="tool-button" data-plan-open>Show in Mark list</button></span>`;}
   place(card,at);
@@ -210,9 +212,9 @@ export function createPlanView({api,mount,code,rows,shown=()=>null,tint,status,o
   card.querySelector('[data-card-assign]')?.addEventListener('click',e=>assign(r,e.currentTarget));
   card.querySelector('[data-card-comment]').onclick=()=>{const b=plan.elements[i].b;compose(at,{x:(b[0]+b[2])/2,y:-(b[1]+b[3])/2},i);};
   const area=card.querySelector('[data-card-note]');
-  if(area){attachMentions(area,{people:mentionPeople(api),channel:()=>true});const err=card.querySelector('.talk-error'),before=area.value;
-   const save=async()=>{const text=area.value.trim();if(text===before.trim()||!saveNote)return;area.disabled=true;
-    try{await saveNote(r,text);err.textContent='';area.classList.add('saved');}catch(e){err.textContent=e.message;}area.disabled=false;};
+  if(area){attachMentions(area,{people:mentionPeople(api),channel:()=>true});const err=card.querySelector('.talk-error');
+   const save=async()=>{const text=area.value.trim();if(!text||!saveNote||area.disabled)return;area.disabled=true;
+    try{await saveNote(r,text);err.textContent='';area.value='';card.querySelector('[data-card-last]').innerHTML=lastNote(note(r));}catch(e){err.textContent=e.message;}area.disabled=false;};
    area.onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();save();}else if(e.key==='Escape'){e.preventDefault();e.stopPropagation();card.hidden=true;}};area.onblur=save;}}
  const point=e=>{const m=svg.getScreenCTM();if(!m)return {x:0,y:0};const p=new DOMPoint(e.clientX,e.clientY).matrixTransform(m.inverse());return {x:p.x,y:p.y};};
  svg.addEventListener('wheel',e=>{if(!view)return;e.preventDefault();// One wheel step: 10% (Shift: 1%) of the zoom shown.

@@ -51,8 +51,8 @@ test('roles: an Admin records, everyone ticks',()=>{
 test('the list shows ⚠ while a remark is open; the card has three columns and escapes what people write',async()=>{
  assert.equal(auditFlagHtml(mark,undefined),'');assert.equal(auditFlagHtml(mark,{open:0,total:2}),'');assert.match(auditFlagHtml(mark,{open:3,total:4}),/⚠ Audit: 3 open/);
  const {audit}=await setup(),a=await audit.record({by:'you',code,mark,after:0,add:[{text:'<img src=x>'}]});
- const html=markCardHtml({...markHistory({mark}),code},[auditHtml(a),talkHtml(mark,[{by:'vadym',at:'2026-12-16T10:00:00Z',text:'<b>hi'}],{by:'you',note:'</textarea>'})]);
- assert.equal((html.match(/<section>/g)||[]).length,3);assert.doesNotMatch(html,/<img|<b>hi|style=|<\/textarea><\/textarea>/);assert.match(html,/Employee[^]*Audit/);assert.doesNotMatch(html,/claude/i);
+ const html=markCardHtml({...markHistory({mark}),code},[auditHtml(a),talkHtml(mark,[{by:'vadym',at:'2026-12-16T10:00:00Z',text:'<b>hi'}],{list:[{id:1,kind:'note',by:'you',at:'2026-12-16T09:00:00Z',text:'</span><b>x',mine:true},{id:2,kind:'hold',by:'you',at:'2026-12-16T11:00:00Z',text:'⏸ On hold · RFI',mine:false}]})]);
+ assert.equal((html.match(/<section>/g)||[]).length,3);assert.doesNotMatch(html,/<img|<b>hi|style=|<b>x/);assert.ok(html.indexOf('12-16')<0&&html.indexOf('data-note-delete="1"')>0&&!html.includes('data-note-delete="2"'));assert.ok(html.indexOf('&lt;b&gt;hi')<html.indexOf('On hold')&&html.indexOf('&lt;b&gt;x')<html.indexOf('&lt;b&gt;hi'),'one conversation by time');assert.match(html,/Employee[^]*Audit/);assert.doesNotMatch(html,/claude/i);
  assert.match(auditHtml({checks:[],items:[]}),/No audit of this mark yet/);assert.match(auditHtml({checks:[{no:1,at:''}],items:[]}),/no remarks/);
 });
 

@@ -1408,3 +1408,8 @@ table.tsum col.c-who{width:118px}.tsum-log li{white-space:normal;overflow-wrap:a
 .audit-flag{border:0;cursor:pointer;font-family:inherit}.audit-flag:hover{background:#fbd5c5}
 @media (max-width:860px){.mh-cols{grid-template-columns:minmax(0,1fr)}.mh-cols>section{padding:10px 0;border-left:0;border-top:1px solid #dde5ee}}
 .colfilter-pop .mh-cols h4{text-transform:none;letter-spacing:0}.colfilter-pop .ma-row label{display:block}.colfilter-pop .ma-row label input{padding:0}
+/* Notes as messages: the last one in the list, all of them in the card; the reason of On hold */
+.note-last{font-size:12px;padding:1px 4px;overflow-wrap:anywhere;white-space:pre-line}
+.ma-talk{max-height:320px;overflow:auto}.ma-msg-hold span{color:#9a2f2f}.ma-msg-chat{border-left:2px solid #c8d4e1;padding-left:7px}
+.ma-msg button{border:0;background:none;color:#7b8a9b;cursor:pointer;padding:0 3px;font-size:13px;line-height:1}.ma-msg button:hover{color:#a23a1d}
+.hold-pop textarea{width:100%;box-sizing:border-box;font:inherit}

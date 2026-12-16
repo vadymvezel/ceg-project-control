@@ -404,6 +404,7 @@ async function route(req,res,u,mode,user){
     if(route==='/pin-chat')return send(res,200,chat.pinChat(b));
     if(route==='/element-comment')return send(res,200,chat.elementComment(b));
     if(route==='/element-note')return send(res,200,chat.elementNote(b));
+    if(route==='/element-note-delete')return send(res,200,chat.deleteElementNote(b));
     if(route==='/task/update')return send(res,200,chat.updateTask(b));
     if(route==='/task/reply')return send(res,200,chat.replyTask(b));
     if(route==='/task/delete')return send(res,200,chat.deleteTask(b));

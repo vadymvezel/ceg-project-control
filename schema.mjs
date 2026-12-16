@@ -202,7 +202,13 @@ ALTER TABLE drawing_events ADD COLUMN saved_by TEXT NOT NULL DEFAULT '';`},
  {id:37,name:'mark-audit',sql:({ID})=>`
 CREATE TABLE IF NOT EXISTS mark_audit_checks(id ${ID},code TEXT NOT NULL,mark TEXT NOT NULL,mark_key TEXT NOT NULL,check_no INTEGER NOT NULL,file TEXT NOT NULL DEFAULT '',at TEXT NOT NULL,recorded_by TEXT NOT NULL,UNIQUE(code,mark_key,check_no));
 CREATE TABLE IF NOT EXISTS mark_audit_items(id ${ID},code TEXT NOT NULL,mark TEXT NOT NULL,mark_key TEXT NOT NULL,text TEXT NOT NULL,place TEXT NOT NULL DEFAULT '',created_at TEXT NOT NULL,done INTEGER NOT NULL DEFAULT 0,done_by TEXT NOT NULL DEFAULT '',done_at TEXT NOT NULL DEFAULT '',note TEXT NOT NULL DEFAULT '',ok INTEGER NOT NULL DEFAULT 0,ok_at TEXT NOT NULL DEFAULT '',returned INTEGER NOT NULL DEFAULT 0,reply TEXT NOT NULL DEFAULT '',version INTEGER NOT NULL DEFAULT 1);
-CREATE INDEX IF NOT EXISTS mark_audit_items_mark ON mark_audit_items(code,mark_key);`}
+CREATE INDEX IF NOT EXISTS mark_audit_items_mark ON mark_audit_items(code,mark_key);`},
+ // Notes of a mark as messages (element-notes.mjs): kind note, hold (the reason) or release. The notes there were become
+ // the first message; element_notes keeps the last one.
+ {id:38,name:'element-note-log',sql:({ID})=>`
+CREATE TABLE IF NOT EXISTS element_note_log(id ${ID},code TEXT NOT NULL,element TEXT NOT NULL,kind TEXT NOT NULL DEFAULT 'note',body TEXT NOT NULL,author TEXT NOT NULL,created_at TEXT NOT NULL,removed_by TEXT,removed_at TEXT);
+CREATE INDEX IF NOT EXISTS element_note_log_mark ON element_note_log(code,element,id);
+INSERT INTO element_note_log(code,element,kind,body,author,created_at) SELECT code,element,'note',note,updated_by,updated_at FROM element_notes ORDER BY updated_at,code,element;`}
 ];
 
 // Brings the database to the latest migration. Returns the ids that ran now.
@@ -224,5 +230,5 @@ export async function migrate(db){
  return ran;
 }
 // Tables in the order a full copy must follow; the copy tool and the checks use it.
-export const tables=['manual','auto','records','events','meta','catalog','comments','calendar_forecasts','team_assignments','team_people','team_timeoff','team_holidays','dialog_threads','dialog_messages','dialog_reads','dialog_notifications','person_notices','chat_channels','chat_messages','chat_reads','chat_tasks','chat_reactions','chat_files','chat_pinned','chat_members','element_notes','element_files','element_flags','element_assignments','project_sheets','sheet_cells','project_status_comments','project_category_status','drawing_seen','drawing_events','drawing_moves','pdf_numbers','mark_audit_checks','mark_audit_items','people','auth_users','auth_sessions','access'];
-export const identityTables=['events','comments','team_assignments','team_timeoff','dialog_threads','dialog_messages','dialog_notifications','person_notices','chat_channels','chat_messages','chat_tasks','chat_files','element_files','project_sheets','drawing_moves','project_status_comments','drawing_events','mark_audit_checks','mark_audit_items'];
+export const tables=['manual','auto','records','events','meta','catalog','comments','calendar_forecasts','team_assignments','team_people','team_timeoff','team_holidays','dialog_threads','dialog_messages','dialog_reads','dialog_notifications','person_notices','chat_channels','chat_messages','chat_reads','chat_tasks','chat_reactions','chat_files','chat_pinned','chat_members','element_notes','element_note_log','element_files','element_flags','element_assignments','project_sheets','sheet_cells','project_status_comments','project_category_status','drawing_seen','drawing_events','drawing_moves','pdf_numbers','mark_audit_checks','mark_audit_items','people','auth_users','auth_sessions','access'];
+export const identityTables=['events','comments','team_assignments','team_timeoff','dialog_threads','dialog_messages','dialog_notifications','person_notices','chat_channels','chat_messages','chat_tasks','chat_files','element_files','project_sheets','drawing_moves','project_status_comments','drawing_events','mark_audit_checks','mark_audit_items','element_note_log'];

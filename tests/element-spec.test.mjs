@@ -4,6 +4,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {newStore,seedPeople} from './fixtures.mjs';
 import {createChat} from '../chat.mjs';
+import {migrate} from '../schema.mjs';
+import {notesOf} from '../element-notes.mjs';
 import {matchElementCategories,elementStage,excelCategories} from '../public/project-data.js';
 
 const cats=names=>names.map((name,i)=>({id:'c'+i,name}));
@@ -66,17 +68,28 @@ test('a markup from the PDF viewer comes with its picture and the drawing it was
  await assert.rejects(chat.elementComment({user:'master',code,element:'T-003',category:"DT's",body:'x',image:'data:text/html;base64,PGI+'}),/image/i,'only pictures');
 });
 
-test('a note stays on the mark, not in the chat; a stale version is refused with 409; empty removes it; logged',async t=>{
+test('notes stay on the mark as messages, not in the chat; the last one is shown; only the author deletes; logged',async t=>{
  const ctx=await project();if(!ctx)return t.skip('no project in the fixture catalog');const {s,chat,code,tickets}=ctx;
  const before=(await chat.messages('you',tickets.id)).messages.length;
- const first=await chat.elementNote({user:'master',code,element:'W-12',note:'Waiting for the opening size',version:0});assert.equal(first.version,1);
+ const first=await chat.elementNote({user:'master',code,element:'W-12',note:'Waiting for the opening size'});
  assert.equal((await chat.messages('you',tickets.id)).messages.length,before,'a note posts nothing to the chat');
- await assert.rejects(chat.elementNote({user:'vadym',code,element:'W-12',note:'Other text',version:0}),e=>e.status===409);
- const second=await chat.elementNote({user:'vadym',code,element:'W-12',note:'Opening 3x4 confirmed',version:1});assert.equal(second.version,2);
- let {notes}=await chat.elementNotes('you',code);assert.equal(notes['W-12'].note,'Opening 3x4 confirmed');assert.equal(notes['W-12'].by,'vadym');assert.equal(notes['W-12'].version,2);
- await chat.elementNote({user:'you',code,element:'W-12',note:'',version:2});({notes}=await chat.elementNotes('you',code));assert.equal(notes['W-12'],undefined);
+ const second=await chat.elementNote({user:'vadym',code,element:'W-12',note:'Opening 3x4 confirmed'});
+ let n=(await chat.elementNotes('vadym',code)).notes['W-12'];assert.deepEqual([n.note,n.by],['Opening 3x4 confirmed','vadym']);
+ assert.deepEqual(n.list.map(x=>[x.by,x.text,x.mine]),[['master','Waiting for the opening size',false],['vadym','Opening 3x4 confirmed',true]]);
+ await assert.rejects(chat.elementNote({user:'you',code,element:'W-12',note:' '}),/Write a note/);
+ await assert.rejects(chat.deleteElementNote({user:'you',code,id:first.id}),e=>e.status===403);
+ await chat.deleteElementNote({user:'vadym',code,id:second.id});n=(await chat.elementNotes('you',code)).notes['W-12'];assert.equal(n.note,'Waiting for the opening size','the one before is the last again');
+ assert.equal((await s.db.get('SELECT note FROM element_notes WHERE code=? AND element=?',code,'W-12')).note,'Waiting for the opening size','an older version reads the same');
+ await chat.deleteElementNote({user:'master',code,id:first.id});assert.equal((await chat.elementNotes('you',code)).notes['W-12'],undefined);
+ await assert.rejects(chat.deleteElementNote({user:'master',code,id:first.id}),e=>e.status===404);
  const log=(await s.db.all("SELECT message FROM events WHERE kind='chat' ORDER BY id")).map(r=>r.message).join('\n');
- assert.match(log,/master set the note on .* W-12/);assert.match(log,/you removed the note on .* W-12 \(was: Opening 3x4 confirmed\)/);
+ assert.match(log,/master added a note on .* W-12/);assert.match(log,/vadym deleted their note on .* W-12 \(was: Opening 3x4 confirmed\)/);
+});
+
+test('the notes there were before become the first message of the mark',async()=>{
+ const s=await newStore();await s.db.exec('DROP TABLE element_note_log');await s.db.run('DELETE FROM schema_migrations WHERE id=38');
+ await s.db.run("INSERT INTO element_notes(code,element,note,updated_by,updated_at,version) VALUES('26520','W-1','Old note','ovv','2026-12-01T10:00:00Z',3)");
+ await migrate(s.db);const n=(await notesOf(s.db,'26520'))['W-1'];assert.deepEqual([n.note,n.by,n.at,n.list.length],['Old note','ovv','2026-12-01T10:00:00Z',1]);
 });
 
 test('control numbers in a row are shown as a range when rows of a mark are grouped',async()=>{
