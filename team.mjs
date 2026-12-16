@@ -10,6 +10,12 @@ export function cleanBirthday(v){
  const max=[31,29,31,30,31,30,31,31,30,31,30,31][mo-1];if(!max||d<1||d>max)throw Object.assign(Error('Birthday: no such day.'),{status:400});
  return String(mo).padStart(2,'0')+'-'+String(d).padStart(2,'0');
 }
+// The day a person started with CEG: "YYYY-MM-DD", a real day, not ahead of today by more than a year; empty = not known.
+export function cleanStart(v,today=new Date().toISOString().slice(0,10)){
+ const s=String(v??'').trim(),bad=m=>Object.assign(Error('With CEG since: '+m),{status:400});if(!s)return null;
+ const t=/^\d{4}-\d{2}-\d{2}$/.test(s)?Date.parse(s+'T00:00:00Z'):NaN;if(Number.isNaN(t)||new Date(t).toISOString().slice(0,10)!==s)throw bad('no such day.');
+ if(s<'1970-01-01'||t>Date.parse(today)+366*864e5)throw bad('check the year.');return s;
+}
 // The Team name of a signed-in person: the Team (Zoho) name equal to their full name in CEG One, or null.
 export function teamNameFor(names,myName){const key=s=>String(s||'').trim().replace(/\s+/g,' ').toLowerCase(),k=key(myName);return k?names.find(n=>key(n)===k)||null:null;}
 export function createTeamStore(store){
@@ -36,7 +42,7 @@ export function createTeamStore(store){
   deleteTimeOff(id,version){return db.tx(async()=>{const old=await getOff(Number(id));if(!old)return {deleted:true};if(old.version!==version)throw conflict('This time off changed in another window. Reloaded the latest plan.');await db.run('DELETE FROM team_timeoff WHERE id=?',old.id);await store.log('live',null,'timeoff',JSON.stringify({action:'removed',before:offShape(old)}));return {deleted:true};});},
   // "Mine": everyone may set their own birthday and their own time off, whatever their role or Team access; nobody
   // else's. name = their Team name (teamNameFor).
-  async mine(name){const saved=(await this.people()).find(p=>p.name===name);return {name,birthday:saved?.birthday||null,timeOff:(await this.timeOff()).filter(o=>o.person===name)};},
+  async mine(name){const saved=(await this.people()).find(p=>p.name===name);return {name,birthday:saved?.birthday||null,startDate:saved?.startDate||null,timeOff:(await this.timeOff()).filter(o=>o.person===name)};},
   async saveMyBirthday(name,birthday){const saved=(await this.people()).find(p=>p.name===name);return this.savePerson({name,team:saved?.team||null,hidden:!!saved?.hidden,birthday:birthday??''});},
   async saveMyTimeOff(name,value){
    if(value.id!=null){const old=await getOff(Number(value.id));if(!old)throw conflict('This time off was deleted in another window.');
@@ -44,7 +50,15 @@ export function createTeamStore(store){
     if(value.delete)return this.deleteTimeOff(old.id,value.version);}
    return this.saveTimeOff({...value,person:name});
   },
-  async people(){return (await db.all('SELECT * FROM team_people')).map(r=>({name:r.name,team:r.team||null,hidden:!!r.hidden,birthday:r.birthday||null}));},
+  async people(){return (await db.all('SELECT * FROM team_people')).map(r=>({name:r.name,team:r.team||null,hidden:!!r.hidden,birthday:r.birthday||null,startDate:r.start_date||null}));},
+  // The day a person started with CEG; only the administrator sets it (auth.mjs, adminPaths).
+  async saveStart(name,date){
+   const n=typeof name==='string'?name.trim():'';if(!n||n.length>120)throw Object.assign(Error('Unknown person.'),{status:400});const d=cleanStart(date);
+   return db.tx(async()=>{const old=(await db.get('SELECT start_date FROM team_people WHERE name=?',n))?.start_date||null;
+    if(d!==old){await db.run('INSERT INTO team_people(name,hidden,start_date,updated_at) VALUES(?,0,?,?) ON CONFLICT(name) DO UPDATE SET start_date=excluded.start_date,updated_at=excluded.updated_at',n,d,new Date().toISOString());
+     await store.log('live',null,'team',d?`${n} with CEG since ${d}`:`Start date of ${n} removed`);}
+    return {name:n,startDate:d};});
+  },
   async saveAssignment(value,projects){
    const v=validateAssignment(value,{projects}),stamp=new Date().toISOString();
    return db.tx(async()=>{
@@ -91,6 +105,6 @@ export function buildTeamFact(schedules,today){
 export async function teamView(fact,teamStore){
  const saved=new Map((await teamStore.people()).map(p=>[p.name,p])),assignments=await teamStore.assignments(),byName=new Map(fact.people.map(p=>[p.name,p]));
  const timeOff=await teamStore.timeOff();for(const a of [...assignments,...timeOff])if(!byName.has(a.person))byName.set(a.person,{name:a.person,lastLog:null,autoTeam:null});
- const people=[...byName.values()].map(p=>{const s=saved.get(p.name);return {...p,team:s?.team||p.autoTeam||null,teamSource:s?.team?'manual':'auto',hidden:!!s?.hidden,birthday:s?.birthday||null};}).sort((a,b)=>a.name.localeCompare(b.name));
+ const people=[...byName.values()].map(p=>{const s=saved.get(p.name);return {...p,team:s?.team||p.autoTeam||null,teamSource:s?.team?'manual':'auto',hidden:!!s?.hidden,birthday:s?.birthday||null,startDate:s?.startDate||null};}).sort((a,b)=>a.name.localeCompare(b.name));
  return {people,projects:fact.projects,fact:fact.fact,assignments,timeOff,holidays:await teamStore.holidays()};
 }

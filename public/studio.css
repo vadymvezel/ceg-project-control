@@ -666,3 +666,7 @@ html[data-theme="dark"] .chat .m-bubble p .dlg-mention,html[data-theme="dark"] .
 
 /* Sources reads the PDF folders again: the button dims while it does. */
 .source-toggle.busy{opacity:.6;cursor:progress}
+/* Own e-mail and the anniversary with CEG. */
+.tm-jub{background:linear-gradient(90deg,#fff0c9,#e2f4df);color:#6a4a10;font-weight:650}.tm-soon.jub{border-left-color:#d9a92e}
+.mt-email{margin-bottom:8px}.mt-bday.mt-email input{flex:1;width:auto;min-width:0;text-align:left}.mt-bday input.saved{border-color:#7cc265}.mt-since{font-size:13px;margin:8px 0}.mt-since small{color:#6b7f95}
+.bd-list.dates{grid-template-columns:1fr}.bd-row span{flex:1}.bd-row input[type="date"]{width:132px}

@@ -486,7 +486,7 @@ const myTeam=createMyTeam({api,toast,onChange:()=>{if(page==='team')teamPanel.re
 const timesheetPanel=createTimesheetPanel({root:$('#timesheet'),api,toast,projects:()=>data?.projects||[]});
 // A running timer shows on the left bar's Timesheet button from the start, whatever tab is open.
 {const peekTimer=()=>data?timesheetPanel.peek():setTimeout(peekTimer,1000);setTimeout(peekTimer,1000);}
-const teamPanel=createTeamPanel({root:$('#team'),api,toast,canEdit:()=>canWrite('team'),onMine:()=>myTeam.open()});
+const teamPanel=createTeamPanel({root:$('#team'),api,toast,canEdit:()=>canWrite('team'),isAdmin:()=>!data?.user||data.user.role==='Admin',onMine:()=>myTeam.open()});
 var openFromChat=code=>{showPage('overview');openProject(code);},dialogsCore=createDialogs({api,projects:()=>data?.projects||[],onOpenProject:openFromChat,rootSelector:'#chatDialogs',onUser:()=>dialogsPanel.userChanged()}),dialogsPanel=createChat({api,projects:()=>data?.projects||[],core:dialogsCore,onOpenProject:openFromChat,onOpenPlanning:code=>{teamPanel.showProject(code);showPage('team');},onOpenElements:(code,channelName)=>{const p=(data?.projects||[]).find(x=>x.code===code);if(p)openElements(p,'total','',channelName).catch(e=>toast(e.message));},onOpenTicket:(code,mark)=>{const p=(data?.projects||[]).find(x=>x.code===code);if(p)openElements(p,'total','','',{search:mark}).catch(e=>toast(e.message));else toast('Project '+code+' is not in the list');}});
 const requestedPage=new URLSearchParams(location.search).get('tab');if(['connection','activity','news','schedule','team','timesheet','dialogs','access'].includes(requestedPage))showPage(requestedPage);
 // Pop-up notifications open the issue or the conversation they are about.

@@ -22,7 +22,7 @@ export function avatarType(bytes){
  return null;
 }
 // Without the photo itself, so lists of people stay small.
-const COLS='id,name,display_name,handle,email,role,account,avatar_at,status,status_text,last_seen';
+const COLS='id,name,display_name,handle,email,own_email,role,account,avatar_at,status,status_text,last_seen';
 // Status a person chooses (Available, Away, Busy, Do not disturb, Invisible) and a short text of their own.
 export const personStatuses=['available','away','busy','dnd','invisible'];
 // Online = the app was open in the last 90 s (it reports every 30 s; a hidden browser tab may report once a minute).
@@ -34,11 +34,16 @@ export function presenceOf({status,statusText,seen,beat},now=Date.now()){
  const at=beat?.seen||(seen?Date.parse(seen):0),online=!!at&&now-at<ONLINE_MS;
  return {state:online?(chosen==='available'?(beat?.active===false?'idle':'available'):chosen):'offline',text,seen:at?new Date(at).toISOString():null};
 }
+export function cleanEmail(v){
+ const s=String(v??'').trim();if(!s)return null;
+ if(s.length>160||!/^[^\s@<>"',;]+@[^\s@<>"',;]+\.[^\s@<>"',;.]{2,}$/.test(s))throw fail(400,'E-mail: check the address, e.g. name@company.com.');
+ return s;
+}
 export function createPeople(store){
  const {db}=store;
  // The latest report of each person's browser (in memory); last_seen is written to the database at most once a minute.
  const beats=new Map();
- const shape=r=>r&&{id:r.id,name:r.display_name||r.name,handle:r.handle||r.id,email:r.email||null,role:r.role||'',avatar:r.avatar_at||null,
+ const shape=r=>r&&{id:r.id,name:r.display_name||r.name,handle:r.handle||r.id,email:r.own_email||r.email||null,role:r.role||'',avatar:r.avatar_at||null,
   presence:presenceOf({status:r.status,statusText:r.status_text,seen:r.last_seen,beat:beats.get(r.id)})};
  return {
   list:async()=>(await db.all(`SELECT ${COLS} FROM people ORDER BY name`)).map(shape),
@@ -75,6 +80,13 @@ export function createPeople(store){
    const row=await db.get('SELECT id FROM people WHERE id=?',String(id||''));if(!row)throw fail(404,'Unknown person.');
    await db.run('UPDATE people SET status=?,status_text=? WHERE id=?',s==='available'?null:s,clean||null,row.id);
    return {id:row.id,status:s,text:clean};
+  },
+  // Each person types their own e-mail; empty = the one of the sign-in again, if it has one.
+  async setEmail(id,email){
+   const clean=cleanEmail(email),row=await db.get(`SELECT ${COLS} FROM people WHERE id=?`,String(id||''));if(!row)throw fail(404,'Unknown person.');
+   if(clean!==(row.own_email||null)){await db.run('UPDATE people SET own_email=?,updated_at=? WHERE id=?',clean,new Date().toISOString(),row.id);
+    await store.log('live',null,'people',`${row.display_name||row.name} ${clean?'changed':'removed'} their e-mail`);}
+   return {id:row.id,email:shape({...row,own_email:clean}).email};
   },
   // The status a person chose for themself (Invisible included), for their own status menu.
   async myStatus(id){const r=await db.get('SELECT status,status_text FROM people WHERE id=?',String(id||''));return {status:r?.status||'available',statusText:r?.status_text||''};},

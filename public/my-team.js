@@ -1,4 +1,4 @@
-// "My birthday & time off": everyone sets their own birthday (day and month) and adds, changes or removes their own
+// "My e-mail, birthday & time off": everyone sets their own e-mail, birthday (day and month) and adds, changes or removes their own
 // vacation, sick leave or day off — whatever their role or Team access. Opened from the profile menu and Team → Month.
 const esc=v=>String(v??'').replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
 const kinds=['Vacation','Sick leave','Day off','Other'];
@@ -7,15 +7,19 @@ const label=d=>{const [y,m,dd]=String(d).split('-');return `${+dd}.${m}.${y}`;};
 
 export function createMyTeam({api,toast,onChange=()=>{}}){
  let dialog=null,mine=null,editing=null;
- function ensure(){if(dialog)return dialog;dialog=document.createElement('dialog');dialog.className='my-team';dialog.setAttribute('aria-label','My birthday and time off');document.body.append(dialog);
-  dialog.addEventListener('click',onClick);dialog.addEventListener('change',e=>{if(e.target.id==='mtBirthday')saveBirthday();});return dialog;}
+ function ensure(){if(dialog)return dialog;dialog=document.createElement('dialog');dialog.className='my-team';dialog.setAttribute('aria-label','My e-mail, birthday and time off');document.body.append(dialog);
+  dialog.addEventListener('click',onClick);dialog.addEventListener('change',e=>{if(e.target.id==='mtBirthday')saveBirthday();if(e.target.id==='mtEmail')saveEmail();});return dialog;}
  const today=()=>new Date().toISOString().slice(0,10);
  function draw(){const d=ensure();
-  if(!mine?.name){d.innerHTML=`<div class="mt-head"><h3>My birthday & time off</h3><button type="button" class="tp-x" data-mt="close" aria-label="Close">×</button></div><p class="mt-note">${esc(mine?.reason||'Loading…')}</p>`;return;}
+  // The e-mail belongs to the person in CEG One, so it is there also for someone who is not in Team.
+  const email=mine&&'email' in mine?`<label class="mt-bday mt-email">✉ E-mail <input id="mtEmail" type="email" maxlength="160" autocomplete="email" placeholder="name@company.com" value="${esc(mine.email)}"></label>`:'';
+  if(!mine?.name){d.innerHTML=`<div class="mt-head"><h3>My e-mail, birthday & time off</h3><button type="button" class="tp-x" data-mt="close" aria-label="Close">×</button></div>${email}<p class="mt-note">${esc(mine?.reason||'Loading…')}</p><p class="tp-error" role="alert"></p>`;return;}
   const list=mine.timeOff.filter(o=>o.end>=new Date(Date.now()-60*864e5).toISOString().slice(0,10)).sort((a,b)=>b.start.localeCompare(a.start)),e=editing||{kind:'Vacation',start:'',end:'',note:''};
-  d.innerHTML=`<div class="mt-head"><h3>My birthday & time off</h3><button type="button" class="tp-x" data-mt="close" aria-label="Close">×</button></div>
+  d.innerHTML=`<div class="mt-head"><h3>My e-mail, birthday & time off</h3><button type="button" class="tp-x" data-mt="close" aria-label="Close">×</button></div>
   <p class="mt-who">In Team as <b>${esc(mine.name)}</b>. Only you (and the planners) can change these.</p>
+  ${email}
   <label class="mt-bday">🎂 Birthday <small>day and month, no year</small><input id="mtBirthday" inputmode="numeric" maxlength="5" placeholder="DD.MM" value="${esc(dm(mine.birthday))}"></label>
+  ${mine.startDate?`<p class="mt-since">🎉 With CEG since <b>${esc(label(mine.startDate))}</b> <small>set by the administrator</small></p>`:''}
   <h4>🏖 My time off</h4>
   <div class="mt-list">${list.length?list.map(o=>`<div class="mt-row${o.end<today()?' past':''}"><b>${esc(o.kind)}</b><span>${esc(label(o.start))} → ${esc(label(o.end))}${o.note?' · '+esc(o.note):''}</span><button type="button" class="button" data-mt-edit="${o.id}">Change</button><button type="button" class="button danger" data-mt-del="${o.id}" aria-label="Remove ${esc(o.kind)} ${esc(label(o.start))}">×</button></div>`).join(''):'<p class="mt-note">Nothing planned.</p>'}</div>
   <div class="mt-form"><h5>${editing?'Change time off':'Add time off'}</h5>
@@ -28,6 +32,9 @@ export function createMyTeam({api,toast,onChange=()=>{}}){
  async function load(){try{mine=await api('/api/profile/team');}catch(e){mine={name:null,reason:e.message};}draw();}
  async function saveBirthday(){const v=dialog.querySelector('#mtBirthday').value.trim();
   try{const r=await api('/api/profile/team/birthday',{birthday:v});mine.birthday=r.birthday;dialog.querySelector('#mtBirthday').value=dm(r.birthday);dialog.querySelector('#mtBirthday').classList.add('saved');err('');toast(r.birthday?'Birthday saved':'Birthday removed');onChange();}
+  catch(e){err(e.message);}}
+ async function saveEmail(){const el=dialog.querySelector('#mtEmail');
+  try{const r=await api('/api/profile/email',{email:el.value.trim()});mine.email=r.email;el.value=r.email||'';el.classList.add('saved');err('');toast(r.email?'E-mail saved':'E-mail removed');}
   catch(e){err(e.message);}}
  async function onClick(e){const b=e.target.closest('button');if(!b)return;
   if(b.dataset.mt==='close'){dialog.close();return;}

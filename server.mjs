@@ -149,11 +149,12 @@ async function route(req,res,u,mode,user){
   // their own status and short text.
   if(u.pathname==='/api/profile/presence'&&req.method==='POST'){const b=await body(req),me=await personOf(user);await people.beat(me.id,b.active!==false);return send(res,200,{ok:true});}
   if(u.pathname==='/api/profile/status'&&req.method==='POST'){const b=await body(req),me=await personOf(user);return send(res,200,await people.setStatus(me.id,b));}
+  if(u.pathname==='/api/profile/email'&&req.method==='POST'){const b=await body(req),me=await personOf(user);return send(res,200,await people.setEmail(me.id,b.email));}
   // My birthday and my time off (Team → Month, the profile menu): open to everyone for their own record only.
   if(u.pathname.startsWith('/api/profile/team')){
    const me=await personOf(user),view=await teamView(await cachedTeamFact(),teamStore),name=teamNameFor(view.people.map(p=>p.name),me.name);
-   if(!name)return send(res,u.pathname==='/api/profile/team'&&req.method==='GET'?200:400,u.pathname==='/api/profile/team'&&req.method==='GET'?{name:null,me:me.name,reason:`Your name in CEG One, “${me.name}”, is not in Team. Ask the administrator to set your full name in Users & access exactly as in Zoho.`}:{error:`Your name in CEG One, “${me.name}”, is not in Team. Ask the administrator to set your full name in Users & access exactly as in Zoho.`});
-   if(u.pathname==='/api/profile/team'&&req.method==='GET')return send(res,200,await teamStore.mine(name));
+   if(!name)return send(res,u.pathname==='/api/profile/team'&&req.method==='GET'?200:400,u.pathname==='/api/profile/team'&&req.method==='GET'?{name:null,me:me.name,email:me.email,reason:`Your name in CEG One, “${me.name}”, is not in Team. Ask the administrator to set your full name in Users & access exactly as in Zoho.`}:{error:`Your name in CEG One, “${me.name}”, is not in Team. Ask the administrator to set your full name in Users & access exactly as in Zoho.`});
+   if(u.pathname==='/api/profile/team'&&req.method==='GET')return send(res,200,{...await teamStore.mine(name),email:me.email});
    if(u.pathname==='/api/profile/team/birthday'&&req.method==='POST'){const b=await body(req);return send(res,200,teamStore.saveMyBirthday(name,b.birthday));}
    if(u.pathname==='/api/profile/team/timeoff'&&req.method==='POST'){const b=await body(req);return send(res,200,teamStore.saveMyTimeOff(name,b));}
   }
@@ -164,7 +165,7 @@ async function route(req,res,u,mode,user){
   // Users & access (Windows sign-in, administrator only: requiredRole makes /api/access Admin).
   if(u.pathname==='/api/access'&&auth?.access){
    // Each person with the name and @handle Chat shows (null until they have opened Chat or Issues).
-   if(req.method==='GET'){const chat=new Map((await store.db.all('SELECT account,id,name,display_name,handle FROM people ORDER BY id')).map(r=>[r.account,{name:r.display_name||r.name,handle:r.handle||r.id,custom:!!r.display_name}]));return send(res,200,{tabs:accessTabs,viewTabs,people:(await auth.access.list()).map(p=>({...p,chat:chat.get(p.id)||null}))});}
+   if(req.method==='GET'){const chat=new Map((await store.db.all('SELECT account,id,name,display_name,handle,own_email FROM people ORDER BY id')).map(r=>[r.account,{name:r.display_name||r.name,handle:r.handle||r.id,custom:!!r.display_name,email:r.own_email||null}]));return send(res,200,{tabs:accessTabs,viewTabs,people:(await auth.access.list()).map(p=>({...p,email:chat.get(p.id)?.email||p.email,chat:chat.get(p.id)||null}))});}
    if(req.method==='POST'){const b=await body(req);return send(res,200,auth.access.set(b.id,b));}
   }
   if(u.pathname==='/api/access/person'&&auth?.access&&req.method==='POST'){const b=await body(req);return send(res,200,people.rename(b.id,b));}
@@ -190,6 +191,7 @@ async function route(req,res,u,mode,user){
    return send(res,200,{...saved,notify});}
   if(u.pathname==='/api/team/timeoff'&&req.method==='POST'){const b=await body(req);return send(res,200,b.delete?teamStore.deleteTimeOff(b.id,b.version):teamStore.saveTimeOff(b));}
   if(u.pathname==='/api/team/holiday'&&req.method==='POST'){const b=await body(req);if(Array.isArray(b.add)){const saved=[];for(const h of b.add.slice(0,40))saved.push(await teamStore.saveHoliday(h));return send(res,200,saved);}return send(res,200,b.delete?teamStore.deleteHoliday(b.day):teamStore.saveHoliday(b));}
+  if(u.pathname==='/api/team/start'&&req.method==='POST'){const b=await body(req);return send(res,200,await teamStore.saveStart(b.name,b.startDate));}
   if(u.pathname==='/api/team/person'&&req.method==='POST')return send(res,200,teamStore.savePerson(await body(req)));
   // Excel files of the element register (Production / Plates). Reading is for everyone; adding and changing needs Planner.
   // Sheets of a project (Excel-like tabs in the element window). Reading: everyone; writing: Planner (auth.mjs).

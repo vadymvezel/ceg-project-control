@@ -185,7 +185,12 @@ ALTER TABLE team_timeoff ADD COLUMN origin TEXT NOT NULL DEFAULT '';`},
  {id:33,name:'timesheet-timer-pause',sql:()=>`
 ALTER TABLE timesheet_timers ADD COLUMN run_at TEXT;
 ALTER TABLE timesheet_timers ADD COLUMN paused_at TEXT;
-ALTER TABLE timesheet_timers ADD COLUMN banked_ms INTEGER NOT NULL DEFAULT 0;`}
+ALTER TABLE timesheet_timers ADD COLUMN banked_ms INTEGER NOT NULL DEFAULT 0;`},
+ // The e-mail a person types themself (the sign-in may have none, and overwrites people.email), and the day a person
+ // started with CEG ("YYYY-MM-DD", set by the administrator) for the anniversary in Team → Month.
+ {id:34,name:'own-email-and-ceg-start',sql:()=>`
+ALTER TABLE people ADD COLUMN own_email TEXT;
+ALTER TABLE team_people ADD COLUMN start_date TEXT;`}
 ];
 
 // Brings the database to the latest migration. Returns the ids that ran now.

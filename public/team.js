@@ -9,7 +9,7 @@ const ZOOM={day:{days:14,px:70,label:'Days'},week:{days:42,px:30,label:'Weeks'},
 const LABEL=240;
 // Row metrics: normal view, or squeezed so every person fits on one screen (Fit all).
 let FACT_H=18,BAR_H=24,LOAD_H=22,PAD=6,GAP=4,SP=4;
-export function createTeamPanel({root,api,toast,canEdit=()=>true,onMine=()=>{}}){
+export function createTeamPanel({root,api,toast,canEdit=()=>true,isAdmin=()=>true,onMine=()=>{}}){
  // View only (Viewer, or Team made view only for this person): the calendar can be looked at, nothing changes.
  const viewOnly=()=>{if(canEdit())return false;toast('View only: you can look at Team but not change it.');return true;};
  let fit=false,data=null,zoom='month',from=null,px=13,team='',onlyOver=false,showHidden=false,drag=null,saving=false,colors=new Map(),group='people',sort='name',pf='',frozen=null;
@@ -213,6 +213,7 @@ export function createTeamPanel({root,api,toast,canEdit=()=>true,onMine=()=>{}})
   pop.innerHTML=`<div class="tp-head"><strong>${esc(name)}</strong><button type="button" class="tp-x" data-tp="cancel" aria-label="Close">×</button></div>
   <label>Team<select id="tpTeam"><option value="">Automatic${p.autoTeam?' · '+esc(p.autoTeam):''}</option>${teamNames.map(t=>`<option${p.teamSource==='manual'&&p.team===t?' selected':''}>${t}</option>`).join('')}</select></label>
   <label>Birthday <small>(day and month)</small><input id="tpBirthday" inputmode="numeric" maxlength="5" placeholder="DD.MM" value="${p.birthday?esc(p.birthday.slice(3)+'.'+p.birthday.slice(0,2)):''}" aria-label="Birthday of ${esc(name)}, day and month"></label>
+  ${isAdmin()?`<label>With CEG since <small>(the anniversary shows in Month)</small><input type="date" id="tpStart" value="${esc(p.startDate)}" aria-label="${esc(name)} with CEG since"></label>`:p.startDate?`<p class="tp-hint">🎉 With CEG since ${esc(p.startDate.split('-').reverse().join('.'))}</p>`:''}
   <label class="tp-check"><input type="checkbox" id="tpHide"${p.hidden?' checked':''}> Hide from the Team tab (left the company, not a modeler…)</label>
   <div class="tp-sub">Time off${offs.length?'':' <span>— none planned</span>'}</div>${offs.map(o=>`<button type="button" class="tp-offrow" data-tp-off="${o.id}"><b>${esc(o.kind)}</b> ${esc(dateLabel(o.start))} → ${esc(dateLabel(o.end,true))}</button>`).join('')}
   <button type="button" class="button tp-addoff" data-tp="addoff">＋ Add time off</button>
@@ -222,7 +223,7 @@ export function createTeamPanel({root,api,toast,canEdit=()=>true,onMine=()=>{}})
   pop.querySelectorAll('[data-tp-off]').forEach(b=>b.onclick=()=>{const it=findItem('off:'+b.dataset.tpOff);if(it)openEditor(it,anchor);});
   pop.querySelectorAll('[data-tp]').forEach(b=>b.onclick=async()=>{const act=b.dataset.tp;if(act==='cancel')return closePop();
    if(act==='addoff'){const t=today();return openEditor({kind:'off',person:name,offKind:'Vacation',start:dayString(t+7),end:dayString(t+11),note:''},anchor);}
-   try{const team=pop.querySelector('#tpTeam').value,hidden=pop.querySelector('#tpHide').checked,birthday=pop.querySelector('#tpBirthday').value.trim();const r=await api('/api/team/person',{name,team,hidden,birthday});Object.assign(p,{team:team||p.autoTeam,teamSource:team?'manual':'auto',hidden,birthday:r.birthday});closePop();render();}catch(error){pop.querySelector('.tp-error').textContent=error.message;}});
+   try{const team=pop.querySelector('#tpTeam').value,hidden=pop.querySelector('#tpHide').checked,birthday=pop.querySelector('#tpBirthday').value.trim();const r=await api('/api/team/person',{name,team,hidden,birthday});Object.assign(p,{team:team||p.autoTeam,teamSource:team?'manual':'auto',hidden,birthday:r.birthday});const start=pop.querySelector('#tpStart');if(start&&start.value!==(p.startDate||''))p.startDate=(await api('/api/team/start',{name,startDate:start.value})).startDate;closePop();render();}catch(error){pop.querySelector('.tp-error').textContent=error.message;}});
  }
  // Company holidays: free list plus the official Ukrainian dates to pick from.
  function openHolidays(anchor,year=new Date().getUTCFullYear()+(new Date().getUTCMonth()>=10?1:0)){
@@ -285,12 +286,18 @@ export function createTeamPanel({root,api,toast,canEdit=()=>true,onMine=()=>{}})
   const name=row.dataset.person,last=data.assignments.filter(a=>a.person===name).sort((a,b)=>b.updatedAt.localeCompare(a.updatedAt))[0];
   openEditor({kind:'work',person:name,code:last?.code||'',workKey:last?.workKey||'',start:dayString(day),end:dayString(day),load:100,note:''},anchor);
  });
- // Birthdays of everyone shown, in one list: day and month, saved when a field is left.
+ // Birthdays (day and month) and, for the administrator, start dates with CEG of everyone shown, in one list; each is
+ // saved when its field is left.
  function openBirthdays(anchor){
   const list=data.people.filter(p=>(showHidden||!p.hidden)&&(!team||p.team===team));pop.classList.add('wide');
-  pop.innerHTML=`<div class="tp-head"><strong>🎂 Birthdays of the team</strong><button type="button" class="tp-x" data-bd="close" aria-label="Close">×</button></div>
-  <p class="tp-hint">Day and month only (DD.MM), no year. Saved when you leave the field.</p><div class="bd-list">${list.map(p=>`<label class="bd-row"><span>${esc(p.name)}</span><input data-bd-name="${esc(p.name)}" inputmode="numeric" maxlength="5" placeholder="DD.MM" value="${p.birthday?esc(p.birthday.slice(3)+'.'+p.birthday.slice(0,2)):''}" aria-label="Birthday of ${esc(p.name)}"></label>`).join('')}</div><p class="tp-error" role="alert"></p>`;
+  pop.innerHTML=`<div class="tp-head"><strong>🎂${isAdmin()?'🎉 Birthdays and start dates':' Birthdays of the team'}</strong><button type="button" class="tp-x" data-bd="close" aria-label="Close">×</button></div>
+  <p class="tp-hint">Birthday: day and month only (DD.MM), no year.${isAdmin()?' With CEG since: the full date; the anniversary shows in Month.':''} Saved when you leave the field.</p><div class="bd-list${isAdmin()?' dates':''}">${list.map(p=>`<div class="bd-row"><span>${esc(p.name)}</span><input data-bd-name="${esc(p.name)}" inputmode="numeric" maxlength="5" placeholder="DD.MM" value="${p.birthday?esc(p.birthday.slice(3)+'.'+p.birthday.slice(0,2)):''}" aria-label="Birthday of ${esc(p.name)}">${isAdmin()?`<input type="date" data-sd-name="${esc(p.name)}" value="${esc(p.startDate)}" aria-label="${esc(p.name)} with CEG since">`:''}</div>`).join('')}</div><p class="tp-error" role="alert"></p>`;
   place(anchor);pop.querySelector('[data-bd=close]').onclick=()=>{closePop();render();};
+  // Leaving the field by closing the list: the calendar is drawn again when the date is saved, an error is a message.
+  const box=pop.querySelector('.bd-list'),listOpen=()=>box.isConnected&&box.offsetParent!==null,say=m=>{const el=listOpen()&&pop.querySelector('.tp-error');if(el)el.textContent=m;else if(m)toast(m);};
+  pop.querySelectorAll('[data-sd-name]').forEach(inp=>inp.onblur=async()=>{const p=data.people.find(x=>x.name===inp.dataset.sdName);if(!p||inp.validity.badInput||inp.value===(p.startDate||''))return;
+   try{p.startDate=(await api('/api/team/start',{name:p.name,startDate:inp.value})).startDate;inp.classList.add('saved');say('');}catch(err){say(p.name+': '+err.message);}
+   if(!listOpen())render();});
   pop.querySelectorAll('[data-bd-name]').forEach(inp=>inp.onchange=async()=>{const p=data.people.find(x=>x.name===inp.dataset.bdName);if(!p)return;
    try{const r=await api('/api/team/person',{name:p.name,team:p.teamSource==='manual'?p.team:'',hidden:p.hidden,birthday:inp.value.trim()});p.birthday=r.birthday;inp.value=r.birthday?r.birthday.slice(3)+'.'+r.birthday.slice(0,2):'';inp.classList.add('saved');pop.querySelector('.tp-error').textContent='';}
    catch(err){pop.querySelector('.tp-error').textContent=p.name+': '+err.message;}});

@@ -2,6 +2,12 @@
 
 Newest first. Each entry says what changed for users, then technical notes.
 
+## 2026-12-16 — Own e-mail, start date with CEG, anniversaries
+- Everyone can add their own e-mail: profile menu under your name → **My e-mail, birthday & time off**. It stays after the next sign-in; the administrator sees it in Users & access.
+- The administrator sets the day a person started with CEG: Team → Month → **Birthdays and start dates…** (all people in one list), or a click on a name. Others only see it.
+- Team → Month shows the anniversary (🎉 5 years · name) on its day and in "Coming up", from the first full year.
+- Technical: migration 34 (`people.own_email`, `team_people.start_date`), `POST /api/profile/email`, `POST /api/team/start` (Admin).
+
 ## 2026-12-16 — Office hours: every Zoho project
 - The chart now counts the hours of all Zoho projects, also those CEG One does not follow (JFK GTC Airport, MDC02, MDC03, ECU Brody…) and archived ones, from 1 January of last year. Before, about 780 hours of 2026 and 14,000 of 2025 were missing. These projects do not appear anywhere else in the app.
 - Point at "Other projects" beside the chart to see which they are, with their hours.

@@ -78,7 +78,7 @@ The watched folders below are looked at for every project of the app (the drawin
 | `manual` | Statuses, dates, client override, health (`version` for conflicts) | Users |
 | `comments` | Project notes | Users |
 | `calendar_forecasts` | Forecast periods per section | Users |
-| `team_assignments`, `team_timeoff`, `team_holidays`, `team_people` | Team planning (`team_people` also keeps a birthday as day and month only, for Team → Month; `team_timeoff.origin` is `timesheet` for periods written from Vacation, Sick and Time off hours, '' for hand entries) | Users |
+| `team_assignments`, `team_timeoff`, `team_holidays`, `team_people` | Team planning (`team_people` also keeps a birthday as day and month only and `start_date`, the day the person started with CEG, for Team → Month; `people.own_email` is the e-mail a person typed themself; `team_timeoff.origin` is `timesheet` for periods written from Vacation, Sick and Time off hours, '' for hand entries) | Users |
 | dialogs / chat tables | Messages, chat tasks, reactions, pinned messages | Users |
 | `chat_files` | Files attached in Chat (base64, up to 10 MB each) | Users |
 | `chat_pinned` | Chats each person pinned to their own Pins list (`channel:<id>` or `dm:<user>`) | Users |

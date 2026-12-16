@@ -9,8 +9,8 @@ import {createWindowsAuth,adsiDirectory,fileDirectory} from './windows-auth.mjs'
 export const roles=['Viewer','Planner','Admin'];
 export const hasRole=(role,needed)=>roles.indexOf(role)>=roles.indexOf(needed)&&roles.includes(role);
 // Viewer reads everything and may talk (chat, dialogs, project notes); Planner edits plans and statuses;
-// Admin also manages the Zoho connection and moves drawing PDFs on the projects share (/api/element-files/move…).
-const adminPaths=/^\/(api\/(connection(\/|$)|oauth\/|cliq\/|disconnect$|access(\/person)?$|element-files\/(moves?(-|$)|project-folders$))|oauth\/callback$)/;
+// Admin also sets the day a person started with CEG (/api/team/start), manages the Zoho connection and moves drawing PDFs on the projects share (/api/element-files/move…).
+const adminPaths=/^\/(api\/(connection(\/|$)|oauth\/|cliq\/|disconnect$|access(\/person)?$|team\/start$|element-files\/(moves?(-|$)|project-folders$))|oauth\/callback$)/;
 // /api/prefs and /api/profile: a person's own settings and profile photo, which every role may keep.
 // /api/element-files/assign: choosing who draws a control number is a message to that person, so anyone who can see
 // the project may do it, also with Project overview view only (decided 10 Dec 2026).
