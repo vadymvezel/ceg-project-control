@@ -1,0 +1,59 @@
+// Audit of a mark: remarks with two ticks (employee, audit), closed only with both; returned when still not fixed.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {spawnSync} from 'node:child_process';
+import {newStore,seedPeople} from './fixtures.mjs';
+import {createMarkAudit} from '../mark-audit.mjs';
+import {auditState,auditFlagHtml,auditHtml,talkHtml,checkAudit} from '../public/mark-audit.js';
+import {markHistory,markCardHtml} from '../public/mark-history.js';
+import {requiredRole} from '../auth.mjs';
+
+const code='26545',mark='C52-3076';
+const setup=async()=>{const s=await seedPeople(await newStore());return {s,audit:createMarkAudit(s)};};
+const states=a=>a.items.map(auditState);
+
+test('two ticks close a remark; a remark still there goes back to the employee',async()=>{
+ const {s,audit}=await setup();
+ let a=await audit.record({by:'you',code,mark,after:0,file:'C/Drawn/C52-3076.pdf',add:[{text:'Weight is missing',place:'Title block'},{text:'Length differs'},{text:'Plate not in the BOM'}]});
+ assert.deepEqual(states(a),['open','open','open']);assert.deepEqual(await audit.project(code),{[mark]:{check:1,total:3,open:3}});
+ const [one,two,three]=a.items;
+ a=await audit.tick({by:'vadym',code,id:one.id,done:true,version:one.version});assert.equal(a.items[0].doneName,'Vadym');
+ a=await audit.tick({by:'vadym',code,id:two.id,done:true,note:'RFI 12 changed it',version:two.version});
+ assert.deepEqual(states(a),['waiting','waiting','open']);assert.equal((await audit.project(code))[mark].open,3,'the ⚠ stays until the audit confirms');
+ a=await audit.record({by:'you',code,mark,after:1,items:[{id:one.id,ok:true},{id:two.id,ok:false,reply:'RFI 12 is about C52-3077'},{id:three.id,ok:true}],add:[{text:'New remark'}]});
+ assert.deepEqual(states(a),['closed','returned','confirmed','open']);assert.equal(a.items[1].done,false);assert.equal(a.items[1].note,'RFI 12 changed it');
+ a=await audit.tick({by:'master',code,id:three.id,done:true,version:a.items[2].version});assert.equal(states(a)[2],'closed','the audit came first, the employee closes it');
+ await assert.rejects(audit.tick({by:'master',code,id:one.id,done:false,version:a.items[0].version}),e=>e.status===409,'closed stays closed');
+ a=await audit.record({by:'you',code,mark,after:2,items:[{id:one.id,ok:false},{id:two.id,ok:true},{id:a.items[3].id,ok:true}]});
+ assert.equal(states(a)[0],'returned','a closed remark that came back');
+ const log=(await s.db.all("SELECT message FROM events WHERE kind='audit' ORDER BY id")).map(r=>r.message).join('\n');
+ assert.match(log,/recorded audit check 1 of C52-3076/);assert.match(log,/vadym ticked audit remark/);
+});
+
+test('stale ticks and audits are refused; every open remark needs a verdict; no remarks is an audit too',async()=>{
+ const {audit}=await setup(),a=await audit.record({by:'you',code,mark,after:0,add:[{text:'A'}]}),i=a.items[0];
+ await audit.tick({by:'vadym',code,id:i.id,done:true,version:i.version});
+ await assert.rejects(audit.tick({by:'master',code,id:i.id,done:true,version:i.version}),e=>e.status===409);
+ await assert.rejects(audit.tick({by:'master',code:'26500',id:i.id,done:true,version:2}),e=>e.status===404,'a remark of another project');
+ await assert.rejects(audit.record({by:'you',code,mark,after:0,add:[]}),e=>e.status===409);
+ await assert.rejects(audit.record({by:'you',code,mark,after:1,add:[]}),/every open remark/);
+ assert.equal((await audit.mark(code,mark)).checks.length,1,'a refused audit leaves nothing');
+ await audit.record({by:'you',code,mark:'C52-1',after:0});assert.equal((await audit.project(code))['C52-1'].open,0);
+ assert.throws(()=>checkAudit({add:[{text:' '}]}),/no text/);assert.throws(()=>checkAudit({items:[{id:9,ok:true}]}),/not on this mark/);
+ assert.throws(()=>checkAudit({items:[{id:1,ok:'yes'}]},[{id:1}]),/true or false/);assert.throws(()=>checkAudit({add:[{text:'x'.repeat(501)}]}),/longer/);
+});
+
+test('roles: an Admin records, everyone ticks',()=>{
+ assert.equal(requiredRole('POST','/api/element-files/audit-record'),'Admin');assert.equal(requiredRole('POST','/api/element-files/audit-tick'),'Viewer');
+ assert.equal(requiredRole('GET','/api/element-files/audits'),'Viewer');
+});
+
+test('the list shows ⚠ while a remark is open; the card has three columns and escapes what people write',async()=>{
+ assert.equal(auditFlagHtml(mark,undefined),'');assert.equal(auditFlagHtml(mark,{open:0,total:2}),'');assert.match(auditFlagHtml(mark,{open:3,total:4}),/⚠ Audit: 3 open/);
+ const {audit}=await setup(),a=await audit.record({by:'you',code,mark,after:0,add:[{text:'<img src=x>'}]});
+ const html=markCardHtml({...markHistory({mark}),code},[auditHtml(a),talkHtml(mark,[{by:'vadym',at:'2026-12-16T10:00:00Z',text:'<b>hi'}],{by:'you',note:'</textarea>'})]);
+ assert.equal((html.match(/<section>/g)||[]).length,3);assert.doesNotMatch(html,/<img|<b>hi|style=|<\/textarea><\/textarea>/);assert.match(html,/Employee[^]*Audit/);assert.doesNotMatch(html,/claude/i);
+ assert.match(auditHtml({checks:[],items:[]}),/No audit of this mark yet/);assert.match(auditHtml({checks:[{no:1,at:''}],items:[]}),/no remarks/);
+});
+
+test('scripts/audit.mjs asks for what it needs',()=>{const r=spawnSync(process.execPath,['scripts/audit.mjs','record'],{encoding:'utf8'});assert.equal(r.status,2);assert.match(r.stderr,/Usage/);});

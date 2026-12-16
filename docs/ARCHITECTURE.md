@@ -16,6 +16,7 @@ server.mjs  ── Node.js http server, routes, caching, static files
    ├─ assign-notify.mjs Team assignment → direct message in Chat to the person planned
    ├─ project-status.mjs project window: comments under statuses, status and note per Production category
    ├─ activity.mjs     Activity tab: drawing PDFs new / updated / checked, found by comparing the folders every 10 min
+   ├─ mark-audit.mjs   audit remarks on marks: employee tick and audit tick (rules in public/mark-audit.js)
    ├─ dialogs.mjs      project dialogs                                      │        or PostgreSQL (server, Supabase)
    ├─ chat.mjs         chat                                                 │
    ├─ cliq.mjs         Admin import of old Zoho Cliq conversations (read-only GET, bundle in data/cliq)
@@ -97,6 +98,7 @@ The watched folders below are looked at for every project of the app (the drawin
 | `chat_messages.element`, `.image` | A markup sent from the PDF viewer (`public/pdf-overlay.js`) is a chat message on the mark with a picture of the marked area; the PDF is not changed | Users |
 | `chat_messages.source` | Migration 20: where an imported message came from (`cliq:<Cliq message id>`), unique, so an import never adds a message twice; the notification feed skips messages with a source | System |
 | `element_notes` | A note on an element mark of a project (element specification); stays on the mark, not sent to the chat. `version` guards edits. Comments on marks are chat messages with `chat_messages.element` set | Users |
+| `mark_audit_checks`, `mark_audit_items` | Audit of marks (`mark-audit.mjs`): each check of a mark (number, PDF, when, who recorded it) and its remarks with the employee's tick (`done`) and the audit's (`ok`); closed = both. `version` guards the ticks, the number of the last check guards a new audit. Recorded with `scripts/audit.mjs` | Users |
 | `events` | Audit log of every change and sync | System |
 
 Rule: Zoho data can always be re-read; user data cannot. User data is never overwritten by sync, every change goes to `events`, and the daily backup plus the pre-update copy protect it.

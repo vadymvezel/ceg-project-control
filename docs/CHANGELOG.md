@@ -2,6 +2,14 @@
 
 Newest first. Each entry says what changed for users, then technical notes.
 
+## 2026-12-16 — Audit of marks
+- **⚠ Audit: 3 open** beside the PDF status of a mark in the Mark list and Plates: an audit of its drawing left remarks that are not closed. Click it, or the mark, to see them. Filter the PDF column by "Audit open" for all such marks.
+- The card of a mark now has three columns: **Status** (as before), **Audit** and **Messages and notes**.
+- Each remark has two ticks. The **Employee** ticks what is fixed, or chooses "Not a mistake…" and writes why. The next **Audit** confirms it. Only both ticks close a remark; one that is still there comes back as "Returned" with the employee's tick taken off.
+- Messages and notes are the ones the list already has: a message goes to the project chat, the note stays on the mark. Both can be written in the card.
+- The audit does not change the status of the mark, the planning or the PDFs. An Admin records it with `scripts/audit.mjs`; everyone who sees the project may tick.
+- Technical: `mark-audit.mjs`, `public/mark-audit.js`, migration 37 (`mark_audit_checks`, `mark_audit_items`), `GET /api/element-files/audits`, `POST …/audit-tick`, `POST …/audit-record`. Tests in `tests/mark-audit.test.mjs`.
+
 ## 2026-12-16 — Open in a new window
 - **⧉** at the top of every page, in the project window and in the element window opens what you see in a window of its own, for example the Plan on one screen and Chat on the other.
 - The same with **Ctrl + click** or the middle mouse button on the left bar, your pinned tabs too.

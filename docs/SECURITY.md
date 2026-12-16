@@ -53,7 +53,8 @@ Every user change and every sync is written to the `events` table (Activity log 
 - forecasts;
 - Team assignments, time off and holidays;
 - backups;
-- errors.
+- errors;
+- audits of marks (recorded by an Admin only, `POST /api/element-files/audit-record`) and the employees' ticks on their remarks.
 
 Each entry stores the old and new values. In the server version, each entry also records who made the change (`events.actor`), and sign-ins and sign-outs are logged.
 

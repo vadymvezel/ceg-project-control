@@ -62,17 +62,22 @@ const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
 const hm=m=>m?`${Math.floor(m/60)}:${String(Math.round(m%60)).padStart(2,'0')}`:'';
 const date=d=>d?`${d.slice(8,10)}.${d.slice(5,7)}.${d.slice(2,4)}`:'';
 const WORK={drawn:'Drawing',checked:'Check',updated:'Update',revision:'Revision'};
-export function markCardHtml(h){
+// side: the columns beside the steps (Audit, Messages and notes), already HTML.
+export function markCardHtml(h,side=[]){
+ const {head,steps}=pathHtml(h);
+ return head+(side.length?`<div class="mh-cols"><section><h4>Status</h4>${steps}</section>${side.map(s=>`<section>${s}</section>`).join('')}</div>`:steps);
+}
+function pathHtml(h){
  const t=h.totals||{},steps=[...(h.steps||[])].reverse();
  let o=`<div class="mh-head"><div><b class="mh-mark">${esc(h.mark)}</b><small>${esc(h.code||'')}${h.category?' · '+esc(h.category):''}${h.controlNos?.length?` · ${h.controlNos.length} control no.`:''}${h.modeller?' · Modeller '+esc(h.modeller):''}</small></div><span class="mh-status mh-${esc(steps[0]?.kind||'none')}">${esc(h.status||'')}</span><button type="button" class="mh-x" data-mh-close aria-label="Close">×</button></div>`;
  o+=`<div class="mh-figs">${h.hoursShown?`<span><b>${hm(t.minutes)||'0'}</b>hours</span>`:''}<span><b>${t.updates||0}</b>updates</span><span><b>${t.revisions||0}</b>revisions</span>${t.days!=null?`<span><b>${t.days}</b>days to Job use</span>`:''}</div>`;
- if(!steps.length)return o+'<p class="mh-empty">No PDF of this mark yet and no hours on it.</p>';
- o+='<ol class="mh-steps">';
+ const head=o;if(!steps.length)return {head,steps:'<p class="mh-empty">No PDF of this mark yet and no hours on it.</p>'};
+ o='<ol class="mh-steps">';
  for(const s of steps){const ppl=Object.entries(s.people||{}).sort((a,b)=>b[1]-a[1]);
   o+=`<li class="mh-step mh-${esc(s.kind)}"><span class="mh-dot" aria-hidden="true"></span><div class="mh-body"><b>${esc(s.label)}</b>${s.source?` <span class="mh-src" title="${esc(s.reason)}">${esc(s.source)}${s.reason?' · '+esc(s.reason):''}</span>`:''}`
    +`<small>${[s.who,date(s.day),s.file].filter(Boolean).map(esc).join(' · ')}</small></div>`
    +`<div class="mh-hours">${h.hoursShown&&s.hours?`${hm(s.hours)}<small>${esc(WORK[s.kind]||'')}${ppl.length>1?' · '+ppl.map(([p,m])=>esc(p)+' '+hm(m)).join(', '):''}</small>`:'<span class="muted">—</span>'}</div></li>`;}
  o+='</ol>';
  o+=`<p class="mh-note">Dates from the PDF folders and Activity (watching since 11 Dec 2026)${h.hoursShown?'; hours from the timesheet':''}${h.hoursShown&&t.other?` (+${hm(t.other)} other work)`:''}.</p>`;
- return o;
+ return {head,steps:o};
 }

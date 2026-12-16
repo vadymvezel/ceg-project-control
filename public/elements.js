@@ -8,6 +8,7 @@ import {usaChecked,rowPdf,groupPdf,filterByColumns,columnValues,activeRule,addTe
 import {moveInOrder} from './chat-order.js';
 import {pinLabel} from './pins.js';
 import {markCardHtml} from './mark-history.js';
+import {auditFlagHtml,auditHtml,talkHtml,openCount} from './mark-audit.js';
 const isRedmarkPath=path=>isRedmark({dir:String(path||'').split('/').slice(0,-1).join('/')});
 const escape=value=>String(value??'').replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
 const value=x=>x==null?'—':escape(x);
@@ -81,8 +82,8 @@ export function createElementDialog({api,getMode,formatDate,onOpenChat,canMove=(
   const turn=++sequence,code=project.code,q=encodeURIComponent(code);apart=()=>({code,view:startTab||'elements',category:initialCategory});codeEl.textContent=code+' / ELEMENTS';titleEl.textContent=project.name;
   body.innerHTML='<div class="empty">Loading the element register…</div>';source.textContent='';showSource(false);footer.textContent='';dock.hidden=true;under=[];if(!inline&&!dialog.open)dialog.showModal();
   // Zoho (stages), the project's Production Excel with the drawing PDFs and ticks, comments (→ chat) and notes (stay here).
-  let [data,reg,talk0]=await Promise.all([api('/api/elements?code='+q).catch(error=>({available:false,reason:error.message,items:[],categories:[]})),
-   api('/api/element-files/register?code='+q).catch(()=>null),api('/api/chat/element-notes?code='+q).catch(()=>({notes:{},comments:{}}))]);
+  let [data,reg,talk0,audits]=await Promise.all([api('/api/elements?code='+q).catch(error=>({available:false,reason:error.message,items:[],categories:[]})),
+   api('/api/element-files/register?code='+q).catch(()=>null),api('/api/chat/element-notes?code='+q).catch(()=>({notes:{},comments:{}})),api('/api/element-files/audits?code='+q).catch(()=>({}))]);
   const [everyone,sheetList0,chatPeople]=await Promise.all([api('/api/dialogs/users').catch(()=>[]),api('/api/sheets?code='+q).catch(()=>[]),api('/api/element-files/people?code='+q).catch(()=>({members:null})),loadView()]);let sheetList=sheetList0;
   // Modeller: only the people of this project's chat (everyone while the chat has no members yet).
   const chatMembers=chatPeople?.members?new Set(chatPeople.members):null,people=chatMembers?everyone.filter(p=>chatMembers.has(p.id)):everyone;
@@ -272,7 +273,7 @@ export function createElementDialog({api,getMode,formatDate,onOpenChat,canMove=(
    ...(excel?[]:[{key:'category',label:'Category',vals:r=>[r.zoho.category],html:r=>escape(r.zoho.category)},{key:'zohoStatus',label:'Zoho status',vals:r=>[r.zoho.status],html:r=>`<span class="source-status">${escape(r.zoho.status)}</span>`}]),
    zohoCol('drawn','Drawn','drawn','Drawn'),zohoCol('checkedUkr','Checked UKR','checkedUkr','Checked'),zohoCol('checkedUsa','Checked USA','checkedUsa','Checked'),zohoCol('jobUse','Submitted','jobUse','Submitted'),
    ...(excel?[
-    {key:'pdf',label:'PDF',sub:'~Production',vals:r=>[...(r.pdf?[r.pdf.label,...(r.pdf.duplicate?['Duplicate']:[])]:[drawings.available?'No PDF':'']),...(r.pdfIn?.length?['In PDF of another mark']:[])],html:r=>pdfHtml(r.pdf)+(r.pdfIn?.length?` <span class="pdf-dup" title="The PDF of ${escape(r.pdfIn.join(', '))} lists ${r.controlNos.length===1?'this control number':'a control number of this mark'}; in the Excel it belongs to ${escape(r.mark)}">⚠ In PDF of ${escape(r.pdfIn.join(', '))}</span>`:'')},
+    {key:'pdf',label:'PDF',sub:'~Production',vals:r=>[...(r.pdf?[r.pdf.label,...(r.pdf.duplicate?['Duplicate']:[])]:[drawings.available?'No PDF':'']),...(r.pdfIn?.length?['In PDF of another mark']:[]),...(audits[r.mark]?.open?['Audit open']:[])],html:r=>pdfHtml(r.pdf)+(r.pdfIn?.length?` <span class="pdf-dup" title="The PDF of ${escape(r.pdfIn.join(', '))} lists ${r.controlNos.length===1?'this control number':'a control number of this mark'}; in the Excel it belongs to ${escape(r.mark)}">⚠ In PDF of ${escape(r.pdfIn.join(', '))}</span>`:'')+auditFlagHtml(r.mark,audits[r.mark])},
     {key:'checker',label:'Checker',vals:r=>[r.pdf?.checker],html:r=>cell(r.pdf?.checker)},
     {key:'location',label:'File location',vals:r=>r.pdf?folderLocations(r.pdf.own||r.pdf.locations).map(f=>f.folder):[],html:r=>locationHtml(r.pdf),cls:'location-cell'},
     {key:'history',label:'Mark history',vals:r=>r.histories.flat(),html:r=>r.histories.length?r.histories.map(h=>`<div>${h.map(escape).join(' → ')}</div>`).join(''):'<span class="muted">—</span>',cls:'mark-history'}]:[]),
@@ -446,10 +447,31 @@ export function createElementDialog({api,getMode,formatDate,onOpenChat,canMove=(
   function closePopup(){popup?.remove();popup=null;}
   async function openMarkCard(mark,anchor){closePopup();const el=document.createElement('div');popup=el;el.className='colfilter-pop mark-card';el.setAttribute('role','dialog');el.setAttribute('aria-label','Path of '+mark);
    el.innerHTML=`<p class="mh-empty">Loading ${escape(mark)}…</p>`;dialog.append(el);place(el,anchor);
-   try{const h=await api('/api/element-files/mark-history?code='+q+'&mark='+encodeURIComponent(mark));if(popup!==el)return;el.innerHTML=markCardHtml(h);}
+   try{const h=await api('/api/element-files/mark-history?code='+q+'&mark='+encodeURIComponent(mark));if(popup!==el)return;drawCard(el,h,anchor);return;}
    catch(e){if(popup!==el)return;el.innerHTML=`<p class="mh-empty">${escape(e.message)}</p>`;}
    el.querySelector('[data-mh-close]')?.addEventListener('click',closePopup);place(el,anchor);}
-  function place(el,anchor){const d=dialog.getBoundingClientRect(),a=anchor.getBoundingClientRect();el.style.left=Math.max(8,Math.min(a.left-d.left,d.width-el.offsetWidth-8))+'px';el.style.top=Math.min(a.bottom-d.top+4,d.height-el.offsetHeight-8)+'px';}
+  // The card: the steps, the audit's remarks with the employee's ticks, the mark's chat messages and its note. What is
+  // typed but not sent stays when a tick or the other box redraws it.
+  function drawCard(el,h,anchor){const typed=[...el.querySelectorAll('textarea')].map(t=>t.value!==t.defaultValue?t.value:null);
+   el.classList.add('wide');el.innerHTML=markCardHtml(h,[auditHtml(h.audit),talkHtml(h.mark,talk.comments?.[h.mark],talk.notes?.[h.mark])]);
+   [...el.querySelectorAll('textarea')].forEach((t,i)=>{if(typed[i]!=null)t.value=typed[i];});
+   el.querySelector('[data-mh-close]').onclick=closePopup;
+   const say=(key,text)=>{el.querySelector(`[data-${key}-error]`).textContent=text;},shown=()=>popup===el&&el.isConnected;
+   // After a tick, a message or a note the list behind is drawn again (the new ⚠ and talk); the card is set aside for it,
+   // as drawing the list closes what is open over it.
+   const changed=()=>{const open=shown();if(open){popup=null;el.remove();}render();if(open){popup=el;dialog.append(el);drawCard(el,h,anchor);}};
+   const tick=async(id,done,note='')=>{const item=h.audit.items.find(i=>i.id===Number(id));
+    try{h.audit=await api('/api/element-files/audit-tick',{code,id:item.id,done,note,version:item.version});audits[h.mark]={...audits[h.mark],total:h.audit.items.length,open:openCount(h.audit.items)};changed();}
+    catch(e){if(shown()){drawCard(el,h,anchor);say('audit',e.message);}}};
+   el.querySelectorAll('[data-audit-tick]').forEach(b=>b.onchange=()=>{b.disabled=true;tick(b.dataset.auditTick,b.checked);});
+   el.querySelectorAll('[data-audit-why]').forEach(b=>b.onclick=()=>{const why=prompt('Why is this not a mistake? The next audit reads it.');if(why?.trim())tick(b.dataset.auditWhy,true,why.trim());});
+   const send=(form,save)=>{const area=form.querySelector('textarea'),b=form.querySelector('button');form.onsubmit=async e=>{e.preventDefault();if(b.disabled)return;b.disabled=true;
+    try{await save(area.value.trim());area.value=area.defaultValue;talk=await api('/api/chat/element-notes?code='+q);changed();}catch(error){b.disabled=false;if(shown())say('talk',error.message);}};};
+   send(el.querySelector('[data-card-message]'),async body=>{if(!body)throw Error('Write a message first');return api('/api/chat/element-comment',{code,element:h.mark,category:categoryOf(h.mark),body});});
+   send(el.querySelector('[data-card-note]'),note=>api('/api/chat/element-note',{code,element:h.mark,note,version:talk.notes?.[h.mark]?.version||0}));
+   place(el,anchor);}
+  // An anchor that was drawn again is gone from the page: what it opened stays where it is.
+  function place(el,anchor){if(!anchor.isConnected&&el.style.left)return;const d=dialog.getBoundingClientRect(),a=anchor.getBoundingClientRect();el.style.left=Math.max(8,Math.min(a.left-d.left,d.width-el.offsetWidth-8))+'px';el.style.top=Math.min(a.bottom-d.top+4,d.height-el.offsetHeight-8)+'px';}
   // + More adds another Contains line: terms in one line are OR, the lines are AND (element-columns.js).
   function openFilter(key,anchor){
    closePopup();const col=byKey[key],rows=filterByColumns(baseRows(),filters,valuesOf,key),had=filters[key]||{};

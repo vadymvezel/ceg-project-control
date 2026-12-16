@@ -10,14 +10,16 @@ export const roles=['Viewer','Planner','Admin'];
 export const hasRole=(role,needed)=>roles.indexOf(role)>=roles.indexOf(needed)&&roles.includes(role);
 // Viewer reads everything and may talk (chat, dialogs, project notes); Planner edits plans and statuses;
 // Admin also sets the day a person started with CEG (/api/team/start), manages the Zoho connection and moves drawing PDFs on the projects share (/api/element-files/move…).
-const adminPaths=/^\/(api\/(connection(\/|$)|oauth\/|cliq\/|disconnect$|access(\/person)?$|team\/start$|element-files\/(moves?(-|$)|project-folders$))|oauth\/callback$)/;
+const adminPaths=/^\/(api\/(connection(\/|$)|oauth\/|cliq\/|disconnect$|access(\/person)?$|team\/start$|element-files\/(moves?(-|$)|project-folders$|audit-record$))|oauth\/callback$)/;
 // /api/prefs and /api/profile: a person's own settings and profile photo, which every role may keep.
 // /api/element-files/assign: choosing who draws a control number is a message to that person, so anyone who can see
 // the project may do it, also with Project overview view only (decided 10 Dec 2026).
 // /api/element-files/hold: On hold on control numbers, which every role may set or release (decided 10 Dec 2026).
 // /api/element-files/plan-note(-remove): comments kept on a floor plan; they are chat comments, so every role may write them.
+// /api/element-files/audit-tick: the employee's tick on an audit remark, for every role (16 Dec 2026); recording an audit
+// (/audit-record) is Admin.
 // /api/timesheet: everyone keeps their own hours (trial, 12 Dec 2026).
-const talkPaths=/^\/api\/((chat|dialogs|comments|prefs|profile|timesheet)(\/|$)|element-files\/(assign|hold|plan-note|plan-note-remove)$)/;
+const talkPaths=/^\/api\/((chat|dialogs|comments|prefs|profile|timesheet)(\/|$)|element-files\/(assign|hold|plan-note|plan-note-remove|audit-tick)$)/;
 export function requiredRole(method,path){
  if(adminPaths.test(path))return 'Admin';
  if(method==='GET'||method==='HEAD'||talkPaths.test(path))return 'Viewer';
