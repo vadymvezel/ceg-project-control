@@ -12,7 +12,7 @@ test('a folder name gives the status; the deepest folder that says something win
  assert.equal(segmentStatus('01 Drawn'),'drawn');assert.equal(segmentStatus('UKR Redmarks'),'ukr');assert.equal(segmentStatus('USA Redmarks'),'redmarks');
  assert.equal(segmentStatus('In USA'),'inusa');assert.equal(segmentStatus('JU 11-05'),'jobuse');assert.equal(segmentStatus('Job Use'),'jobuse');
  assert.equal(segmentStatus('On hold'),'onhold');assert.equal(segmentStatus('2-Beams PB DROP-IN'),null);
- assert.equal(folderStatus(['DT','Drawn','Ready']),'ready');assert.equal(folderStatus(['DT','Sent']),'folder');assert.equal(folderStatus(['DT','Void','Drawn']),null);
+ assert.equal(folderStatus(['DT','Drawn','Ready']),'ready');assert.equal(folderStatus(['DT','Sent']),'folder');assert.equal(folderStatus(['DT','Void','Drawn']),null);assert.equal(folderStatus(['3-Columns_MASTERS','In USA']),null,'master sheets are not read');assert.equal(folderStatus(['Beams','Drawn','Masters']),null);
 });
 
 test('marks match file names by their letters and digits; Cyrillic lookalikes count; the checker is _O?? at the end',()=>{

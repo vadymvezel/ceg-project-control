@@ -27,9 +27,10 @@ export function segmentStatus(name){
  if(flat.includes('drawn'))return 'drawn';
  return null;
 }
-// Folders from the top of ~Production down to the file: the deepest one that says something wins; Void anywhere skips it.
+// Folders from the top of ~Production down to the file: the deepest one that says something wins; Void or
+// Masters ("3-Columns_MASTERS") anywhere skips it: master sheets are not the drawings of the marks.
 export function folderStatus(segments){
- const list=segments.map(segmentStatus);if(list.includes('void'))return null;
+ const list=segments.map(segmentStatus);if(list.includes('void')||segments.some(s=>/master/i.test(String(s||''))))return null;
  for(let i=list.length-1;i>=0;i--)if(list[i])return list[i];return 'folder';
 }
 // Words of a name, and every run of 1–4 neighbouring words joined: "26445_RLB-1001-PRELIM" → RLB1001, "T001" → T001.
@@ -52,7 +53,7 @@ export async function productionFolder(root,code){
  }
  return null;
 }
-// Every PDF under the folder (not in Void, not the .pschd side folders), with its status, checker and time.
+// Every PDF under the folder (not in Void or Masters, not the .pschd side folders), with its status, checker and time.
 export async function scanDrawings(dir){
  const out=[];
  async function walk(path,segments){

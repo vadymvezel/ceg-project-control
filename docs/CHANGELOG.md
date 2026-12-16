@@ -2,6 +2,10 @@
 
 Newest first. Each entry says what changed for users, then technical notes.
 
+## 2026-12-16 — Drawings: Masters folders are left out
+- Folders with "Masters" in their name (3-Columns_MASTERS, 2-Beams_MASTERS) are skipped in every project, like Void: their PDFs no longer count for the status, File location, Overlay, Activity or Duplicate.
+- Technical: `folderStatus` in `drawings.mjs`.
+
 ## 2026-12-16 — Mark list: PDF status by control number (26545 only, for now)
 - For 26545 Samsung FAB1 Extension the app reads the control numbers written in each drawing PDF (PIDS in the title block). Before, the file name alone decided, so every control number of C52-5500 showed "In USA" although its PDF covers seven.
 - The PDF column, the row colour, File location and the Plan now go by control number. A number its mark's PDFs do not list shows **Not in PDF**; grouped by mark the status says how many have it ("In USA 6 of 18").
