@@ -1,3 +1,4 @@
+import {openWindow,readWindow,onNavClick} from './new-window.js';
 import {createSchedulePanel} from './schedule.js';
 import {createTeamPanel} from './team.js';
 import {createMyTeam} from './my-team.js';
@@ -420,7 +421,12 @@ function renderEvents(){$('#events').innerHTML=eventItems.length?eventItems.map(
 async function events(more=false){try{const kind=eventGroups[eventGroup],before=more&&eventItems.length?eventItems.at(-1).id:0,rows=await api('/api/events?limit=100'+(kind?'&kind='+kind:'')+(before?'&before='+before:''));eventItems=more?eventItems.concat(rows):rows;renderEvents();}catch(e){toast(e.message);}}
 $$('#eventFilter button').forEach(b=>b.onclick=()=>{eventGroup=b.dataset.events;events();});$('#eventsMore').onclick=()=>events(true);
 function showPage(p){if(data&&!tabOpen(p))p=firstOpen();page=p;{const ro=!!data&&['overview','schedule','team'].includes(p)&&!canWrite(p)&&data.user?.role!=='Viewer';document.body.classList.toggle('view-only-tab',ro);let note=$('#viewOnlyNote');if(!note&&$('.head-title')){note=document.createElement('span');note.id='viewOnlyNote';note.className='view-only-note';note.textContent='👁 View only';note.title='You can look at this tab but not change it. Ask the administrator if you need to edit.';$('.head-title').append(note);}}document.body.classList.toggle('page-schedule',p==='schedule');document.body.classList.toggle('page-overview',p==='overview');document.body.classList.toggle('page-team',p==='team');document.body.classList.toggle('page-dialogs',p==='dialogs');dialogsPanel.hide();if(p==='dialogs')dialogsPanel.show();['overview','schedule','team','timesheet','dialogs','news','activity','connection','access'].forEach(x=>$('#'+x).hidden=x!==p);if(p==='timesheet')timesheetPanel.show();$$('.nav').forEach(el=>el.classList.toggle('active',el.dataset.page===p));$('#crumb').textContent={overview:'Projects',schedule:'Planning',team:'Planning',timesheet:'Planning',dialogs:'Communication',news:'Production',activity:'History',connection:'Settings',access:'Settings'}[p];$('#headTitle').textContent={overview:'Project overview',schedule:'Calendar schedule',team:'Team',timesheet:'Timesheet',dialogs:'Messages',news:'Activity',activity:'Activity log',connection:'Zoho connection',access:'Users & access'}[p];if(p!=='dialogs'){$('#headCount').hidden=true;$('#taskListBtn').hidden=true;}$('#pageTitle').textContent={overview:'Projects under control.',schedule:'A timeline you can move.',team:'Who works on what.',dialogs:'Channels, direct messages, problems and input data.',news:'Drawings saved and checked, and who did it.',activity:'Every decision, recorded.',connection:'Data from the source.',access:'Who sees what.'}[p];setTableFocus(p==='overview'&&focusPreference,false);if(p==='activity')events();if(p==='news')newsPanel.show();if(p==='access')accessPanel.show();if(p==='schedule'&&data)schedulePanel.show(data.projects);if(p==='team'&&data)teamPanel.show(true);const query=new URLSearchParams(location.search);p==='overview'?query.delete('tab'):query.set('tab',p);history.replaceState({},'', '/'+(query.size?'?'+query:''));}
-$$('.nav').forEach(el=>el.onclick=()=>showPage(el.dataset.page));
+// A page, the project window or the element window in a browser window of its own (public/new-window.js).
+const openApart=target=>{const ok=openWindow(target);if(!ok)toast('The browser blocked the new window. Allow pop-ups for CEG One and try again.');return ok;};
+$$('.nav').forEach(el=>onNavClick(el,()=>showPage(el.dataset.page),()=>openApart({page:el.dataset.page})));
+$('#popPage').onclick=()=>openApart({page});
+// It closes here once it is open there, unless something is typed and not sent.
+$('#popDetail').onclick=()=>{if(openApart({code:current.code})&&![...$('#detail').querySelectorAll('textarea')].some(t=>t.value!==t.defaultValue))$('#detail').close();};
 // Status filter as plain clickable words next to search; several can be active at once. The header counters share the same selection.
 const statusWordList=['On track','At risk','On hold','HOLD (Sub)','HOLD (A/E)','Blocked','Complete','Unknown'];
 function renderStatusFilter(){
@@ -454,8 +460,8 @@ $('#search').value=new URLSearchParams(location.search).get('project')||'';
 const openManualProject=createManualProjectDialog({api,toast,onSaved:()=>load()});
 $('#addProject').onclick=()=>openManualProject(null);
 // Tabs of the element window each person pinned to the left bar (public/pin-rail.js).
-const pinRail=createPinRail({api,container:()=>$('#navPins'),projects:()=>data?.projects||[],open:(p,tab)=>openElements(p,'total','','',{tab}).catch(e=>toast(e.message))});
-const elementOptions={api,pins:pinRail,getMode:()=>mode,formatDate:when,onOpenChat:v=>dialogsPanel.openConversation(v),canMove:()=>!data?.user||data.user.role==='Admin',canEdit:()=>canWrite('overview'),openOverlay:createPdfOverlay({formatDate:when,api})};
+const pinRail=createPinRail({api,container:()=>$('#navPins'),projects:()=>data?.projects||[],open:(p,tab)=>openElements(p,'total','','',{tab}).catch(e=>toast(e.message)),openApart:pin=>openApart({code:pin.code,view:pin.tab})});
+const elementOptions={api,pins:pinRail,openApart:target=>openApart(target),getMode:()=>mode,formatDate:when,onOpenChat:v=>dialogsPanel.openConversation(v),canMove:()=>!data?.user||data.user.role==='Admin',canEdit:()=>canWrite('overview'),openOverlay:createPdfOverlay({formatDate:when,api})};
 const openElements=createElementDialog(elementOptions);
 const tsSummary=createTimesheetSummary({api,container:()=>$('#tsSummary'),toast});
 const prodTables=createProductionTables({api,container:()=>$('#prodTables'),makeWindow:host=>createElementDialog({...elementOptions,host}),savedTab:()=>data?.prefs?.productionTab||null});
@@ -491,5 +497,19 @@ var openFromChat=code=>{showPage('overview');openProject(code);},dialogsCore=cre
 const requestedPage=new URLSearchParams(location.search).get('tab');if(['connection','activity','news','schedule','team','timesheet','dialogs','access'].includes(requestedPage))showPage(requestedPage);
 // Pop-up notifications open the issue or the conversation they are about.
 const notifier=createNotifier({api,quiet:()=>data?.me?.status==='dnd',onOpen:open=>{if(open?.issue)dialogsPanel.openIssue(open.issue);else if(open?.chat)dialogsPanel.openConversation(open.chat);else if(open?.tickets&&tabOpen('dialogs'))showPage('dialogs');else if(open?.timesheet&&tabOpen('timesheet'))showPage('timesheet');}});
-load().then(()=>{beat();return dialogsPanel.init(showPage);}).then(()=>notifier.start()).catch(e=>toast('Could not load data: '+e.message));
+// This window was opened for one project or one tab of its elements: that fills it, without − and × (the browser window
+// has its own). Once it closes anyway (a link to Chat…), this is CEG One as usual.
+const ownWindow=readWindow(location.search);
+async function openAsked(){
+ const {own,code,view,category}=ownWindow;if(!code)return;
+ const p=data.projects.find(x=>String(x.code)===code);if(!p){toast('Project '+code+' is not in the list');return;}
+ const d=view?$('#elementDialog'):$('#detail');if(own){d.classList.add('own-window');document.title=code+' · '+p.name;}
+ const keep=e=>{if(e.target===d)e.preventDefault();};d.addEventListener('cancel',keep);
+ d.addEventListener('close',()=>{d.removeEventListener('cancel',keep);d.classList.remove('own-window');document.title='CEG One 1.1';
+  const q=new URLSearchParams(location.search);for(const k of ['open','view','cat'])q.delete(k);history.replaceState({},'','/'+(q.size?'?'+q:''));},{once:true});
+ if(view)await openElements(p,'total',category,'',{tab:view});else await openProject(code);
+}
+// One window shows the pop-up notifications: the first one, or this one when the window it came from is closed.
+function startNotifier(){if(ownWindow.own&&window.opener&&!window.opener.closed){setTimeout(startNotifier,15000);return;}return notifier.start();}
+load().then(()=>{beat();return dialogsPanel.init(showPage);}).then(()=>{openAsked().catch(e=>toast(e.message));return startNotifier();}).catch(e=>toast('Could not load data: '+e.message));
 setInterval(()=>{if(!schedulePanel.isInteracting()&&!teamPanel.isInteracting()&&!$('#detail').open&&!$('#holdDialog').open&&!$('#notesDialog').open&&!inlineQueues.size&&inlineDateMenu.hidden&&!document.activeElement?.matches('.status-inline'))load().catch(()=>{});},15000);

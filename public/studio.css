@@ -672,3 +672,13 @@ html[data-theme="dark"] .chat .m-bubble p .dlg-mention,html[data-theme="dark"] .
 .bd-list.dates{grid-template-columns:1fr}.bd-row span{flex:1}.bd-row input[type="date"]{width:132px}
 /* A control number its mark's PDFs do not list. */
 .stage-chip.not-in-pdf{border:1px dashed #b9a06a;background:transparent;color:#8a6a1f}html[data-theme="dark"] .stage-chip.not-in-pdf{color:#e0c27a}
+/* ⧉ Open in a new window: page header, project window, element window. In its own window the dialog fills it. */
+.pop-window{display:inline-grid;place-items:center;width:34px;height:34px;padding:0;border:1px solid rgba(111,183,220,.36);border-radius:8px;background:transparent;color:#cfe6f6;cursor:pointer;flex-shrink:0}
+.pop-window:hover{background:rgba(111,183,220,.2)}
+.pop-window svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linejoin:round}
+#detail[data-view="edit"] .pop-window{display:none}
+#detail.own-window,#elementDialog.own-window{width:100vw!important;max-width:100vw!important;height:100vh!important;max-height:100vh!important;margin:0;border:0;border-radius:0}
+.own-window>.dialoghead :is(.pop-window,.minimize,#closeElements),#detail.own-window .dialoghead :is(.pop-window,.minimize,#closeDetail){display:none}
+/* The element window's head is light (dark in the dark theme). */
+#popElements{border-color:#cdd9e7;color:#2f527d}#popElements:hover{background:#eef4fa}
+html[data-theme="dark"] #popElements{border-color:#345971;color:#cfe6f6}html[data-theme="dark"] #popElements:hover{background:#1C4865}

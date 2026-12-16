@@ -29,7 +29,7 @@ const geometry=['depth','width','length','weight'],defaultHidden=['group',...geo
 // Column order (drag a heading left or right), per list (Mark list / Plates), kept in this browser like hidden columns.
 const orderKey=k=>'ceg.elementColumns.order.'+k,loadOrder=k=>{try{const v=JSON.parse(localStorage.getItem(orderKey(k)));if(Array.isArray(v))return v.map(String);}catch{}return [];};
 const loadHidden=()=>{try{const v=JSON.parse(localStorage.getItem(hiddenKey));if(Array.isArray(v))return new Set(v);}catch{}return new Set(defaultHidden);};
-export function createElementDialog({api,getMode,formatDate,onOpenChat,canMove=()=>false,canEdit=()=>true,openOverlay=null,pins=null,host=null}) {
+export function createElementDialog({api,getMode,formatDate,onOpenChat,canMove=()=>false,canEdit=()=>true,openOverlay=null,pins=null,host=null,openApart=null}) {
  // Your view (hidden and moved columns, filters of each category), kept on the server for you; read once. The first
  // time it starts from what this browser kept before.
  let view=null,viewTimer=null;
@@ -66,6 +66,9 @@ export function createElementDialog({api,getMode,formatDate,onOpenChat,canMove=(
  dock.querySelector('.window-dock-open').onclick=restore;
  dock.querySelector('.window-dock-close').onclick=()=>{dock.hidden=true;under=[];sheetView?.destroy();sheetView=null;};
  if(!inline)document.querySelector('#minimizeElements').onclick=minimize;
+ // ⧉: the tab shown now, in a window of its own (new-window.js); this one closes when that worked.
+ let apart=null;
+ if(!inline)document.querySelector('#popElements').onclick=()=>{if(apart&&openApart?.(apart()))dialog.close();};
  // An open sheet stops asking for changes when the window closes.
  // The close event comes a moment later: a minimised window keeps its sheet.
  dialog.addEventListener('close',()=>{if(minimizing){minimizing=false;return;}sheetView?.destroy();sheetView=null;});
@@ -75,7 +78,7 @@ export function createElementDialog({api,getMode,formatDate,onOpenChat,canMove=(
  // search: text for the search box (a ticket opens the list on its mark). tab: the tab to open on (a pinned button in
  // the left bar): elements, categories, plates, plan or sheet:<id>.
  return async function open(project,metric='total',initialCategory='',channelName='',{search='',tab:startTab=''}={}){
-  const turn=++sequence,code=project.code,q=encodeURIComponent(code);codeEl.textContent=code+' / ELEMENTS';titleEl.textContent=project.name;
+  const turn=++sequence,code=project.code,q=encodeURIComponent(code);apart=()=>({code,view:startTab||'elements',category:initialCategory});codeEl.textContent=code+' / ELEMENTS';titleEl.textContent=project.name;
   body.innerHTML='<div class="empty">Loading the element register…</div>';source.textContent='';showSource(false);footer.textContent='';dock.hidden=true;under=[];if(!inline&&!dialog.open)dialog.showModal();
   // Zoho (stages), the project's Production Excel with the drawing PDFs and ticks, comments (→ chat) and notes (stay here).
   let [data,reg,talk0]=await Promise.all([api('/api/elements?code='+q).catch(error=>({available:false,reason:error.message,items:[],categories:[]})),
@@ -409,6 +412,7 @@ export function createElementDialog({api,getMode,formatDate,onOpenChat,canMove=(
   }
   // Pin: the tab shown now (this project) as a button in the left bar, for this person only; clicked again, unpinned.
   function shownPin(){const t=tab==='elements'&&kind==='plates'?'plates':tab,pin={code,tab:t};if(t.startsWith('sheet:'))pin.name=sheetList.find(s=>'sheet:'+s.id===t)?.name||'';return pin;}
+  apart=()=>{const view=shownPin().tab;return {code,view,category:view==='elements'?category:''};};
   function drawPin(){const b=body.querySelector('#registerPin');if(!b||!pins)return;const pin=shownPin(),on=pins.has(pin);
    b.classList.toggle('on',on);b.setAttribute('aria-pressed',String(on));b.querySelector('span').textContent=on?'Pinned':'Pin';
    b.title=on?`“${pinLabel(pin)}” is pinned to the left bar — click to unpin`:`Pin “${pinLabel(pin)}” to the left bar: one click opens it from anywhere (only for you)`;}

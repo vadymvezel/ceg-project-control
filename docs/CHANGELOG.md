@@ -2,6 +2,13 @@
 
 Newest first. Each entry says what changed for users, then technical notes.
 
+## 2026-12-16 — Open in a new window
+- **⧉** at the top of every page, in the project window and in the element window opens what you see in a window of its own, for example the Plan on one screen and Chat on the other.
+- The same with **Ctrl + click** or the middle mouse button on the left bar, your pinned tabs too.
+- The project or the tab fills its window and stays there after a reload. Pop-up notifications come only in the first window while it is open.
+- If nothing opens, the browser blocked it: allow pop-ups for CEG One.
+- Technical: `public/new-window.js`; addresses `?tab=`, `?open=<code>&view=<tab>&cat=<category>`, `w=1`. Tests in `tests/new-window.test.mjs`.
+
 ## 2026-12-16 — Activity: the name is who saved the file
 - **Fix:** Saved · Drawn showed whoever had the most Zoho hours on the mark, so a drawing updated by OBS (RW-107) stood under another name. It now shows who saved that PDF (the Windows owner of the file). Zoho is used only when the folder does not tell.
 - Drawings already in the list are corrected too, where the same file is still in the folders.
