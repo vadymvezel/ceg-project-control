@@ -2,6 +2,11 @@
 
 Newest first. Each entry says what changed for users, then technical notes.
 
+## 2026-12-16 — Office hours: who counts in Capacity
+- The Capacity line counts a person also in a week without any log (not logged yet, or a missed week): between two logs up to 5 weeks apart, and until today when the last log is at most 30 days old. Before, the line dropped in the latest weeks only because some had not logged yet.
+- The accountant (accounting tasks and no project hours) is no longer in Capacity. Their hours stay in Others and time off.
+- Technical: `staffWeeks()` in `public/office-hours.js`; test in `tests/office-hours.test.mjs`.
+
 ## 2026-12-16 — Activity: what yesterday added
 - New drawings, Updated and Checked · UKR show next to the total how many were added the day before ("+12 yesterday"), for the chosen project, construction and New / Updated filter. It is the calendar day in Kyiv time, whatever period is shown.
 - Technical: `groupActivity({yesterday})` returns `before` in `public/news.js`; the tab asks for at least 2 days.

@@ -1,6 +1,6 @@
 // The Calendar's "Office hours" window: one year by week, the hours of every project stacked (the biggest projects in
 // their own colour, the others together), the internal hours on top in grey (others · education · admin, then
-// vacation · sick · time off) and a dashed capacity line (people who logged hours that week × 40 h).
+// vacation · sick · time off) and a dashed capacity line (people at work that week × 40 h).
 // The list beside the chart names the projects one under another with their hours of the year; a click hides or shows one.
 import {weekTotal} from './office-hours.js';
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -48,7 +48,7 @@ export function createOfficeHours({api}){
   if(!data||data.error){d.innerHTML=head+`<p class="oh-note">${esc(data?.error||'Loading…')}</p>`;return;}
   const o=data,list=officeSeries(o).reverse(),all=o.weeks.reduce((s,_,i)=>s+weekTotal(o,i),0);
   d.innerHTML=head+`<div class="oh-body"><div class="oh-plot">${chart(o)}<div class="oh-tip" hidden></div></div><div class="oh-legend">${list.map(s=>`<button type="button" data-oh-series="${s.key}" class="${hidden.has(s.key)?'off':''}" aria-pressed="${!hidden.has(s.key)}">${swatch(s.colour)}<span>${esc(s.label)}</span><b>${num(s.total)}</b></button>`).join('')}<button type="button" data-oh-series="capacity" class="${showCapacity?'':'off'}" aria-pressed="${showCapacity}">${swatch(capacityColour,true)}<span>Capacity (people × 40 h)</span><b></b></button><p class="oh-total">All year ${num(all)} h</p></div></div>
-  <p class="oh-note">Projects: Zoho time logs of each project. Grey: the Zoho project ${esc(o.office?.name||'CEG-UKRAINE')}${o.office?.lastSynced?'':' (not read yet: it comes with the next Zoho update)'}; vacation · sick · time off by the task name. Capacity counts everyone who logged an hour that week.</p>`;
+  <p class="oh-note">Projects: Zoho time logs of each project. Grey: the Zoho project ${esc(o.office?.name||'CEG-UKRAINE')}${o.office?.lastSynced?'':' (not read yet: it comes with the next Zoho update)'}; vacation · sick · time off by the task name. Capacity counts everyone at work that week, also who has not logged it yet; not the accountant.</p>`;
   const plot=d.querySelector('.oh-plot'),box=d.querySelector('.oh-tip');
   plot.addEventListener('mousemove',e=>{const hit=e.target.closest?.('.oh-hit');if(!hit){box.hidden=true;return;}box.innerHTML=tip(Number(hit.dataset.week));box.hidden=false;const r=plot.getBoundingClientRect(),left=e.clientX-r.left+14;box.style.left=Math.min(left,r.width-box.offsetWidth-4)+'px';box.style.top=Math.max(0,e.clientY-r.top-box.offsetHeight/2)+'px';});
   plot.addEventListener('mouseleave',()=>{box.hidden=true;});

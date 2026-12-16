@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {newStore} from './fixtures.mjs';
 import {Zoho} from '../zoho.mjs';
-import {officeHours,officeKind,yearWeeks,mondayOf,weekTotal,officeCode} from '../public/office-hours.js';
+import {officeHours,officeKind,staffWeeks,yearWeeks,mondayOf,weekTotal,officeCode} from '../public/office-hours.js';
 import {tabOf} from '../access.mjs';
 
 const log=(id,date,hours,who,task='Task',extra={})=>({id,date,log_hour:hours,owner:{zpuid:who,name:who},module_detail:{name:task},...extra});
@@ -30,6 +30,22 @@ test('office hours: projects stacked by week, the biggest on their own, the rest
  assert.equal(o.others[i],3);assert.equal(o.off[i],8);assert.equal(o.people[i],4);assert.equal(o.capacity[i],160);
  assert.equal(weekTotal(o,i),33);assert.equal(o.projects[0].data.reduce((a,b)=>a+b,0),16,'a log of the year before is left out');
  assert.throws(()=>officeHours({year:'x'}),/Choose a year/);
+});
+
+test('office hours: capacity counts who is at work also in a week without a log, and not the accountant',()=>{
+ const logs=[log('a','2026-03-02','08:00','p1'),log('b','2026-03-16','08:00','p1'),log('c','2026-03-04','08:00','p2'),log('d','2026-03-25','08:00','p3'),
+  log('e','2026-01-05','08:00','p4'),log('f','2026-03-25','08:00','p4')];
+ const office=[log('g','2026-03-02','08:00','acc','Accountant work(ONP)'),log('h','2026-03-10','08:00','acc','Vacation ONP'),log('i','2026-03-02','02:00','p1','Accountant work')];
+ const at=today=>{const s=staffWeeks([{logs}],office,today);return w=>[...(s.get(w)||[])].sort();};
+ const on=at('2026-04-08');
+ assert.deepEqual(on('2026-03-02'),['p1','p2'],'the accountant is not counted; a project person who helped with the books is');
+ assert.deepEqual(on('2026-03-09'),['p1'],'between two logs; p2 left: the last log is more than 30 days old');
+ assert.deepEqual(on('2026-04-06'),['p1','p3','p4'],'not logged yet this week');
+ assert.deepEqual(on('2026-04-13'),[],'nobody in the weeks ahead');
+ assert.deepEqual(on('2026-02-02'),[],'p4 was away for more than 5 weeks');
+ assert.deepEqual(at(null)('2026-03-30'),[]);
+ const o=officeHours({projects:[{code:'1',name:'A',logs}],office,year:2026,today:'2026-04-08'}),i=o.weeks.indexOf('2026-04-06');
+ assert.equal(o.people[i],3);assert.equal(o.capacity[i],120);assert.equal(o.others[o.weeks.indexOf('2026-03-02')],10,'her hours stay in Others');
 });
 
 test('Zoho update reads the CEG-UKRAINE time logs (read only) under OFFICE, without notes; a full update replaces them',async()=>{
