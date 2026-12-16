@@ -3,6 +3,12 @@
 // internal Zoho project CEG-UKRAINE (education, admin, vacation, sick, time off) are kept apart under the code OFFICE
 // and split by task name into "others" and "off". Capacity = people at work that week × 40 h (staffWeeks).
 export const officeCode='OFFICE';
+// The Zoho projects the app does not follow: their logs are kept together under this code, each with its project's name.
+export const otherCode='OTHER';
+export function otherProjects(logs){const map=new Map();
+ for(const log of logs||[]){const full=String(log?.project?.name||'').trim(),key=String(log?.project?.id||full);if(!key)continue;
+  if(!map.has(key)){const m=/^(\d{5})\s*[-–]?\s*(.*)$/.exec(full);map.set(key,{code:m?m[1]:full||key,name:m?m[2]:'',logs:[]});}map.get(key).logs.push(log);}
+ return [...map.values()];}
 const offPattern=/vacat|sick|time ?off|day ?off|\brest\b|holiday|відпуст|лікарн/i;
 export const officeKind=taskName=>offPattern.test(String(taskName||''))?'off':'others';
 const DAY=86400000;
@@ -41,7 +47,7 @@ export function officeHours({projects=[],office=[],year,top=12,today=null}){
  const h=list=>list.map(m=>Math.round(m/60)),shown=rows.slice(0,top),rest=new Array(n).fill(0);
  for(const r of rows.slice(top))r.data.forEach((m,i)=>rest[i]+=m);
  const count=weeks.map(w=>staff.get(w)?.size||0);
- return {year,weeks,projects:shown.map(r=>({code:r.code,name:r.name,total:Math.round(r.total/60),data:h(r.data)})),rest:h(rest),restCount:Math.max(0,rows.length-top),others:h(others),off:h(off),people:count,capacity:count.map(c=>c*40)};
+ return {year,weeks,projects:shown.map(r=>({code:r.code,name:r.name,total:Math.round(r.total/60),data:h(r.data)})),rest:h(rest),restCount:Math.max(0,rows.length-top),restProjects:rows.slice(top).map(r=>({code:r.code,name:r.name,total:Math.round(r.total/60)})),others:h(others),off:h(off),people:count,capacity:count.map(c=>c*40)};
 }
 // The total of one week (projects, rest, others and off) in hours.
 export const weekTotal=(o,i)=>o.projects.reduce((s,p)=>s+p.data[i],0)+o.rest[i]+o.others[i]+o.off[i];

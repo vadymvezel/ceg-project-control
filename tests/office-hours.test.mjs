@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {newStore} from './fixtures.mjs';
 import {Zoho} from '../zoho.mjs';
-import {officeHours,officeKind,staffWeeks,yearWeeks,mondayOf,weekTotal,officeCode} from '../public/office-hours.js';
+import {officeHours,officeKind,staffWeeks,yearWeeks,mondayOf,weekTotal,officeCode,otherCode,otherProjects} from '../public/office-hours.js';
 import {tabOf} from '../access.mjs';
 
 const log=(id,date,hours,who,task='Task',extra={})=>({id,date,log_hour:hours,owner:{zpuid:who,name:who},module_detail:{name:task},...extra});
@@ -69,6 +69,33 @@ test('Zoho update reads the CEG-UKRAINE time logs (read only) under OFFICE, with
  office=[{date:'2026-03-06',log_details:[log('o2','2026-03-06','02:00','p4','Education')]}];await z.sync(store,true);
  assert.deepEqual((await store.records(officeCode,'logs')).map(l=>l.id),['o2']);
  await store.db.close();
+});
+
+test('Office hours count every other Zoho project: read for the whole portal without those already followed, each hour once',async()=>{
+ const store=await newStore(),calls=[];
+ const z=new Zoho({region:'eu',portalId:'123',syncProjectCodes:['26520'],projects:{}},{},()=>{});
+ const project={id:'900',name:'24520 JFK GTC Airport PG'},today=new Date().toISOString().slice(0,10),long=`${Number(today.slice(0,4))-1}-02-03`;
+ const jfk=(id,date,h,extra={})=>log(id,date,h,'p1','24520_Vertical framing_Checked',{project,notes:'<p>private</p>',...extra});
+ let other=[jfk('j1',long,'03:00'),jfk('j2',today,'02:30'),jfk('dup',today,'09:00',{project:{id:'26520',name:'26520 Live Casino PG'}})];
+ z.all=async(path,key,params={})=>{calls.push({path,key,params});
+  if(key==='projects')return [{id:'26520',name:'26520 Live Casino PG',start_date:'2026-03-01'},{id:'900',name:project.name},{id:'777',name:'CEG-UKRAINE'}];
+  if(key==='time_logs'&&path==='/portal/123')return [];
+  if(key==='time_logs'&&path==='/portal/123/timelogs')return other.filter(l=>l.date>=params.start_date&&l.date<=params.end_date).map(l=>({date:l.date,log_details:[l]}));
+  return [];};
+ const portal=()=>calls.filter(c=>c.path==='/portal/123/timelogs'),ids=async()=>(await store.records(otherCode,'logs')).map(l=>l.id);
+ await z.sync(store);
+ assert.deepEqual(JSON.parse(portal()[0].params.filter),{criteria:[{field_name:'project_type',criteria_condition:'is',value:['all']},{field_name:'project',criteria_condition:'is_not',value:['26520','777']}],pattern:'1 AND 2'});
+ assert.deepEqual(await ids(),['j1','j2'],'a log of a followed project is not counted twice');
+ const kept=(await store.records(otherCode,'logs'))[0];assert.equal(kept.notes,undefined);assert.equal(kept.project.name,project.name);
+ // The next update reads the last days only; nothing changed → nothing is written and the charts keep their cache.
+ calls.length=0;const rev=store.rev;assert.equal((await z.syncOther(store,'123',[{id:'777',name:'CEG-UKRAINE'}])).changed,0);assert.equal(store.rev,rev);
+ assert.equal(portal().length,1);assert.ok(portal()[0].params.start_date>long);
+ other=[jfk('j3',today,'01:00')];await z.syncOther(store,'123',[{id:'777',name:'CEG-UKRAINE'}]);
+ assert.deepEqual(await ids(),['j1','j3'],'a recent log deleted in Zoho goes, an older one stays until the weekly full reading');
+ await z.syncOther(store,'123',[{id:'777',name:'CEG-UKRAINE'}],true);assert.deepEqual(await ids(),['j3']);
+ const [p]=otherProjects(await store.records(otherCode,'logs'));assert.deepEqual([p.code,p.name,p.logs.length],['24520','JFK GTC Airport PG',1]);
+ const o=officeHours({projects:[p],year:Number(today.slice(0,4)),top:0});assert.deepEqual(o.restProjects,[{code:'24520',name:'JFK GTC Airport PG',total:1}]);
+ assert.ok(!(await store.catalog('live')).some(c=>c[0]==='OTHER'));await store.db.close();
 });
 
 test('Zoho update without an office project, or with it switched off, reads nothing more',async()=>{

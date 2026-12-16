@@ -110,13 +110,14 @@ export class Zoho {
    }catch(e){await store.log('live',code,'error',e.message);if(['ZOHO_REAUTH_REQUIRED','ZOHO_RATE_LIMIT'].includes(e.code))throw e;}
   }
   await this.syncOffice(store,portal,projects,force);
+  await this.syncOther(store,portal,projects,force);
   return {ok,total:catalog.length};
  }
  // Every task time log of a project between two days, in windows of 180 days (Zoho's limit), each log once.
- async logsBetween(path,from,to){
+ async logsBetween(path,from,to,params={}){
   const logs=[];let cursor=from;
   while(cursor<=to){const until=new Date(cursor+'T00:00:00Z');until.setUTCDate(until.getUTCDate()+179);const end=until.toISOString().slice(0,10)<to?until.toISOString().slice(0,10):to;
-   logs.push(...flattenLogs(await this.all(path+'/timelogs','time_logs',{view_type:'customdate',start_date:cursor,end_date:end,module:JSON.stringify({type:'task'})})));
+   logs.push(...flattenLogs(await this.all(path+'/timelogs','time_logs',{view_type:'customdate',start_date:cursor,end_date:end,module:JSON.stringify({type:'task'}),...params})));
    const next=new Date(end+'T00:00:00Z');next.setUTCDate(next.getUTCDate()+1);cursor=next.toISOString().slice(0,10);
   }
   return [...new Map(logs.map(log=>[String(log.id),log])).values()];
@@ -134,5 +135,24 @@ export class Zoho {
    const logs=full?await this.logsBetween(path,start,today):flattenLogs(await this.all(path+'/timelogs','time_logs',{view_type:'customdate',start_date:new Date(Date.parse(old.lastSynced)-86400000).toISOString().slice(0,10),end_date:today,fetch_by_modified_time:true,module:JSON.stringify({type:'task'})}));
    await store.commitOffice({logs,full,zohoId:String(p.id),name},stamp);return {full,logs:logs.length};
   }catch(e){await store.log('live',null,'error','Office hours ('+name+'): '+e.message);if(['ZOHO_REAUTH_REQUIRED','ZOHO_RATE_LIMIT'].includes(e.code))throw e;return null;}
+ }
+ // The hours of every other Zoho project, archived ones too, for the Office hours chart only: the time logs of the whole
+ // portal without the projects the app already has and without the internal one, from 1 January of last year. Once a week,
+ // and whenever the list of left out projects changes, everything is read; in between only the last 45 days. Read only.
+ async syncOther(store,portal,projects,force=false){
+  const name=this.c.officeProject??'CEG-UKRAINE';if(!name)return null;
+  try{
+   const have=new Set(projects.filter(x=>String(x.name||'').trim()===name).map(x=>String(x.id)));
+   for(const [code] of await store.catalog('live',{withManual:false})){const auto=await store.auto(code);if(!auto.lastSynced)continue;
+    const id=auto.zohoId||this.c.projects?.[code]?.zohoId||projects.find(p=>new RegExp(`^${code}(?:\\D|$)`).test(p.name||''))?.id;if(id)have.add(String(id));}
+   const without=[...have].sort(),stamp=new Date().toISOString(),today=stamp.slice(0,10),old=await store.otherState();
+   const start=this.c.officeLogStartDate||`${Number(today.slice(0,4))-1}-01-01`;if(!/^\d{4}-\d{2}-\d{2}$/.test(start))throw new Error('officeLogStartDate must be YYYY-MM-DD');
+   const full=force||!old.lastFull||old.start!==start||Date.now()-Date.parse(old.lastFull)>7*86400000||JSON.stringify(old.without)!==JSON.stringify(without);
+   const recent=new Date(Date.parse(today)-45*86400000).toISOString().slice(0,10),from=full||recent<start?start:recent;
+   const criteria=[{field_name:'project_type',criteria_condition:'is',value:['all']},...(without.length?[{field_name:'project',criteria_condition:'is_not',value:without}]:[])];
+   // The filter is also applied here: a project counted twice would be worse than one left out.
+   const logs=(await this.logsBetween(`/portal/${portal}`,from,today,{filter:JSON.stringify({criteria,pattern:criteria.map((_,i)=>i+1).join(' AND ')})})).filter(l=>l.project?.id&&!have.has(String(l.project.id)));
+   const changed=await store.commitOther({logs,full,from,start,without},stamp);return {full,logs:logs.length,changed};
+  }catch(e){await store.log('live',null,'error','Office hours (other projects): '+e.message);if(['ZOHO_REAUTH_REQUIRED','ZOHO_RATE_LIMIT'].includes(e.code))throw e;return null;}
  }
 }

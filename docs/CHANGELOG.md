@@ -2,6 +2,12 @@
 
 Newest first. Each entry says what changed for users, then technical notes.
 
+## 2026-12-16 — Office hours: every Zoho project
+- The chart now counts the hours of all Zoho projects, also those CEG One does not follow (JFK GTC Airport, MDC02, MDC03, ECU Brody…) and archived ones, from 1 January of last year. Before, about 780 hours of 2026 and 14,000 of 2025 were missing. These projects do not appear anywhere else in the app.
+- Point at "Other projects" beside the chart to see which they are, with their hours.
+- They are read from Zoho with the next update; the first reading takes a few minutes longer.
+- Technical: `Zoho.syncOther`, `store.commitOther`/`otherState`, records code `OTHER`, meta `other.sync`; everything once a week and when the followed projects change, otherwise the last 45 days. Read only.
+
 ## 2026-12-16 — Office hours: who counts in Capacity
 - The Capacity line counts a person also in a week without any log (not logged yet, or a missed week): between two logs up to 5 weeks apart, and until today when the last log is at most 30 days old. Before, the line dropped in the latest weeks only because some had not logged yet.
 - The accountant (accounting tasks and no project hours) is no longer in Capacity. Their hours stay in Others and time off.

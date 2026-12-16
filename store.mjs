@@ -112,6 +112,22 @@ export async function createStore(target) {
    });
    this.touch();
   },
+  // Time logs of the Zoho projects the app does not follow, for Office hours only: code OTHER, with the project's name.
+  // Only what differs is written, so the updates every few minutes leave the charts' caches alone.
+  async otherState(){try{return JSON.parse(await this.meta('other.sync')||'{}');}catch{return {};}},
+  async commitOther({logs,full,from,start,without},stamp){
+   const next=new Map(logs.filter(x=>x.id).map(x=>[String(x.id),JSON.stringify({id:String(x.id),date:String(x.date||'').slice(0,10),log_hour:x.log_hour,owner:{zpuid:x.owner?.zpuid??null,name:x.owner?.name??null},project:{id:String(x.project?.id??''),name:String(x.project?.name??'')}})]));
+   const old=await this.otherState(),was=new Map((await db.all("SELECT id,json FROM records WHERE code='OTHER' AND kind='logs'")).map(r=>[r.id,r.json]));
+   const gone=[...was].filter(([id,json])=>!next.has(id)&&(full||JSON.parse(json).date>=from)).map(([id])=>id),write=[...next].filter(([id,json])=>was.get(id)!==json);
+   await db.tx(async()=>{
+    for(let i=0;i<gone.length;i+=BATCH){const part=gone.slice(i,i+BATCH);await db.run(`DELETE FROM records WHERE code='OTHER' AND kind='logs' AND id IN (${part.map(()=>'?').join(',')})`,...part);}
+    for(let i=0;i<write.length;i+=BATCH){const part=write.slice(i,i+BATCH);
+     await db.run(`INSERT INTO records(code,kind,id,json) VALUES ${part.map(()=>'(?,?,?,?)').join(',')} ON CONFLICT(code,kind,id) DO UPDATE SET json=excluded.json`,...part.flatMap(([id,json])=>['OTHER','logs',id,json]));}
+    await db.run('INSERT INTO meta(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value','other.sync',JSON.stringify({lastSynced:stamp,lastFull:full?stamp:old.lastFull||null,start,without}));
+    if(gone.length||write.length)await log('live','OFFICE','sync',`Office hours (other projects): ${full?'full reconciliation':'last days'} · ${write.length} time logs written, ${gone.length} removed`);
+   });
+   if(gone.length||write.length)this.touch();return write.length+gone.length;
+  },
   async meta(key){return (await db.get('SELECT value FROM meta WHERE key=?',key))?.value??null;},
   async setMeta(key,value){await db.run('INSERT INTO meta(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value',key,String(value));}
  };

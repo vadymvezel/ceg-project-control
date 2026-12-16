@@ -58,7 +58,7 @@ test('planners and admins add projects, as a change of Project overview; the bro
  assert.match(server,/'\/manual-project\.js':'manual-project\.js','\/manual-project-dialog\.js':'manual-project-dialog\.js'/);
  assert.match(server,/manualProject:raw\.manualProject\|\|null/);
  assert.match(app,/\$\('#addProject'\)\.hidden=mode!=='live'\|\|!canWrite\('overview'\)/);
- assert.equal((zoho.match(/store\.catalog\('live',\{withManual:false\}\)/g)||[]).length,2,'the sync only walks Zoho projects');
+ const walks=zoho.match(/store\.catalog\([^)]*\)/g)||[];assert.ok(walks.length>=2&&walks.every(c=>c==="store.catalog('live',{withManual:false})"),'the sync only walks Zoho projects');
  assert.doesNotMatch(readFileSync(new URL('../public/manual-project-dialog.js',import.meta.url),'utf8'),/style="/,'no inline styles (CSP)');
 });
 
