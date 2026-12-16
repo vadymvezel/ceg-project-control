@@ -193,7 +193,10 @@ ALTER TABLE people ADD COLUMN own_email TEXT;
 ALTER TABLE team_people ADD COLUMN start_date TEXT;`},
  // The control numbers read out of each drawing PDF (pdf-numbers.mjs); can be read again from the share at any time.
  {id:35,name:'pdf-control-numbers',sql:()=>`
-CREATE TABLE IF NOT EXISTS pdf_numbers(code TEXT NOT NULL,path TEXT NOT NULL,size INTEGER NOT NULL DEFAULT 0,modified TEXT NOT NULL DEFAULT '',numbers_json TEXT NOT NULL,read_at TEXT NOT NULL,PRIMARY KEY(code,path));`}
+CREATE TABLE IF NOT EXISTS pdf_numbers(code TEXT NOT NULL,path TEXT NOT NULL,size INTEGER NOT NULL DEFAULT 0,modified TEXT NOT NULL DEFAULT '',numbers_json TEXT NOT NULL,read_at TEXT NOT NULL,PRIMARY KEY(code,path));`},
+ // Who saved the file of an Activity event (the Windows login, "OBS"); '' when the share did not tell.
+ {id:36,name:'activity-saved-by',sql:()=>`
+ALTER TABLE drawing_events ADD COLUMN saved_by TEXT NOT NULL DEFAULT '';`}
 ];
 
 // Brings the database to the latest migration. Returns the ids that ran now.

@@ -4,7 +4,8 @@
 //  updated  a mark seen before whose PDF in Drawn or UKR Redmarks was replaced (other size or time) or got another file;
 //  checked  a new PDF of the mark in UKR Redmarks, a second check too (the checker is the "_OOM" at the end of its name).
 // The first look at a project only remembers what is there: nothing that existed before CEG One looked is called new.
-// Who drew a mark comes from Zoho: whoever logged the most time on its element task (checking steps left out).
+// Who saved it is the Windows owner of the file (saved_by). Only when the share does not tell: whoever logged the most
+// time on the mark's element task in Zoho (checking steps left out).
 import {markKey,drawingStages,checkerOf} from './drawings.mjs';
 import {minutes} from './time-logs.mjs';
 
@@ -84,11 +85,22 @@ export function createActivity({store,elementFiles,catalog,whoDrew,checkerName,o
    for(const f of pf.files){const path=prefix+f.path,p=previous.get(path),mark=f.name.replace(/\.[^.]+$/,'');keep.add(path);
     const kind=!p?'new':Number(p.size)!==Number(f.size||0)||String(p.modified||'')!==String(f.modified||'')?'updated':'';
     if(kind&&!first){const c=check(f),e={mark,category:w.category,kind:c?'checked':kind,path:f.path,checker:c?.checker||'',own:!!c?.own,at:f.modified||now,folder:w.key,plate:w.key==='plates',savedBy:f.savedBy||null};
-     await db.insert('INSERT INTO drawing_events(code,mark,category,kind,path,checker,at,detected_at) VALUES(?,?,?,?,?,?,?,?)',code,e.mark,e.category,e.kind,e.path,e.checker,e.at,now);events.push(e);}
+     await db.insert('INSERT INTO drawing_events(code,mark,category,kind,path,checker,at,detected_at,saved_by) VALUES(?,?,?,?,?,?,?,?,?)',code,e.mark,e.category,e.kind,e.path,e.checker,e.at,now,e.savedBy?.login||'');events.push(e);}
     await db.run('INSERT INTO drawing_seen(code,path,mark,status,size,modified,seen_at) VALUES(?,?,?,?,?,?,?) ON CONFLICT(code,path) DO UPDATE SET mark=excluded.mark,status=excluded.status,size=excluded.size,modified=excluded.modified,seen_at=excluded.seen_at',code,path,mark,w.key,f.size||0,f.modified,now);}
    for(const p of previous.keys())if(!keep.has(p))await db.run('DELETE FROM drawing_seen WHERE code=? AND path=?',code,p);
    if(first)await store.setMeta(w.meta+code,now);
    return events;});
+ }
+ // Who saved the drawings of the events that do not say it yet: the new ones, and older ones (90 days, as far back as the
+ // tab goes) while that very file, by its time, is still there or was moved to another folder (not a checker's copy).
+ async function nameSavers(code,current){
+  if(!elementFiles.savers)return;
+  const open=await db.all("SELECT id,mark,path,at FROM drawing_events WHERE code=? AND saved_by='' AND kind<>'checked' AND at>=? ORDER BY id",code,new Date(Date.now()-90*86400000).toISOString());
+  if(!open.length)return;
+  const pick=open.map(e=>{const same=current.filter(f=>f.modified===e.at&&markKey(f.mark)===markKey(e.mark));
+   return [e,same.find(f=>f.path===e.path)||same.find(f=>!f.checker&&!/redmark/i.test(f.path))];}).filter(x=>x[1]);
+  const who=await elementFiles.savers(code,[...new Map(pick.map(([,f])=>[f.path,f])).values()]);
+  for(const [e,f] of pick)if(who[f.path])await db.run('UPDATE drawing_events SET saved_by=? WHERE id=?',who[f.path],e.id);
  }
  // Looks at one project's folders and records what changed: the drawing PDFs (with a Production Excel), the watched folders.
  async function scan(code){
@@ -104,13 +116,14 @@ export function createActivity({store,elementFiles,catalog,whoDrew,checkerName,o
     const previous=await db.all("SELECT path,mark,status,size,modified FROM drawing_seen WHERE code=? AND path NOT LIKE 'plates:%' AND path NOT LIKE 'assemblies:%' ORDER BY path",code);
     const first=!(await store.meta(baselineKey(code)));
     const events=first?[]:diffDrawings(previous,current,now);
-    for(const e of events)await db.insert('INSERT INTO drawing_events(code,mark,category,kind,path,checker,at,detected_at) VALUES(?,?,?,?,?,?,?,?)',code,e.mark,e.category,e.kind,e.path,e.checker,e.at,now);
+    for(const e of events)await db.insert('INSERT INTO drawing_events(code,mark,category,kind,path,checker,at,detected_at,saved_by) VALUES(?,?,?,?,?,?,?,?,?)',code,e.mark,e.category,e.kind,e.path,e.checker,e.at,now,'');
     const keep=new Set(current.map(f=>f.path));
     for(const p of previous)if(!keep.has(p.path))await db.run('DELETE FROM drawing_seen WHERE code=? AND path=?',code,p.path);
     for(const f of current)await db.run('INSERT INTO drawing_seen(code,path,mark,status,size,modified,seen_at) VALUES(?,?,?,?,?,?,?) ON CONFLICT(code,path) DO UPDATE SET mark=excluded.mark,status=excluded.status,size=excluded.size,modified=excluded.modified,seen_at=excluded.seen_at',code,f.path,f.mark,f.status,f.size,f.modified,now);
     if(first)await store.setMeta(baselineKey(code),now);
     return {code,baseline:first,events,files:current.length};
    });
+   await nameSavers(code,current).catch(e=>console.error('Activity › who saved, '+code+':',e.message));
   }
   const all=[...result.events];
   for(const w of WATCHED)all.push(...await scanFolder(code,w).catch(e=>{console.error('Activity › '+w.key+' of '+code+':',e.message);return [];}));
@@ -132,14 +145,17 @@ export function createActivity({store,elementFiles,catalog,whoDrew,checkerName,o
    const since=new Date(Date.now()-Math.max(1,Math.min(90,Number(days)||7))*86400000).toISOString();
    // Folders not looked at for 2 minutes are looked at again first, so the tab is current when opened.
    const stale=Date.now()-Math.max(...[...lastScan.values()],0)>120000;if(stale)await scanAll();
-   const rows=await db.all(`SELECT id,code,mark,category,kind,path,checker,at FROM drawing_events WHERE at>=?${code?' AND code=?':''} ORDER BY at DESC,id DESC`,...(code?[since,code]:[since]));
+   const rows=await db.all(`SELECT id,code,mark,category,kind,path,checker,at,saved_by FROM drawing_events WHERE at>=?${code?' AND code=?':''} ORDER BY at DESC,id DESC`,...(code?[since,code]:[since]));
    const names=new Map((await catalog()).map(p=>[p[0],p[1]])),drawers=new Map(),checkers=new Map();
    const events=[];
    for(const r of rows.slice(0,2000)){
     if(!drawers.has(r.code))drawers.set(r.code,await whoDrew(r.code).catch(()=>new Map()));
     let who='';
-    if(r.kind==='checked'){const key=r.checker||'';if(key){if(!checkers.has(key))checkers.set(key,await checkerName(key));who=checkers.get(key);}
+    const person=async key=>{if(!checkers.has(key))checkers.set(key,await checkerName(key));return checkers.get(key);};
+    if(r.kind==='checked'){const key=r.checker||'';if(key)who=await person(key);
      else{if(!checkers.has('#'+r.code))checkers.set('#'+r.code,await whoDrew(r.code,true).catch(()=>new Map()));who=checkers.get('#'+r.code).get(markKey(r.mark))||'';}}
+    // A mark first seen as its checker's copy: the checker saved that file, but did not draw the mark.
+    else if(r.saved_by&&!(r.kind==='new'&&/redmark/i.test(r.path)))who=await person(r.saved_by);
     else who=drawers.get(r.code).get(markKey(r.mark))||'';
     events.push({id:r.id,code:r.code,project:names.get(r.code)||'',mark:r.mark,category:r.category,kind:r.kind,path:r.path,at:r.at,who,checker:r.checker});
    }

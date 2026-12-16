@@ -1,5 +1,5 @@
 // Activity tab: drawings new / updated / checked are found by comparing the PDF folder with the last look; the first
-// look only remembers; who drew comes from Zoho time logs, who checked from the initials at the end of the file name.
+// look only remembers; who saved a file is its Windows owner, else the Zoho time logs; who checked from the initials at the end of the file name.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {newStore} from './fixtures.mjs';
@@ -121,4 +121,26 @@ test('plates: a Redmarks file or one with initials is a check; the drawn PDF mar
   {path:'~Plates/Drawn/SPP413.pdf',name:'SPP413.pdf',modified:'2026-12-20T10:00:00.000Z',savedBy:drafter}];
  const c=plateChecks(files);
  assert.deepEqual(files.map(f=>c(f)),[{checker:'OVV',own:true},{checker:'OVV',own:false},{checker:'OVV',own:false},null,{checker:'OVP',own:true},null]);
+});
+
+test('who saved a drawing is the owner of the file, not who logged most in Zoho; older events get it too',async()=>{
+ const s=await newStore(),now=new Date().toISOString(),old=new Date(Date.now()-2*86400000).toISOString();
+ await s.db.run("INSERT INTO element_files(code,kind,name,size,sha256,data,rows_json,row_count,columns_json,summary_json,status,uploaded_by,uploaded_at,version) VALUES('26535','production','p.xlsx',1,'x','','[]',4,'[]','{}','active',?,?,1)",'you','2026-12-01T00:00:00Z');
+ const loc=(path,modified,checker='',status='drawn')=>({path,status,size:5,modified,checker});
+ let pdf={'RW-107':[loc('8/Drawn/RW-107.pdf','2026-12-01T10:00:00.000Z')],'RW-108':[loc('8/In USA/RW-108.pdf',old,'','inusa'),loc('8/Drawn/UKR Redmarks/RW-108_OOM.pdf',old,'OOM','ukr')]};
+ const owner={'8/Drawn/RW-107.pdf':'OBS','8/In USA/RW-108.pdf':'OBS','8/Drawn/UKR Redmarks/RW-108_OOM.pdf':'OOM','8/Drawn/UKR Redmarks/RW-110_OOM.pdf':'OOM'},asked=[];
+ const a=createActivity({store:s,catalog:async()=>[['26535','Pearl']],whoDrew:async()=>new Map(['RW107','RW108','RW109','RW110'].map(m=>[m,'Polina Bilous'])),checkerName:async c=>({OBS:'Bohdan Shust',OOM:'Olena Moroz'})[c]||c,
+  elementFiles:{register:async()=>({file:{id:1},drawings:{available:true},rows:Object.entries(pdf).map(([mark,locations])=>({mark,category:'WALL',pdf:{locations}}))}),
+   savers:async(code,files)=>{asked.push(...files.map(f=>f.path));return Object.fromEntries(files.filter(f=>owner[f.path]).map(f=>[f.path,owner[f.path]]));}}});
+ await a.scan('26535');
+ // An event written before saved_by existed; its file has been moved from Drawn to In USA since.
+ await s.db.run("INSERT INTO drawing_events(code,mark,category,kind,path,checker,at,detected_at) VALUES('26535','RW-108','WALL','updated','8/Drawn/RW-108.pdf','',?,?)",old,old);
+ pdf={...pdf,'RW-107':[loc('8/Drawn/RW-107.pdf',now)],'RW-109':[loc('8/Drawn/RW-109.pdf',now)],'RW-110':[loc('8/Drawn/UKR Redmarks/RW-110_OOM.pdf',now,'OOM','ukr')]};
+ await a.scan('26535');
+ const who=async()=>(await a.list({days:7})).events.map(e=>[e.mark,e.kind,e.who]).sort();
+ assert.deepEqual(await who(),[['RW-107','updated','Bohdan Shust'],['RW-108','updated','Bohdan Shust'],['RW-109','new','Polina Bilous'],['RW-110','checked','Olena Moroz'],['RW-110','new','Polina Bilous']],
+  'owner not known → Zoho; a mark first seen as a checker copy is not drawn by the checker');
+ owner['8/Drawn/RW-109.pdf']='OBS';asked.length=0;await a.scan('26535');
+ assert.deepEqual((await who())[2],['RW-109','new','Bohdan Shust'],'known at a later look');
+ assert.deepEqual(asked,['8/Drawn/RW-109.pdf'],'files whose saver is known are not asked again');
 });

@@ -178,6 +178,12 @@ export function createElementFiles(store,{projectsRoot=process.env.CEG_DRAWINGS_
    if(!dir)return {available:false,folder:null,files:[]};
    const sub=['REVIT MODEL','REVIT_Assemblies'];try{await stat(join(dir,...sub));}catch{return {available:true,folder:null,files:[]};}
    return {available:true,folder:sub.join('/'),files:await folderFiles(join(dir,...sub),[...sub])};},
+  // Who saved these drawing PDFs (the Windows owner): files [{path, modified}] → {path: "OBS"}; unknown ones left out.
+  async savers(code,files){const d=await api.drawings(code);if(!d.available||!files.length)return {};
+   const list=files.map(f=>({path:f.path,full:join(d.dir,...f.path.split('/')),modified:f.modified}));let found={};
+   // Asked twice: the reader answers without the new files while it is busy with another list.
+   for(let i=0;i<2&&list.some(f=>!(f.full in found));i++)try{found=await owners(list.map(({full,modified})=>({full,modified})));}catch{}
+   return Object.fromEntries(list.filter(f=>found[f.full]).map(f=>[f.path,found[f.full].split('\\').pop().toUpperCase()]));},
   async drawings(code,{fresh=false}={}){const hit=scans.get(code);if(hit&&Date.now()-hit.time<(fresh?2000:60000))return hit;
    const where=await roots();let dir=null;try{dir=await productionFolder(where,code);}catch{}
    const result=dir?{available:true,dir,files:await scanDrawings(dir),at:new Date().toISOString(),time:Date.now()}:{available:false,reason:where.length?`No ~Production folder of ${code} was found under ${where.join(' or ')}.`:'No project folders are set (Zoho connection page → Project folders).',files:[],time:Date.now()};

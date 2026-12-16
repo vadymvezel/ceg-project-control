@@ -2,6 +2,12 @@
 
 Newest first. Each entry says what changed for users, then technical notes.
 
+## 2026-12-16 — Activity: the name is who saved the file
+- **Fix:** Saved · Drawn showed whoever had the most Zoho hours on the mark, so a drawing updated by OBS (RW-107) stood under another name. It now shows who saved that PDF (the Windows owner of the file). Zoho is used only when the folder does not tell.
+- Drawings already in the list are corrected too, where the same file is still in the folders.
+- If someone saves over a colleague's PDF without deleting it, Windows keeps the first name, and so does Activity.
+- Technical: migration 36 (`drawing_events.saved_by`), `elementFiles.savers`, `nameSavers` in `activity.mjs`. Timesheet rows already went by the file's owner and are unchanged.
+
 ## 2026-12-16 — Drawings: Masters folders are left out
 - Folders with "Masters" in their name (3-Columns_MASTERS, 2-Beams_MASTERS) are skipped in every project, like Void: their PDFs no longer count for the status, File location, Overlay, Activity or Duplicate.
 - Technical: `folderStatus` in `drawings.mjs`.
