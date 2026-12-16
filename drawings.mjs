@@ -4,6 +4,7 @@
 import {readdir,stat,open,rename,unlink,mkdir} from 'node:fs/promises';
 import {existsSync,statSync} from 'node:fs';
 import {join,resolve,sep,extname} from 'node:path';
+import {numberKey} from './pdf-numbers.mjs';
 
 export const drawingStages={drawn:{label:'Drawn',rank:1},ukr:{label:'UKR checked',rank:2},ready:{label:'Ready',rank:3},redmarks:{label:'USA redmarks',rank:4},
  inusa:{label:'In USA',rank:5},jobuse:{label:'Job use',rank:6},onhold:{label:'On hold',rank:0},folder:{label:'Folder',rank:0}};
@@ -84,6 +85,26 @@ export function matchDrawings(marks,files){
   result[m]={status:top,label:drawingStages[top].label,checker:locations.map(l=>l.checker).filter(Boolean).pop()||'',locations,duplicate};
  }
  return result;
+}
+// The PDF status of each control number, for a project whose PDFs are read (pdf-numbers.mjs): rows = the element list,
+// pdf = matchDrawings by mark, byPath = {path: [numbers]} of the PDFs read. Returns, per row, null or only what differs
+// from its mark:
+// · {pdfNo:{status,label,checker,paths}} the number is in some PDFs of its mark: the status comes from those (and from
+//   PDFs that list no numbers at all); · {pdfNo:{status:'notinpdf'}} its mark's PDFs list numbers, but not this one;
+// · {pdfIn:[mark]} the newest PDF of another mark lists it.
+// A mark with a PDF not read yet, or with no numbers in any PDF, stays as the file names say.
+export function statusByNumber(rows,pdf,byPath){
+ const sets=new Map(Object.entries(byPath||{}).map(([path,list])=>[path,new Set(list.map(numberKey))])),lists=new Map(),elsewhere=new Map();
+ for(const [mark,p] of Object.entries(pdf)){if(!p.locations.every(l=>sets.has(l.path)))continue;const numbered=p.locations.filter(l=>sets.get(l.path).size);if(!numbered.length)continue;lists.set(mark,numbered);
+  const newest=numbered.reduce((a,b)=>String(b.modified||'')>String(a.modified||'')?b:a);
+  for(const k of sets.get(newest.path)){if(!elsewhere.has(k))elsewhere.set(k,new Map());elsewhere.get(k).set(mark,newest.path);}}
+ return rows.map(r=>{if(!r.controlNo)return null;const k=numberKey(r.controlNo),p=pdf[r.mark],numbered=lists.get(r.mark),out={};
+  const own=new Set((p?.locations||[]).map(l=>l.path)),others=[...elsewhere.get(k)||[]].filter(([m,path])=>markKey(m)!==markKey(r.mark)&&!own.has(path)).map(([m])=>m).sort();if(others.length)out.pdfIn=others;
+  if(numbered){const inIt=numbered.filter(l=>sets.get(l.path).has(k));
+   if(!inIt.length)out.pdfNo={status:'notinpdf',label:'Not in PDF',checker:'',paths:[]};
+   else if(inIt.length<numbered.length){const mine=p.locations.filter(l=>inIt.includes(l)||!sets.get(l.path).size),top=mine.reduce((best,l)=>drawingStages[l.status].rank>drawingStages[best].rank?l.status:best,mine[0].status);
+    out.pdfNo={status:top,label:drawingStages[top].label,checker:mine.map(l=>l.checker).filter(Boolean).pop()||'',paths:mine.map(l=>l.path)};}}
+  return out.pdfNo||out.pdfIn?out:null;});
 }
 // The PDF that tells who drew a mark: not a checker's copy (UKR Redmarks, Redmarks, "_OOZ" at the end); the earliest
 // stage first (Drawn, Ready, In USA, Job use; a folder that says no stage, such as "Sent to Tindall", last), then the

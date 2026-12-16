@@ -4,7 +4,7 @@ import {createPlanView} from './plan-view.js';
 import {withFolderStages} from './project-info-data.js';
 import {matchElementCategories,elementStage,elementReady,excelCategories} from './project-data.js';
 import {controlKey} from './element-files.js';
-import {usaChecked,filterByColumns,columnValues,activeRule,addTerm,sortRows,nextSort,folderLocations,isRedmark,categoryNav,extraHeaders,typeHeader,assignKey,treeGroups,modellersOf,modellersWithPdf,geometryExtras,submittalHeader,submittalList,rowsOfSubmittal,orderColumns,viewKey,controlGroups,submittalShort} from './element-columns.js';
+import {usaChecked,rowPdf,groupPdf,filterByColumns,columnValues,activeRule,addTerm,sortRows,nextSort,folderLocations,isRedmark,categoryNav,extraHeaders,typeHeader,assignKey,treeGroups,modellersOf,modellersWithPdf,geometryExtras,submittalHeader,submittalList,rowsOfSubmittal,orderColumns,viewKey,controlGroups,submittalShort} from './element-columns.js';
 import {moveInOrder} from './chat-order.js';
 import {pinLabel} from './pins.js';
 import {markCardHtml} from './mark-history.js';
@@ -117,7 +117,7 @@ export function createElementDialog({api,getMode,formatDate,onOpenChat,canMove=(
   if(excel)for(const r of [...reg.rows,...plateRows()])if(r.pdf)r.pdf.mark=r.mark;
   source.innerHTML=[data.available?`<span class="badge live">${data.sourceKind==='chatgpt-zoho-import'?'VERIFIED ZOHO SNAPSHOT':'ZOHO / READ ONLY'}</span><span>${data.items.length} Zoho elements · ${data.sourceKind==='chatgpt-zoho-import'?'Imported':'Updated'} ${formatDate(data.updatedAt)}</span>`:'<span class="badge">NO ZOHO DATA</span>',
    excel?`<span class="badge">EXCEL</span><span title="The Active Production file">${escape(reg.file.name)} · ${reg.rows.length} rows</span>${hasPlates?`<span title="The Active Plates file">· ${escape(reg.plates.file.name)} · ${plateRows().length} plates</span>`:''}${reg.schedule?`<span title="The Active Schedule file: its dates are in the Mark list, after Control No">· Dates: ${escape(reg.schedule.file.name)}</span>`:''}`:'<span class="muted">No Production Excel — add it in the project window for control numbers and mark history</span>',
-   excel?(drawings.available?`<span class="badge">PDF</span><span title="${escape(drawings.folder)}">${drawings.files} drawings in ~Production · read ${formatDate(drawings.scannedAt)}</span>`:`<span class="muted" title="${escape(drawings.reason)}">PDF folder not found</span>`):''].join('');
+   excel?(drawings.available?`<span class="badge">PDF</span><span title="${escape(drawings.folder)}">${drawings.files} drawings in ~Production · read ${formatDate(drawings.scannedAt)}</span>${drawings.byNumber?`<span title="The status of each control number comes from the numbers written in the PDF (PIDS)">· by control number${drawings.numbersPending?` (still reading ${drawings.numbersPending} PDFs, reopen in a minute)`:''}</span>`:''}`:`<span class="muted" title="${escape(drawings.reason)}">PDF folder not found</span>`):''].join('');
   let tab=initialCategory||!(data.available||excel)?'elements':'categories',selectedMetric=metric,query='',category=initialCategory,selected=new Set(cats.categories.map(item=>item.id)),grouped=false,limit=500,groupMode=['','mark','type','marks'].includes(view.group)?view.group:'',openGroups=new Set(),targets=[];grouped=groupMode==='mark';
   let planView=null; // the Plan tab, made when first opened
   if(search){query=search;tab='elements';}
@@ -171,7 +171,7 @@ export function createElementDialog({api,getMode,formatDate,onOpenChat,canMove=(
    return {categories:prodCats.categories.map(c=>c.name),fields,
     rows:cat=>reg.rows.filter(r=>!cat||(String(r.category||'').trim()||'—')===cat).map(r=>{const z=zohoByKey.get(keyOf(r.mark)),d=sch?.dates[controlKey(r.controlNo)]||{};
      const o={mark:r.mark,controlNo:r.controlNo,category:r.category||'',type:typeHead?r.extra?.[typeHead]||'':'',stage:z?elementStage(z).label:'Not in Zoho',qty:r.count??'',
-      date:d.date||'',submittal:sub?r.extra?.[sub]||'':'',pdf:r.pdf?.label||(drawings.available?'No PDF':'')};
+      date:d.date||'',submittal:sub?r.extra?.[sub]||'':'',pdf:rowPdf(r)?.label||(drawings.available?'No PDF':'')};
      for(const x of sch?.extras||[])o['sch:'+x.field]=d[x.field]||'';return o;})};};
   // Production tab, right side: one table per group of control numbers (FAB, SUE, SUW…), its categories and total, for
   // the submittal chosen above; the same counting as the main table. Shown when the Excel has two groups or more.
@@ -193,16 +193,17 @@ export function createElementDialog({api,getMode,formatDate,onOpenChat,canMove=(
    const rows=prodListRows();
    if(!grouped)return rows;
    const byMark=new Map();
-   for(const r of rows){const g=byMark.get(r.mark);if(!g){byMark.set(r.mark,{...r,controlNos:[...r.controlNos],dates:[...r.dates],keys:[...r.keys],histories:[...r.histories],pieces:1});continue;}
+   for(const r of rows){const g=byMark.get(r.mark);if(!g){byMark.set(r.mark,{...r,controlNos:[...r.controlNos],dates:[...r.dates],keys:[...r.keys],histories:[...r.histories],pieces:1,parts:[r],pdfIn:[...r.pdfIn]});continue;}
+    g.parts.push(r);for(const m of r.pdfIn)if(!g.pdfIn.includes(m))g.pdfIn.push(m);
     g.controlNos.push(...r.controlNos);g.dates.push(...r.dates);g.keys.push(...r.keys);g.pieces++;g.count=g.count==null||r.count==null?null:g.count+r.count;
     for(const h of r.histories)if(!g.histories.some(x=>x.join()===h.join()))g.histories.push(h);}
-   return [...byMark.values()].map(g=>({...g,count:g.count??g.pieces}));
+   return [...byMark.values()].map(g=>({...g,count:g.count??g.pieces,pdf:groupPdf(g.markPdf,g.parts)}));
   }
   // One row per control number of the Production Excel (the Mark list ungrouped; the Plan tab colours by these).
   // all: every row of the Excel, whatever submittal is chosen (the plan matches against all and dims what is filtered out).
   function prodListRows(all=false){
-   const rows=(all?(excel?reg.rows:[]):prodRows()).map(r=>({mark:r.mark,controlNos:r.controlNo?[r.controlNo]:[],dates:datesOf(r.controlNo?[r.controlNo]:[]),keys:[assignKey(r.mark,r.controlNo)],type:typeHead?r.extra?.[typeHead]||'':'',count:r.count,group:r.category,catId:'excel:'+(String(r.category||'').trim()||'—'),depth:r.depth,width:r.width,length:r.length,weight:r.weight,extra:r.extra||{},pdf:r.pdf,histories:r.history?.length?[r.history]:[],zoho:zohoByKey.get(keyOf(r.mark))||null}));
-   for(const x of rows)x.pdf=usaChecked(x.pdf,x.zoho);
+   const rows=(all?(excel?reg.rows:[]):prodRows()).map(r=>({mark:r.mark,controlNos:r.controlNo?[r.controlNo]:[],dates:datesOf(r.controlNo?[r.controlNo]:[]),keys:[assignKey(r.mark,r.controlNo)],type:typeHead?r.extra?.[typeHead]||'':'',count:r.count,group:r.category,catId:'excel:'+(String(r.category||'').trim()||'—'),depth:r.depth,width:r.width,length:r.length,weight:r.weight,extra:r.extra||{},pdf:rowPdf(r),markPdf:r.pdf,pdfIn:r.pdfIn||[],histories:r.history?.length?[r.history]:[],zoho:zohoByKey.get(keyOf(r.mark))||null}));
+   for(const x of rows){x.pdf=usaChecked(x.pdf,x.zoho);x.markPdf=usaChecked(x.markPdf,x.zoho);}
    return rows;
   }
   // Cells. Each column has its values (for the filters) and its HTML.
@@ -210,10 +211,10 @@ export function createElementDialog({api,getMode,formatDate,onOpenChat,canMove=(
   // Compact cells: one line per row. Zoho tasks, who ticked, who wrote a note and when are in the hint (hover).
   const stageHtml=z=>{if(!z)return '<span class="muted">Not in Zoho</span>';const stage=elementStage(z),tasks=z.steps.map(step=>`${step.name}: ${step.status}`).join('\n');
    return `<span class="stage-chip stage-${stage.key}" title="${escape(tasks||'No Zoho tasks')}">${escape(stage.label)}</span>`;};
-  const pdfHtml=p=>p?`<span class="stage-chip stage-${p.status==='usachecked'?'usacheck':pdfTint[p.status]||'none'}">${escape(p.label)}</span>${p.duplicate?' <span class="pdf-dup" title="PDFs of this mark lie in more than one folder at the same stage, or in two element folders">⚠ Duplicate</span>':''}`:`<span class="muted">${drawings.available?'No PDF':'—'}</span>`;
+  const pdfHtml=p=>p?`<span class="stage-chip stage-${p.status==='usachecked'?'usacheck':pdfTint[p.status]||'none'}${p.status==='notinpdf'?' not-in-pdf':''}"${p.status==='notinpdf'?' title="There is a PDF of this mark, but it does not list this control number"':''}>${escape(p.label)}</span>${p.of?` <small class="muted" title="${p.part} of the ${p.of} control numbers of this mark have this status">${p.part} of ${p.of}</small>`:''}${p.duplicate?' <span class="pdf-dup" title="PDFs of this mark lie in more than one folder at the same stage, or in two element folders">⚠ Duplicate</span>':''}`:`<span class="muted">${drawings.available?'No PDF':'—'}</span>`;
   // File location: only the folder of each PDF (Drawn, Redmarks…), once per folder; the folder with the freshest file is bold.
   // A folder opens its newest PDF; the hint shows the full path, the date and how many PDFs the folder has.
-  function locationHtml(p){const list=p?folderLocations(p.locations):[];if(!list.length)return `<span class="muted">${p?'Only redmarks':'—'}</span>`;
+  function locationHtml(p){const list=p?folderLocations(p.own||p.locations):[];if(!list.length)return `<span class="muted">${p?'Only redmarks':'—'}</span>`;
    return (mover?`<button type="button" class="cell-tool" data-move-mark="${escape(p.mark||'')}" title="Move the PDFs of this mark to another folder" aria-label="Move PDFs">⇄</button>`:'')+(openOverlay&&p.locations.length?`<button type="button" class="cell-tool" data-markup-mark="${escape(p.mark||'')}" title="Open the drawing, mark it up and send it to the chat with @someone" aria-label="Mark up the PDF">✎</button>`:'')+(openOverlay&&p.locations.length>1?`<button type="button" class="cell-tool" data-overlay-mark="${escape(p.mark||'')}" title="Lay two PDFs of this mark over each other" aria-label="Overlay PDFs">⧉</button>`:'')+list.map((f,i)=>`<a class="pdf-folder${i===0?' freshest':''}" href="${pdfHref(f.file)}" target="_blank" rel="noopener" title="${escape(f.file.path)}${f.file.modified?' · '+escape(formatDate(f.file.modified)):''}${f.count>1?` · ${f.count} PDFs in this folder`:''}">${escape(f.folder)}</a>`).join('');}
   // A date of the customer's schedule: the earliest one of the row (a grouped mark has several, +n more); ↻ when the
   // previous Schedule file had another date (the hint says which).
@@ -268,9 +269,9 @@ export function createElementDialog({api,getMode,formatDate,onOpenChat,canMove=(
    ...(excel?[]:[{key:'category',label:'Category',vals:r=>[r.zoho.category],html:r=>escape(r.zoho.category)},{key:'zohoStatus',label:'Zoho status',vals:r=>[r.zoho.status],html:r=>`<span class="source-status">${escape(r.zoho.status)}</span>`}]),
    zohoCol('drawn','Drawn','drawn','Drawn'),zohoCol('checkedUkr','Checked UKR','checkedUkr','Checked'),zohoCol('checkedUsa','Checked USA','checkedUsa','Checked'),zohoCol('jobUse','Submitted','jobUse','Submitted'),
    ...(excel?[
-    {key:'pdf',label:'PDF',sub:'~Production',vals:r=>r.pdf?[r.pdf.label,...(r.pdf.duplicate?['Duplicate']:[])]:[drawings.available?'No PDF':''],html:r=>pdfHtml(r.pdf)},
+    {key:'pdf',label:'PDF',sub:'~Production',vals:r=>[...(r.pdf?[r.pdf.label,...(r.pdf.duplicate?['Duplicate']:[])]:[drawings.available?'No PDF':'']),...(r.pdfIn?.length?['In PDF of another mark']:[])],html:r=>pdfHtml(r.pdf)+(r.pdfIn?.length?` <span class="pdf-dup" title="The PDF of ${escape(r.pdfIn.join(', '))} lists ${r.controlNos.length===1?'this control number':'a control number of this mark'}; in the Excel it belongs to ${escape(r.mark)}">⚠ In PDF of ${escape(r.pdfIn.join(', '))}</span>`:'')},
     {key:'checker',label:'Checker',vals:r=>[r.pdf?.checker],html:r=>cell(r.pdf?.checker)},
-    {key:'location',label:'File location',vals:r=>r.pdf?folderLocations(r.pdf.locations).map(f=>f.folder):[],html:r=>locationHtml(r.pdf),cls:'location-cell'},
+    {key:'location',label:'File location',vals:r=>r.pdf?folderLocations(r.pdf.own||r.pdf.locations).map(f=>f.folder):[],html:r=>locationHtml(r.pdf),cls:'location-cell'},
     {key:'history',label:'Mark history',vals:r=>r.histories.flat(),html:r=>r.histories.length?r.histories.map(h=>`<div>${h.map(escape).join(' → ')}</div>`).join(''):'<span class="muted">—</span>',cls:'mark-history'}]:[]),
    {key:'ovv',label:'OVV checked',vals:r=>[ovvOn(r)?'Yes':'No'],html:r=>tickHtml(r),cls:'tick-cell'},
    {key:'comments',label:'Comments',sub:'→ chat',vals:r=>(talk.comments[r.mark]||[]).map(c=>c.text),html:r=>commentsHtml(r.mark),cls:'talk',
@@ -314,7 +315,8 @@ export function createElementDialog({api,getMode,formatDate,onOpenChat,canMove=(
   const saveHidden=()=>{if(category===USER_FORMAT)view.user.hidden=[...hidden];else view.hidden=[...hidden];saveView();};
   const onHold=r=>(r.keys||[]).some(k=>flags[k]?.hold?.on);
   // The row colour follows the PDF column (the folders are where the status lives); Zoho's stage only without a PDF.
-  function stageTint(r){const p=r.pdf?pdfTint[r.pdf.status]||'none':'none';if(p!=='none')return p;return r.zoho?elementStage(r.zoho).key:'none';}
+  // A number that is not in the PDF of its mark, or a mark with only some of its numbers there, stays plain.
+  function stageTint(r){if(r.pdf?.status==='notinpdf'||r.pdf?.of)return 'none';const p=r.pdf?pdfTint[r.pdf.status]||'none':'none';if(p!=='none')return p;return r.zoho?elementStage(r.zoho).key:'none';}
   // On hold (the button of the row, or its PDF in an On hold folder) is red; otherwise the stage colour.
   function rowTint(r){return onHold(r)?'hold':stageTint(r);}
   // A group (type or mark) is coloured only when all its control numbers have the same status (or are all on hold);

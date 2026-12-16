@@ -190,7 +190,10 @@ ALTER TABLE timesheet_timers ADD COLUMN banked_ms INTEGER NOT NULL DEFAULT 0;`},
  // started with CEG ("YYYY-MM-DD", set by the administrator) for the anniversary in Team → Month.
  {id:34,name:'own-email-and-ceg-start',sql:()=>`
 ALTER TABLE people ADD COLUMN own_email TEXT;
-ALTER TABLE team_people ADD COLUMN start_date TEXT;`}
+ALTER TABLE team_people ADD COLUMN start_date TEXT;`},
+ // The control numbers read out of each drawing PDF (pdf-numbers.mjs); can be read again from the share at any time.
+ {id:35,name:'pdf-control-numbers',sql:()=>`
+CREATE TABLE IF NOT EXISTS pdf_numbers(code TEXT NOT NULL,path TEXT NOT NULL,size INTEGER NOT NULL DEFAULT 0,modified TEXT NOT NULL DEFAULT '',numbers_json TEXT NOT NULL,read_at TEXT NOT NULL,PRIMARY KEY(code,path));`}
 ];
 
 // Brings the database to the latest migration. Returns the ids that ran now.
@@ -212,5 +215,5 @@ export async function migrate(db){
  return ran;
 }
 // Tables in the order a full copy must follow; the copy tool and the checks use it.
-export const tables=['manual','auto','records','events','meta','catalog','comments','calendar_forecasts','team_assignments','team_people','team_timeoff','team_holidays','dialog_threads','dialog_messages','dialog_reads','dialog_notifications','person_notices','chat_channels','chat_messages','chat_reads','chat_tasks','chat_reactions','chat_files','chat_pinned','chat_members','element_notes','element_files','element_flags','element_assignments','project_sheets','sheet_cells','project_status_comments','project_category_status','drawing_seen','drawing_events','drawing_moves','people','auth_users','auth_sessions','access'];
+export const tables=['manual','auto','records','events','meta','catalog','comments','calendar_forecasts','team_assignments','team_people','team_timeoff','team_holidays','dialog_threads','dialog_messages','dialog_reads','dialog_notifications','person_notices','chat_channels','chat_messages','chat_reads','chat_tasks','chat_reactions','chat_files','chat_pinned','chat_members','element_notes','element_files','element_flags','element_assignments','project_sheets','sheet_cells','project_status_comments','project_category_status','drawing_seen','drawing_events','drawing_moves','pdf_numbers','people','auth_users','auth_sessions','access'];
 export const identityTables=['events','comments','team_assignments','team_timeoff','dialog_threads','dialog_messages','dialog_notifications','person_notices','chat_channels','chat_messages','chat_tasks','chat_files','element_files','project_sheets','drawing_moves','project_status_comments','drawing_events'];

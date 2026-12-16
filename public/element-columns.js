@@ -166,6 +166,18 @@ export function rowsOfSubmittal(rows,head,value){
  return (rows||[]).filter(r=>want.has(submittalOf(r,head)));
 }
 
+// The PDF status of one row: its control number's own where the PDFs were read (pdfNo, from the server), else its mark's.
+// locations stay all PDFs of the mark (move, mark up, overlay); own = only the folders of this control number.
+export function rowPdf(r){
+ if(!r?.pdf||!r.pdfNo)return r?.pdf||null;const {paths,...own}=r.pdfNo,want=new Set(paths);
+ return {...r.pdf,...own,...(own.status==='notinpdf'?{}:{own:r.pdf.locations.filter(l=>want.has(l.path))})};
+}
+// A grouped mark: the mark's own status, with how many of its control numbers have it (none when all do).
+export function groupPdf(pdf,rows){
+ if(!pdf||!rows.some(r=>r.pdf&&r.pdf.status!==pdf.status))return pdf;
+ return {...pdf,part:rows.filter(r=>r.pdf?.status===pdf.status).length,of:rows.length};
+}
+
 // USA checked: a PDF in the In USA folder whose element Zoho marks Checked USA (and not yet Job use) shows as "USA checked",
 // a step of its own between In USA and Job use.
 export function usaChecked(pdf,zoho){

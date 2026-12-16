@@ -2,6 +2,14 @@
 
 Newest first. Each entry says what changed for users, then technical notes.
 
+## 2026-12-16 — Mark list: PDF status by control number (26545 only, for now)
+- For 26545 Samsung FAB1 Extension the app reads the control numbers written in each drawing PDF (PIDS in the title block). Before, the file name alone decided, so every control number of C52-5500 showed "In USA" although its PDF covers seven.
+- The PDF column, the row colour, File location and the Plan now go by control number. A number its mark's PDFs do not list shows **Not in PDF**; grouped by mark the status says how many have it ("In USA 6 of 18").
+- **⚠ In PDF of C52-5500**: the newest PDF of another mark lists this number, while the Excel gives it to this mark. Filter the PDF column by "In PDF of another mark" to see them all.
+- A mark whose PDFs list no numbers stays as before, by file name. Categories, Tickets, Timesheet and Activity still count whole marks.
+- The PDFs are only read. The first reading takes a few minutes in the background; then only new and changed files are read.
+- Technical: `pdf-numbers.mjs` (PDF.js text in a worker thread), `statusByNumber` in `drawings.mjs`, migration 35 `pdf_numbers`, `numberProjects` in `server.mjs`.
+
 ## 2026-12-16 — Own e-mail, start date with CEG, anniversaries
 - Everyone can add their own e-mail: profile menu under your name → **My e-mail, birthday & time off**. It stays after the next sign-in; the administrator sees it in Users & access.
 - The administrator sets the day a person started with CEG: Team → Month → **Birthdays and start dates…** (all people in one list), or a click on a name. Others only see it.

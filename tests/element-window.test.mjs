@@ -52,7 +52,7 @@ test('element list: USA checked is its own step after In USA',async()=>{
  assert.match(css,/\.stage-chip\.stage-usacheck\{/,'USA checked has its own chip');
  assert.doesNotMatch(css,/tr\.stage-usacheck/,'its row keeps the In USA colour');
  const js=readFileSync(new URL('../public/elements.js',import.meta.url),'utf8');
- assert.match(js,/function stageTint\(r\)\{const p=r\.pdf/,'the row colour follows the PDF column first');
+ assert.match(js,/function stageTint\(r\)\{if\(r\.pdf\?\.status===.notinpdf.\|\|r\.pdf\?\.of\)return .none.;const p=r\.pdf/,'the row colour follows the PDF column first');
 });
 
 test('chat list: Tasks and Issues of a project show no red count (it read as a notification); the open count is in the hint', async()=>{
