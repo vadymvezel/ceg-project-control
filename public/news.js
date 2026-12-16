@@ -4,12 +4,17 @@ const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
 const kyivDay=iso=>new Date(iso).toLocaleDateString('en-CA',{timeZone:'Europe/Kyiv'});
 const initials=name=>String(name||'?').split(/\s+/).filter(Boolean).slice(0,2).map(w=>w[0]).join('').toUpperCase()||'?';
 const periods=[['today','Today',1],['7d','7 days',7],['30d','30 days',30]];
+// The calendar day before a day (YYYY-MM-DD).
+export const dayBefore=day=>new Date(Date.parse(day+'T00:00:00Z')-86400000).toISOString().slice(0,10);
 
 // Groups the events: project → construction → saved (new, updated) and checked. Pure, for the tests too.
-export function groupActivity(events,{project='all',category='all',kind='all',today=null}={}){
+export function groupActivity(events,{project='all',category='all',kind='all',today=null,yesterday=null}={}){
+ const fits=e=>(category==='all'||(e.category||'Other')===category)&&(kind==='all'||e.kind==='checked'||e.kind===kind);
  let list=events.filter(e=>!today||kyivDay(e.at)===today);
  const inProject=list.filter(e=>project==='all'||e.code===project);
- const shown=inProject.filter(e=>(category==='all'||(e.category||'Other')===category)&&(kind==='all'||e.kind==='checked'||e.kind===kind));
+ const shown=inProject.filter(fits);
+ // How many of each were added the day before, with the same project and filters, whatever the period shown.
+ const before=yesterday?events.filter(e=>(project==='all'||e.code===project)&&fits(e)&&kyivDay(e.at)===yesterday):[];
  const projects=[];
  for(const e of shown){let p=projects.find(x=>x.code===e.code);if(!p)projects.push(p={code:e.code,name:e.project,cats:[]});
   let c=p.cats.find(x=>x.name===e.category);if(!c)p.cats.push(c={name:e.category||'Other',saved:[],checked:[]});
@@ -18,14 +23,16 @@ export function groupActivity(events,{project='all',category='all',kind='all',to
  const people=new Map();for(const e of shown)if(e.who)people.set(e.who,(people.get(e.who)||0)+1);
  const count=(xs,k)=>xs.filter(e=>e.kind===k).length;
  return {projects,categories:[...new Set(inProject.map(e=>e.category||'Other'))].sort().map(name=>({name,n:inProject.filter(e=>(e.category||'Other')===name).length})),
-  totals:{new:count(shown,'new'),updated:count(shown,'updated'),checked:count(shown,'checked')},leaders:[...people].sort((a,b)=>b[1]-a[1]).slice(0,4),perProject:code=>list.filter(e=>code==='all'||e.code===code).length,events:list};
+  totals:{new:count(shown,'new'),updated:count(shown,'updated'),checked:count(shown,'checked')},
+  before:{new:count(before,'new'),updated:count(before,'updated'),checked:count(before,'checked')},leaders:[...people].sort((a,b)=>b[1]-a[1]).slice(0,4),perProject:code=>list.filter(e=>code==='all'||e.code===code).length,events:list};
 }
 
 export function createNewsPanel({api,root,toast,formatDate}){
  const state={period:'7d',project:'all',category:'all',kind:'all'};let data=null,loading=false;
  async function load(){
   if(loading)return;loading=true;if(!data)root.innerHTML='<div class="nw-empty">Looking at the PDF folders…</div>';
-  try{data=await api('/api/activity?days='+(periods.find(p=>p[0]===state.period)?.[2]||7));draw();}
+  // At least 2 days, so that the whole of yesterday is there for the + of each figure.
+  try{data=await api('/api/activity?days='+Math.max(2,periods.find(p=>p[0]===state.period)?.[2]||7));draw();}
   catch(e){root.innerHTML=`<div class="nw-empty">${esc(e.message)}</div>`;toast?.(e.message);}finally{loading=false;}
  }
  const row=(e,saved)=>`<div class="nw-row"><a class="nw-mark" href="/api/element-files/pdf?code=${encodeURIComponent(e.code)}&amp;path=${encodeURIComponent(e.path)}&amp;mode=live" target="_blank" rel="noopener" title="Open the PDF">${esc(e.mark)}</a>
@@ -33,8 +40,9 @@ export function createNewsPanel({api,root,toast,formatDate}){
   <span class="nw-who"><span class="nw-ini ${saved?'':'chk'}" aria-hidden="true">${esc(initials(e.who||e.checker))}</span>${e.who?esc(e.who):`<span class="nw-muted">${esc(e.checker||'Not known')}</span>`}</span>
   <time datetime="${esc(e.at)}">${esc(formatDate(e.at))}</time></div>`;
  function draw(){
-  const today=state.period==='today'?kyivDay(new Date().toISOString()):null;
-  const g=groupActivity(data.events,{...state,today});
+  const now=kyivDay(new Date().toISOString()),yesterday=dayBefore(now),today=state.period==='today'?now:null;
+  const g=groupActivity(data.events,{...state,today,yesterday});
+  const plus=n=>`<small class="nw-plus${n?'':' none'}" title="Added yesterday, ${yesterday.split('-').reverse().join('.')}">+${n} yesterday</small>`;
   const known=new Map(data.projects.map(p=>[p.code,p.name]));for(const e of data.events)if(!known.has(e.code))known.set(e.code,e.project);
   const btn=(attr,value,on,html,cls)=>`<button type="button" class="${cls}" data-${attr}="${esc(value)}" aria-pressed="${on}">${html}</button>`;
   const since=Object.entries(data.baselines||{}).filter(([,at])=>at).map(([code,at])=>`${code} since ${formatDate(at)}`).join(' · ');
@@ -43,7 +51,7 @@ export function createNewsPanel({api,root,toast,formatDate}){
    <div class="nw-seg" role="group" aria-label="Period">${periods.map(([id,l])=>btn('nw-period',id,state.period===id,l,'')).join('')}</div></div>
    <div class="nw-bar"><span class="nw-kicker">Production</span>${[{name:'all',n:g.categories.reduce((s,c)=>s+c.n,0)},...g.categories].map(c=>btn('nw-cat',c.name,state.category===c.name,`${c.name==='all'?'All':esc(c.name)} <span>${c.n}</span>`,'nw-pill')).join('')}
     <div class="nw-seg light" role="group" aria-label="Drawings">${[['all','All'],['new','New'],['updated','Updated']].map(([id,l])=>btn('nw-kind',id,state.kind===id,l,'')).join('')}</div></div>
-   <div class="nw-stats"><article><label>New drawings</label><strong class="new">${g.totals.new}</strong></article><article><label>Updated</label><strong class="upd">${g.totals.updated}</strong></article><article><label>Checked · UKR</label><strong class="chk">${g.totals.checked}</strong></article>
+   <div class="nw-stats"><article><label>New drawings</label><strong class="new">${g.totals.new}</strong>${plus(g.before.new)}</article><article><label>Updated</label><strong class="upd">${g.totals.updated}</strong>${plus(g.before.updated)}</article><article><label>Checked · UKR</label><strong class="chk">${g.totals.checked}</strong>${plus(g.before.checked)}</article>
     <article class="wide"><label>Most active</label><div>${g.leaders.map(([n,k])=>`<span><span class="nw-ini" aria-hidden="true">${esc(initials(n))}</span>${esc(n)} <b>${k}</b></span>`).join('')||'<span class="nw-muted">Nobody yet</span>'}</div></article></div>
    ${g.projects.map(p=>`<section class="nw-project"><header><h2>${esc(p.code)} <span>${esc(p.name)}</span></h2><p><span class="s">${p.cats.reduce((n,c)=>n+c.saved.length,0)} saved</span><span class="c">${p.cats.reduce((n,c)=>n+c.checked.length,0)} checked</span><span>${p.cats.length} construction${p.cats.length===1?'':'s'}</span></p></header>
     ${p.cats.map(c=>`<div class="nw-cat"><div class="nw-cat-name"><b>${esc(c.name)}</b><small>${c.saved.length} saved · ${c.checked.length} checked</small></div>

@@ -2,6 +2,10 @@
 
 Newest first. Each entry says what changed for users, then technical notes.
 
+## 2026-12-16 — Activity: what yesterday added
+- New drawings, Updated and Checked · UKR show next to the total how many were added the day before ("+12 yesterday"), for the chosen project, construction and New / Updated filter. It is the calendar day in Kyiv time, whatever period is shown.
+- Technical: `groupActivity({yesterday})` returns `before` in `public/news.js`; the tab asks for at least 2 days.
+
 ## 2026-12-15 — Element list: Mix Design from the customer's schedule
 - When the Schedule Excel (Samsung "Shop Card Schedule by PID") has a **Mix Design** column, the element list shows it beside Location and Product Code, marked *Customer*: filter, sort and group by it like any column. It can also be chosen in **Fill from Production**. A grouped mark lists its different mixes.
 - A schedule without that column looks as before. To see the mixes, add the new Schedule Excel to the project; the dates stay the same.

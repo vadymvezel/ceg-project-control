@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import {newStore} from './fixtures.mjs';
 import {diffDrawings,drawersByMark,createActivity,plateChecks} from '../activity.mjs';
 import {tabOf,tabs} from '../access.mjs';
-import {groupActivity} from '../public/news.js';
+import {groupActivity,dayBefore} from '../public/news.js';
 
 const f=(path,mark,status,size=100,modified='2026-12-01T10:00:00.000Z',extra={})=>({path,mark,category:'WALL',status,size,modified,checker:'',...extra});
 
@@ -63,6 +63,18 @@ test('grouping by project and construction; the tab is closable',()=>{
  assert.equal(groupActivity(ev,{project:'26535',kind:'new'}).totals.updated,0);
  assert.equal(groupActivity(ev,{today:'2026-12-06'}).events.length,1);
  assert.equal(tabOf('GET','/api/activity'),'news');assert.ok(tabs.some(t=>t[0]==='news'));
+});
+
+test('each figure says how many were added the day before, with the same filters and for any period',()=>{
+ const e=(code,category,kind,at)=>({code,project:code,mark:'M',category,kind,at,who:''});
+ const ev=[e('1','WALL','new','2026-12-15T10:00:00Z'),e('1','WALL','new','2026-12-15T21:30:00Z'),e('1','WALL','new','2026-12-15T22:30:00Z'), // 00:30 of the 16th in Kyiv
+  e('1','TEE','updated','2026-12-15T09:00:00Z'),e('2','WALL','checked','2026-12-15T09:00:00Z'),e('2','WALL','new','2026-12-13T09:00:00Z')];
+ const before=o=>groupActivity(ev,{yesterday:'2026-12-15',...o}).before;
+ assert.deepEqual(before(),{new:2,updated:1,checked:1});
+ assert.deepEqual(before({today:'2026-12-16'}),{new:2,updated:1,checked:1},'also when only today is shown');
+ assert.deepEqual(before({project:'1',category:'WALL'}),{new:2,updated:0,checked:0});
+ assert.deepEqual(before({kind:'new'}),{new:2,updated:0,checked:1});
+ assert.equal(dayBefore('2026-03-01'),'2026-02-28');assert.equal(dayBefore('2027-01-01'),'2026-12-31');
 });
 
 test('the plates folder: any file new or changed is an event with who saved it; the first look only remembers',async()=>{
