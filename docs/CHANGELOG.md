@@ -2,6 +2,11 @@
 
 Newest first. Each entry says what changed for users, then technical notes.
 
+## 2026-12-17 — Chat: each project has its own icon colour
+- The folder icon in the header of a project chat has the **colour of its project**, the same in every channel of it, so two projects open side by side are not mixed up.
+- The tone says the part of the work: **Erection** light, **Production** (and the channels inside it) deep, the project's own channel in between. Works in the light, hybrid and dark themes. Direct messages, groups and the company chat stay as they were.
+- Technical: `projectHue` and `chatPart` in `public/chat-colors.js`; the hue is set in code, the tones are in `public/studio.css`. Tests in `tests/chat-colors.test.mjs`.
+
 ## 2026-12-17 — Calendar: why a project is on hold
 - Under the orange hold line a ⏸ label says **which HOLD it is and why**, from the day it started. Point at it for the full text, who wrote it and when; click it to open the notes.
 - The project's own hold is shown once, on its first row; the hold of one package (Foundation, Masters…) on the row of that package. A hold that is over keeps only the ⏸ icon, if a reason was written.

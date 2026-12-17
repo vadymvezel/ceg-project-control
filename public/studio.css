@@ -682,3 +682,8 @@ html[data-theme="dark"] .chat .m-bubble p .dlg-mention,html[data-theme="dark"] .
 /* The element window's head is light (dark in the dark theme). */
 #popElements{border-color:#cdd9e7;color:#2f527d}#popElements:hover{background:#eef4fa}
 html[data-theme="dark"] #popElements{border-color:#345971;color:#cfe6f6}html[data-theme="dark"] #popElements:hover{background:#1C4865}
+/* The icon of a project chat: the hue is the project (set in code, chat-colors.js), the tone the part: Erection light, Production deep. */
+.chat-pane .chat-head[data-part] .pane-icon.proj{background:oklch(.60 .13 var(--project-hue));color:#fff}
+.chat-pane .chat-head[data-part="erection"] .pane-icon.proj{background:oklch(.80 .11 var(--project-hue));color:oklch(.27 .06 var(--project-hue))}
+.chat-pane .chat-head[data-part="production"] .pane-icon.proj{background:oklch(.45 .12 var(--project-hue))}
+.chat-pane .chat-head[data-part] button.pane-icon:hover{box-shadow:0 0 0 2px oklch(.70 .14 var(--project-hue))}
