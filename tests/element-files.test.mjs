@@ -445,3 +445,19 @@ test('Sources: Production and Schedule Excel buttons are only for the administra
  assert.match(el,/admin=!!readFile&&isAdmin\(\),addProduction=admin\?addExcel\('production'/);assert.match(el,/addSchedule=admin\?addExcel\('schedule'/);assert.match(el,/addPlates=chatPeople\?\.addPlates&&readFile\?/);
  assert.match(app,/isAdmin:\(\)=>!data\?\.user\|\|data\.user\.role==='Admin'/);assert.match(el,/isAdmin=\(\)=>false/,'without the option nobody sees them');
 });
+
+test('Project overview: the counts by PDF of a project with a Production Excel are kept, also while the share is away',async()=>{
+ const {mkdtempSync,mkdirSync,writeFileSync,rmSync}=await import('node:fs'),{tmpdir}=await import('node:os'),{join}=await import('node:path');
+ const root=mkdtempSync(join(tmpdir(),'ceg-ov-')),s=await newStore();
+ try{const [code,other]=(await s.catalog('live')).map(p=>p[0]),prod=join(root,code+' Test','~Production','1-Walls');
+  const put=(folder,name)=>{mkdirSync(join(prod,folder),{recursive:true});writeFileSync(join(prod,folder,name),'x');};
+  put('Drawn','W-1.pdf');put('UKR Redmarks','W-2.pdf');put('Job use','W-3.pdf');
+  const rows=['W-1','W-1','W-2','W-3','W-4'].map((mark,i)=>({mark,controlNo:String(i+1),category:'WALL',extra:{}}));
+  await s.db.run('INSERT INTO element_files(code,kind,name,size,sha256,data,rows_json,row_count,columns_json,summary_json,sheet,status,uploaded_by,uploaded_at,version) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',code,'production','P.xlsx',1,'x','',JSON.stringify(rows),5,'[]','{}','','active','OVV','2026-12-17T08:00:00Z',1);
+  const make=dir=>createElementFiles(s,{projectsRoot:dir,owners:async()=>({})}),files=make(root);
+  assert.deepEqual(await files.pdfCounts(),{});await files.register('live',code);await files.register('live',other);
+  const want={[code]:{total:4,drawn:3,checked:2,jobUse:1}};assert.deepEqual(await files.pdfCounts(),want,'a project without an Excel stays on Zoho');
+  const away=make(join(root,'nowhere'));await away.register('live',code);assert.deepEqual(await away.pdfCounts(),want,'the last numbers stay');
+  await s.db.run("UPDATE element_files SET status='inactive'");await files.register('live',code);assert.deepEqual(await files.pdfCounts(),{},'no Excel any more: back to Zoho');
+ }finally{await s.db.close();rmSync(root,{recursive:true,force:true});}
+});

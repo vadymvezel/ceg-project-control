@@ -2,6 +2,13 @@
 
 Newest first. Each entry says what changed for users, then technical notes.
 
+## 2026-12-17 — Drawn, Checked and Submitted by PDF
+- **Project overview** counts Drawn, Checked and Submitted by the PDF folders in `~Production`, not by Zoho, for every project with a Production Excel; the total is then the marks of that Excel. Zoho was often behind (26535: Zoho said 7 drawn, the folders 123). The "all projects" card and the CSV export use the same numbers.
+- The project window and the element window count the same way, so the numbers agree. Before, they took whichever of Zoho and the PDF was further. The Zoho columns of the Mark list still show Zoho.
+- Projects **without** a Production Excel stay on Zoho: finished ones have few PDFs left in their folders (26537 would show 4 of 70). Hover over a number to see where it comes from; add the Production Excel to switch a project to PDF.
+- Checked = a PDF in UKR Redmarks or further; Submitted = in Job use. The numbers are refreshed at least every 10 minutes.
+- Technical: `pdfTickets` in `public/project-info-data.js`, `pdfCounts` in `element-files.mjs` (meta `overview.pdf.<code>`), `auto.tickets.source` in `GET /api/state`. Tests in `tests/project-info.test.mjs` and `tests/element-files.test.mjs`.
+
 ## 2026-12-17 — Plates: status from the Revit CSV
 - **Checked**, **Job use** and **Version** of the plates now come by themselves from the newest CSV in `X_COUNT\PLATES` of the project folder (such as `PLATES VERSION EXPORT.csv`). Export it from Revit again and it is there when the Plates tab is opened; an open Plates list shows it by itself within a minute (it waits while you type or have a small window open). Works in every project that has this folder.
 - The Plates Excel gives the types; the **Qty** column is gone from the Plates tab (the Mark list keeps it). A plate the CSV does not have keeps what the Excel says. Marks that are only in the CSV are in the list too, in the category **Only in Revit CSV**, without a type.

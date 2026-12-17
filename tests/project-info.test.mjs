@@ -95,10 +95,10 @@ test('category status follows the drawings: In progress, Drawn, Checking, Checke
  for(const k of ['drawn','checking','checked','job_use'])assert.equal(validateCategoryStatus({category:'TEE',status:k}).status,k);
 });
 
-test('Production counts: a checked mark is also drawn; PDF folders count as well as Zoho',()=>{
+test('Production counts: a checked mark is also drawn; with the PDF folders only the PDFs count, else Zoho',()=>{
  const items=[{name:'T-1',drawn:false,checkedUkr:true,checkedUsa:false},{name:'T-2',drawn:true,checkedUkr:false,checkedUsa:false},{name:'T-3',drawn:false,checkedUkr:false,checkedUsa:false},{name:'T-4',drawn:false,checkedUkr:false,checkedUsa:false},{name:'T-5',drawn:false,checkedUkr:false,checkedUsa:false}];
  const stage={'T-3':'inusa','T-4':'ukr','T-5':'jobuse'};
- assert.deepEqual(categoryCounts(items,m=>stage[m]||'',true),{drawn:5,checkedUkr:4,checkedUsa:2,ju:1});
+ assert.deepEqual(categoryCounts(items,m=>stage[m]||'',true),{drawn:3,checkedUkr:3,checkedUsa:2,ju:1},'what Zoho says of T-1 and T-2 does not count');
  assert.deepEqual(categoryCounts(items),{drawn:2,checkedUkr:1,checkedUsa:0,ju:null},'Zoho only: still cumulative');
  const noZoho=items.map(i=>({name:i.name,drawn:null,checkedUkr:null,checkedUsa:null}));
  assert.deepEqual(categoryCounts(noZoho,m=>stage[m]||'',true),{drawn:3,checkedUkr:3,checkedUsa:2,ju:1},'PDF folders alone');
@@ -144,16 +144,17 @@ test('the Production table is sorted by status unless someone picks another colu
  assert.match(src,/CAT_SORT_DEFAULT=\{by:'status',dir:1\}/);
 });
 
-test('the element window counts a mark as far as Zoho or its PDF folder says, like the project window',async()=>{
- const {withFolderStages,categoryCounts}=await import('../public/project-info-data.js');
+test('the element window counts a mark as far as its PDF folder says, like the project window and Project overview',async()=>{
+ const {withFolderStages,categoryCounts,pdfTickets}=await import('../public/project-info-data.js');
  const items=[{name:'T-001',drawn:false,checkedUkr:false,checkedUsa:false,jobUse:false},{name:'T-002',drawn:true,checkedUkr:false,checkedUsa:false,jobUse:false},
   {name:'W-1',drawn:false,checkedUkr:false,checkedUsa:false,jobUse:false},{name:'W-2',drawn:false,checkedUkr:false,checkedUsa:false,jobUse:false}];
  const rows=[{mark:'T-001',pdf:{status:'drawn'}},{mark:'T-001',pdf:{status:'ready'}},{mark:'w-1',pdf:{status:'jobuse'}},{mark:'W-2',pdf:null}];
  const out=withFolderStages(items,rows),by=Object.fromEntries(out.map(i=>[i.name,i]));
  assert.deepEqual([by['T-001'].drawn,by['T-001'].checkedUkr,by['T-001'].checkedUsa],[true,true,false],'the furthest folder of the mark (Ready) wins');
- assert.equal(by['T-002'].drawn,true,'Zoho alone still counts');
+ assert.equal(by['T-002'].drawn,false,'Zoho alone does not count');
  assert.deepEqual([by['W-1'].checkedUsa,by['W-1'].jobUse],[true,true]);assert.equal(by['W-2'].drawn,false);
  assert.equal(items[0].drawn,false,'the Zoho items are not changed');
  const stage={'T-001':'ready','W-1':'jobuse'};const n=categoryCounts(items,m=>stage[m]||'',true);
  assert.equal(out.filter(i=>i.drawn).length,n.drawn);assert.equal(out.filter(i=>i.checkedUkr).length,n.checkedUkr);assert.equal(out.filter(i=>i.jobUse).length,n.ju);
+ assert.deepEqual(pdfTickets(rows),{total:3,drawn:2,checked:2,jobUse:1},'one per mark');assert.equal(pdfTickets([]),null);
 });

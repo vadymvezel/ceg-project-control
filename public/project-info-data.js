@@ -1,4 +1,5 @@
 // Rules and figures of the project information window (B+), shared by the server and the browser.
+import {excelCategories} from './project-data.js';
 
 // Status of a Production category of a project. The steps in order (In progress … Job use are also set automatically
 // from Zoho and the PDF folders), then Hold (CEG) = held by us and Hold (A/E) = waiting for the architect or engineer.
@@ -6,7 +7,8 @@ export const categoryStatuses=[['not_started','Not started'],['in_progress','In 
 export const categoryStatusLabel=key=>(categoryStatuses.find(s=>s[0]===key)||categoryStatuses[0])[1];
 const stepRank={not_started:0,in_progress:1,drawn:2,checking:3,checked:4,job_use:5};
 // Drawn / Checked UKR / Checked USA / JU of one category, counted as "at least this far": a mark checked in UKR is
-// also drawn. A mark counts when Zoho says so or its PDF is in a folder that far along (~Production): Drawn and later
+// also drawn. With the PDF folders read (~Production) only the PDFs count, not Zoho (17 Dec 2026: Zoho was often behind); without
+// them, Zoho. A mark counts when its PDF is in a folder that far along: Drawn and later
 // = drawn; UKR Redmarks, Ready and later = checked UKR; USA Redmarks, In USA, Job use = checked USA; Job use = JU.
 // items: [{name, drawn, checkedUkr, checkedUsa}] (Zoho flags, null when Zoho is not connected); stageOf(mark) → the
 // PDF stage key or ''. A column is null (shown "—") only when neither Zoho nor the PDF folders know anything.
@@ -15,9 +17,9 @@ export function categoryCounts(items,stageOf=()=>'',pdfKnown=false){
  const zoho=!items.some(i=>i.drawn==null);if(!zoho&&!pdfKnown)return {drawn:null,checkedUkr:null,checkedUsa:null,ju:null};
  const rank=i=>stageRank[stageOf(i.name)]||0,n=test=>items.filter(test).length;
  return {
-  drawn:n(i=>i.drawn||i.checkedUkr||i.checkedUsa||rank(i)>=1),
-  checkedUkr:n(i=>i.checkedUkr||i.checkedUsa||rank(i)>=2),
-  checkedUsa:n(i=>i.checkedUsa||rank(i)>=4),
+  drawn:n(i=>pdfKnown?rank(i)>=1:i.drawn||i.checkedUkr||i.checkedUsa),
+  checkedUkr:n(i=>pdfKnown?rank(i)>=2:i.checkedUkr||i.checkedUsa),
+  checkedUsa:n(i=>pdfKnown?rank(i)>=4:i.checkedUsa),
   ju:pdfKnown?n(i=>rank(i)>=6):null
  };
 }
@@ -107,11 +109,17 @@ export function hoursTimeline({actual,plan=new Map(),today,deadline=null,paceDay
   daysVsDeadline:finish!=null&&dl!=null?finish-dl:null};
 }
 // The element window's By category and list filters count like the project window: a mark is drawn / checked /
-// submitted when Zoho or its furthest PDF folder says so (Zoho drawing subtasks are often left open).
+// submitted when its furthest PDF folder says so (used only where the PDF folders are read).
 // rows = the Production Excel rows with their pdf; items = excelCategories(...).items. Returns new items.
 export function withFolderStages(items,rows){
  const key=v=>String(v||'').toUpperCase().replace(/[^A-Z0-9А-ЯІЇЄҐ]+/g,''),best=new Map();
  for(const r of rows||[]){const k=key(r.mark),rk=stageRank[r.pdf?.status]||0;if(rk>(best.get(k)||0))best.set(k,rk);}
- return (items||[]).map(i=>{const rk=best.get(key(i.name))||0,usa=!!i.checkedUsa||rk>=4,ukr=!!i.checkedUkr||usa||rk>=2;
-  return {...i,drawn:!!i.drawn||ukr||rk>=1,checkedUkr:ukr,checked:ukr,checkedUsa:usa,jobUse:!!i.jobUse||rk>=6};});
+ return (items||[]).map(i=>{const rk=best.get(key(i.name))||0,usa=rk>=4,ukr=rk>=2;
+  return {...i,drawn:rk>=1,checkedUkr:ukr,checked:ukr,checkedUsa:usa,jobUse:rk>=6};});
+}
+// Drawn / Checked / Submitted of a whole project by its PDFs, for Project overview and the cards of the project window:
+// rows = the Production Excel rows with their pdf. null without marks.
+export function pdfTickets(rows){
+ const items=withFolderStages(excelCategories(rows,[],false).items,rows),n=k=>items.filter(i=>i[k]).length;
+ return items.length?{total:items.length,drawn:n('drawn'),checked:n('checked'),jobUse:n('jobUse')}:null;
 }

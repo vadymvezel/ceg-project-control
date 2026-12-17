@@ -178,13 +178,13 @@ function ticketKpi(ps){
  const sum=key=>{const v=ps.map(p=>p.auto.tickets?.[key]).filter(x=>Number.isFinite(x));return v.length?v.reduce((a,x)=>a+x,0):null;};
  const total=sum('total'),fmtN=x=>x==null?'—':x.toLocaleString('en-GB'),pct=x=>x==null||!total?'':`<small>${Math.round(x/total*100)}%</small>`;
  const cell=(cls,label,x,share=true)=>`<div class="tk ${cls}"><strong>${fmtN(x)}</strong><span>${label}${share?' '+pct(x):''}</span></div>`;
- return `<article class="kpi kpi-tickets" title="Unique root elements across all projects"><label>Production tickets · all projects</label><div class="tk-grid">${cell('t-drawn','Drawn',sum('drawn'))}${cell('t-checked','Checked',sum('checked'))}${cell('t-jobUse','Submitted',sum('jobUse'))}${cell('t-total','Total',total,false)}</div></article>`;
+ return `<article class="kpi kpi-tickets" title="Marks of all projects: by the PDF folders where there is a Production Excel, else from Zoho"><label>Production tickets · all projects</label><div class="tk-grid">${cell('t-drawn','Drawn',sum('drawn'))}${cell('t-checked','Checked',sum('checked'))}${cell('t-jobUse','Submitted',sum('jobUse'))}${cell('t-total','Total',total,false)}</div></article>`;
 }
 // Production tickets as three stacked rows in stage order: drawn → checked → submitted.
 function ticketLines(p){
  const t=p.auto.tickets;if(!t||t.total==null)return '<span class="muted">—</span>';
- return `<div class="tlines">${[['drawn','Drawn'],['checked','Checked'],['jobUse','Submitted']].map(([k,l])=>{const v=t[k],pct=t.total?Math.min(100,(v||0)/t.total*100):0;
-  return `<button type="button" class="tline t-${k}" data-elements-code="${p.code}" data-elements-metric="${k}" title="${l}: ${v??'—'} of ${t.total}${v==null?'':' · '+(t.total-v)+' remaining'} · open by category" aria-label="${l} ${v??'unknown'} of ${t.total}: ${esc(p.name)}"><span class="tl-label">${l}</span><b class="tl-val">${v??'—'}<small>/${t.total}</small></b><span class="tl-bar"><i data-w="${pct.toFixed(1)}"></i></span></button>`;}).join('')}</div>`;
+ return `<div class="tlines">${[['drawn','Drawn'],['checked','Checked'],['jobUse','Submitted']].map(([k,l])=>{const v=t[k],from=t.source==='pdf'?'by the PDF folders':'from Zoho',pct=t.total?Math.min(100,(v||0)/t.total*100):0;
+  return `<button type="button" class="tline t-${k}" data-elements-code="${p.code}" data-elements-metric="${k}" title="${l}: ${v??'—'} of ${t.total}${v==null?'':' · '+(t.total-v)+' remaining'} · ${from} · open by category" aria-label="${l} ${v??'unknown'} of ${t.total}: ${esc(p.name)}"><span class="tl-label">${l}</span><b class="tl-val">${v??'—'}<small>/${t.total}</small></b><span class="tl-bar"><i data-w="${pct.toFixed(1)}"></i></span></button>`;}).join('')}</div>`;
 }
 function compactRows(ps){
  $('#thead').innerHTML='<tr><th>PROJECT</th><th>STATUS</th><th>PACKAGES & SUBMISSIONS</th><th>HOURS</th><th>PEOPLE</th><th>PRODUCTION</th><th>TICKETS</th><th>LAST NOTE</th></tr>';

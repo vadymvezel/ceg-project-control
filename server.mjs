@@ -70,9 +70,10 @@ const activity=createActivity({store,elementFiles,catalog:()=>store.catalog('liv
   personByHandle:async h=>(await people.byHandle(h).catch(()=>null))?.id||null,
   personByLogin:async l=>(await people.byHandle(String(l).split('\\').pop()).catch(()=>null))?.id||null})});
 if(!process.env.CEG_NO_ACTIVITY_SCAN)activity.start();
-async function projects(mode){const cfg=settings(),out=[];for(const [code,name] of await store.catalog(mode)){
+// Drawn / Checked / Submitted: by the PDF folders where the project has a Production Excel (element-files.mjs), else Zoho's.
+async function projects(mode){const cfg=settings(),out=[],byPdf=await elementFiles.pdfCounts();for(const [code,name] of await store.catalog(mode)){
  const m=await store.manual(mode,code),raw=await store.catalogData(code),cached=await store.auto(code);
- out.push({code,name,auto:{client:raw.client_company?.name||null,start:raw.start_date||null,team:cfg.projects[code]?.team||raw.manualProject?.team||null,...cached},manual:m,manualProject:raw.manualProject||null,lastComment:await store.latestComment(mode,code)});
+ out.push({code,name,auto:{client:raw.client_company?.name||null,start:raw.start_date||null,team:cfg.projects[code]?.team||raw.manualProject?.team||null,...cached,...(byPdf[code]?{tickets:{...cached.tickets,...byPdf[code],source:'pdf'}}:{})},manual:m,manualProject:raw.manualProject||null,lastComment:await store.latestComment(mode,code)});
  }return out;}
 const knownProject=async(mode,code)=>{const p=(await store.catalog(mode)).find(p=>p[0]===code);if(!p)throw new Error('Unknown project');return p;};
 async function manualHistory(code){

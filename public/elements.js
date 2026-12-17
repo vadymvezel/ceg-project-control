@@ -109,7 +109,7 @@ export function createElementDialog({api,getMode,formatDate,onOpenChat,canMove=(
   const plateRows=()=>reg?.plates?.rows||[],hasPlates=excel&&plateRows().length>0;
   const plateCats=hasPlates?excelCategories(plateRows(),data.items,data.available):{categories:[],items:[]};
   let kind='production',cats=prodCats;
-  // With the PDF folders read, a mark counts as far as Zoho or its PDF folder says, as in the project window.
+  // With the PDF folders read, a mark counts as far as its PDF folder says, as in Project overview and the project window.
   const folderStages=excel&&!!reg.drawings?.available;if(folderStages){prodCats.items=withFolderStages(prodCats.items,reg.rows);if(hasPlates)plateCats.items=withFolderStages(plateCats.items,plateRows());}
   const setSubmittal=v=>{if(v==null)submittal=null;else{const now=new Set(submittal||[]);now.has(v)?now.delete(v):now.add(v);submittal=now.size?submittalList(reg.rows,subHead).map(x=>x.value).filter(x=>now.has(x)):null;}prodCats=excelCategories(prodRows(),data.items,data.available);if(folderStages)prodCats.items=withFolderStages(prodCats.items,prodRows());if(kind==='production')cats=prodCats;limit=500;};
   if(subHead&&view.submittals?.[code]){const have=new Set(submittalList(reg.rows,subHead).map(x=>x.value)),kept=view.submittals[code].filter(v=>have.has(v));
@@ -395,7 +395,7 @@ export function createElementDialog({api,getMode,formatDate,onOpenChat,canMove=(
      if(v==='*')delete groupSub[g];else{const now=new Set(groupSub[g]||[]);now.has(v)?now.delete(v):now.add(v);const order=submittalList(reg.rows,subHead).map(x=>x.value);groupSub[g]=order.filter(x=>now.has(x));if(!groupSub[g].length)delete groupSub[g];}
      render();});
     table.querySelectorAll('[data-open-category]').forEach(button=>button.onclick=()=>{setCategory(button.dataset.openCategory);tab='elements';selectedMetric='total';metricSelect.value='total';render();});
-    footer.textContent=(submittal!=null?`Submittal${submittal.length>1?'s':''} ${subLabel()} only. `:'')+(excel?`Categories from the Production Excel (${reg.file.name}), one element per mark; Drawn, Checked and Submitted from Zoho by mark${folderStages?' or from its PDF folder in ~Production, whichever is further (as in the project window)':' (a mark Zoho does not have counts as not drawn)'}. `:'')+'Select categories to compare totals; project data stays unchanged. Checked UKR / USA reflect current CHECK task statuses, not approval history. Click a category to inspect its elements.';
+    footer.textContent=(submittal!=null?`Submittal${submittal.length>1?'s':''} ${subLabel()} only. `:'')+(excel?`Categories from the Production Excel (${reg.file.name}), one element per mark; Drawn, Checked and Submitted ${folderStages?'by the PDF folder of the mark in ~Production (as in Project overview)':'from Zoho by mark (a mark Zoho does not have counts as not drawn)'}. `:'')+'Select categories to compare totals; project data stays unchanged. '+(folderStages?'':'Checked UKR / USA reflect current CHECK task statuses, not approval history. ')+'Click a category to inspect its elements.';
     return;
    }
    const base=baseRows(),items=shownItems=sortRows(filterByColumns(base,filters,valuesOf),listSort.key,listSort.dir,(r,k)=>valuesOf(r,k)[0]),cols=shownColumns(),shown=items.slice(0,limit);

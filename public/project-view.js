@@ -116,8 +116,8 @@ export function createProjectView({api,toast,canEdit,openElements,openMembers,mo
   // Production categories: the Production Excel's (else Zoho's), their status and note, and JU = PDFs in a JU folder.
   Promise.all([api('/api/elements?code='+encodeURIComponent(code)).catch(()=>({available:false,items:[],categories:[]})),
    api('/api/element-files/register?code='+encodeURIComponent(code)).catch(()=>null),statusLoad]).then(([zoho,reg])=>{if(live())drawCategories(zoho,reg);});
-  // Drawn / Checked / Submitted cards: with the Production Excel and the PDF folders, count every mark as far as
-  // Zoho or its PDF folder says (Zoho drawing subtasks are often left open); Submitted = PDF in a Job use folder.
+  // Drawn / Checked / Submitted cards: with the Production Excel and the PDF folders, count every mark by its furthest
+  // PDF folder, as in Project overview; Submitted = PDF in a Job use folder.
   function cardsFromFolders(zoho,reg){
    if(!reg?.file||!reg.drawings?.available)return;
    const cats=excelCategories(reg.rows,zoho.items,zoho.available),key=v=>String(v||'').toUpperCase().replace(/[^A-Z0-9А-ЯІЇЄҐ]+/g,'');
@@ -125,8 +125,8 @@ export function createProjectView({api,toast,canEdit,openElements,openMembers,mo
    for(const r of reg.rows){const k=key(r.mark),st=r.pdf?.status;if(st&&(rankOf[st]||0)>(rankOf[stage.get(k)]||0))stage.set(k,st);}
    const n=categoryCounts(cats.items,m=>stage.get(key(m))||'',true),total=cats.items.length;if(!total)return;
    const card=(metric,value)=>{const el=body.querySelector('.pv-fill-'+metric);if(!el)return;const v=value;
-    const pct=Math.round(v/total*100);el.querySelector('strong').innerHTML=`<button type="button" class="ticket-count" data-elements-code="${p.code}" data-elements-metric="${metric}" title="Open element register · Zoho and the PDF folders">${v} <span class="ticket-remaining">(${total-v})</span><span class="ticket-arrow" aria-hidden="true">↗</span></button>`;
-    el.querySelector('.pv-pct').textContent=pct+'%';el.dataset.fill=pct;el.style.setProperty('--fill',pct+'%');el.title='Zoho and the PDF folders: '+v+' of '+total+' marks';bindCounts(el,p);};
+    const pct=Math.round(v/total*100);el.querySelector('strong').innerHTML=`<button type="button" class="ticket-count" data-elements-code="${p.code}" data-elements-metric="${metric}" title="Open element register · by the PDF folders">${v} <span class="ticket-remaining">(${total-v})</span><span class="ticket-arrow" aria-hidden="true">↗</span></button>`;
+    el.querySelector('.pv-pct').textContent=pct+'%';el.dataset.fill=pct;el.style.setProperty('--fill',pct+'%');el.title='By the PDF folders: '+v+' of '+total+' marks';bindCounts(el,p);};
    card('drawn',n.drawn);card('checked',n.checkedUkr);card('jobUse',n.ju);
   }
   function drawCategories(zoho,reg){
@@ -142,14 +142,14 @@ export function createProjectView({api,toast,canEdit,openElements,openMembers,mo
    const cell=(n,total,rem=true)=>n==null?'<td>—</td>':`<td>${n}${rem?` <span class="ticket-remaining">(${total-n})</span>`:''}</td>`;
    const facts=new Map();
    const rows=cats.categories.map(c=>{const list=cats.items.filter(i=>i.categoryId===c.id),total=list.length,stored=saved.get(c.name),n=categoryCounts(list,stageOf,pdfKnown),shown=shownCategoryStatus(stored,n,total),s={note:'',version:0,...stored,status:shown.status};
-    const autoNote=shown.auto?' title="Set automatically from Zoho and the PDF folders (In progress, Drawn, Checking, Checked, Job use). A Hold you choose always stays."':'';
+    const autoNote=shown.auto?` title="Set automatically from ${pdfKnown?'the PDF folders':'Zoho'} (In progress, Drawn, Checking, Checked, Job use). A Hold you choose always stays."`:'';
     facts.set(c.name,{name:c.name,status:s.status,total,drawn:n.drawn,checkedUkr:n.checkedUkr,checkedUsa:n.checkedUsa,ju:n.ju,note:s.note});
     return `<tr data-category="${esc(c.name)}" data-version="${s.version}"><td><button type="button" class="detail-category-link" data-open-category="${esc(c.id)}">${esc(c.name)} <span aria-hidden="true">↗</span></button></td>
      <td>${edit?`<select class="pv-cat-status cat-${s.status}${shown.auto?' is-auto':''}"${autoNote} aria-label="Status of ${esc(c.name)}${shown.auto?' (automatic)':''}">${categoryStatuses.map(([k,l])=>`<option value="${k}"${k===s.status?' selected':''}>${l}</option>`).join('')}</select>`:`<span class="pv-cat-chip cat-${s.status}${shown.auto?' is-auto':''}"${autoNote}>${categoryStatusLabel(s.status)}${shown.auto?' · auto':''}</span>`}</td>
      <td>${total}</td>${cell(n.drawn,total)}${cell(n.checkedUkr,total)}${cell(n.checkedUsa,total)}${cell(n.ju,total)}
      <td>${edit?`<input class="pv-cat-note" maxlength="300" value="${esc(s.note)}" placeholder="Add a note…" aria-label="Note for ${esc(c.name)}">`:esc(s.note)||'<span class="pv-muted">—</span>'}</td></tr>`;}).join('');
    box.innerHTML=`<div class="detail-category-scroll"><table class="pv-cat-table"><thead><tr>${[['category','Category'],['status','Status'],['total','Total'],['drawn','Drawn'],['checkedUkr','Checked UKR'],['checkedUsa','Checked USA'],['ju','JU'],['note','Note']].map(([k,l])=>`<th data-sort-col="${k}"><button type="button" class="pv-sort" data-sort="${k}" title="Sort by ${l}${k==='status'?' (Not started → Job use, then Hold)':k==='ju'?' · drawings whose PDF is in a JU folder':''}">${l}<span class="pv-sort-mark" aria-hidden="true"></span></button></th>`).join('')}</tr></thead><tbody>${rows}</tbody></table></div>
-    <p class="pv-muted pv-small">Counts: completed (remaining). A dashed status was set automatically from the drawings. ${excel?`Categories from the Production Excel (${esc(reg.file.name)}); Drawn and Checked count a mark when Zoho says so or its PDF is in that folder or a later one (Drawn → UKR Redmarks → Ready → USA Redmarks / In USA → JU); a checked mark is also drawn. JU = PDF in a Job use folder.`:'Categories from Zoho task lists (no Production Excel yet); JU needs the Production Excel and the PDF folders.'}</p>`;
+    <p class="pv-muted pv-small">Counts: completed (remaining). A dashed status was set automatically from the drawings. ${excel?`Categories from the Production Excel (${esc(reg.file.name)}); Drawn and Checked count a mark when ${pdfKnown?'its PDF is in that folder':'Zoho says so'} or a later one (Drawn → UKR Redmarks → Ready → USA Redmarks / In USA → JU); a checked mark is also drawn. JU = PDF in a Job use folder.`:'Categories from Zoho task lists (no Production Excel yet); JU needs the Production Excel and the PDF folders.'}</p>`;
    box.querySelectorAll('[data-open-category]').forEach(b=>b.onclick=()=>openElements(p,'total',b.dataset.openCategory));
    // Sort by a column: click = ascending, again = descending, a third time = back to the default (by status). The rows
    // are moved, not redrawn, so a note being typed stays; the status is read from the row as it is now. Remembered.

@@ -13,6 +13,7 @@ import {randomUUID} from 'node:crypto';
 import {readFile,stat,readdir} from 'node:fs/promises';
 import {basename,join} from 'node:path';
 import {projectFolder,findPlans,safePlanPath,readPlan} from './dxf-plan.mjs';
+import {pdfTickets} from './public/project-info-data.js';
 import {createPlateStatusReader,withPlateStatus,statusFolder} from './plate-status.mjs';
 import {cleanShapes} from './public/plan-match.js';
 // Manual flags of the element list: OVV checked and On hold, per control number (an older OVV tick may be on a whole mark); the key is the control
@@ -86,6 +87,10 @@ export function createElementFiles(store,{projectsRoot=process.env.CEG_DRAWINGS_
   const scheduleFile=async id=>{if(!schedules.has(id)){const r=await db.get('SELECT data,rows_json,columns_json FROM element_files WHERE id=?',id);let p;
    try{p=parseElementWorkbook(readWorkbook(Buffer.from(r.data,'base64')),'schedule');}catch{p={rows:JSON.parse(r.rows_json||'[]'),columns:JSON.parse(r.columns_json||'[]')};}schedules.set(id,p);}
    return schedules.get(id);};
+ // The counts by PDF of a project with a Production Excel, kept for Project overview (meta "overview.pdf.<code>"): written
+ // whenever its list is read, at least every 10 minutes by the Activity look. The last ones stay while the share is away.
+ const ticketsKey='overview.pdf.';
+ const keepTickets=async(code,t)=>{try{const text=t?JSON.stringify(t):'';if((await store.meta(ticketsKey+code)||'')!==text)await store.setMeta(ticketsKey+code,text);}catch(e){console.error('Counts by PDF not kept: '+e.message);}};
  // The plates with their status, and the marks the Excel lacks, from the newest Revit CSV in X_COUNT\PLATES, when there is one.
  const withStatus=async(code,f)=>{let s=null;try{s=await plateStatus(code,await projectFolder(await roots(),code));}catch(e){console.error('Plates status not read: '+e.message);}
   const r=s?.marks?withPlateStatus(f.rows,s):{rows:f.rows,matched:0,missing:0,added:0};
@@ -144,13 +149,13 @@ export function createElementFiles(store,{projectsRoot=process.env.CEG_DRAWINGS_
    const active=files.find(f=>f.status==='active');
    const flags={};for(const r of await db.all('SELECT element,flag,value,updated_by,updated_at,version FROM element_flags WHERE code=? ORDER BY element,flag',code))(flags[r.element]??={})[r.flag]={on:!!Number(r.value),by:r.updated_by,at:r.updated_at,version:Number(r.version)};
    const assignments=await api.assignments(code),schedule=await api.schedule(code),plateFile=await api.activeRows(code,'plates');
-   if(!active)return {file:null,rows:[],flags,assignments,schedule,plates:null,flagNames:elementFlags,drawings:{available:false,reason:'Add the Production Excel (from Revit) to see the element list with control numbers and mark history.'}};
+   if(!active){await keepTickets(code,null);return {file:null,rows:[],flags,assignments,schedule,plates:null,flagNames:elementFlags,drawings:{available:false,reason:'Add the Production Excel (from Revit) to see the element list with control numbers and mark history.'}};}
    const rows=JSON.parse(active.rows_json),history=markHistories(files.map(f=>JSON.parse(f.rows_json)));
    const last=files.length>1?JSON.parse(files[files.length-2].rows_json):[];
    const now=new Set(rows.map(r=>r.controlNo).filter(Boolean)),removed=files[files.length-1]===active?last.filter(r=>r.controlNo&&!now.has(r.controlNo)&&!isPlaceholderMark(r.mark)).length:0;
    const drawings=await api.drawings(code,{fresh});
    const pdf=drawings.available?matchDrawings(rows.map(r=>r.mark),drawings.files):{};
-   if(drawings.available)await drawnBy(drawings.dir,pdf);
+   if(drawings.available){await drawnBy(drawings.dir,pdf);await keepTickets(code,pdfTickets(rows.map(r=>({...r,pdf:pdf[r.mark]||null}))));}
    // Each control number's own PDF status, where the PDFs of the project are read; a failure leaves the marks' status.
    let byNumber=null,numbersPending=0;
    if(drawings.available&&numberProjects.includes(code)){try{const used=new Map(Object.values(pdf).flatMap(p=>p.locations).map(l=>[l.path,l])),n=await numbers(code,drawings.dir,[...used.values()]);numbersPending=n.pending;byNumber=statusByNumber(rows,pdf,n.byPath);}catch(e){console.error('Control numbers of the PDFs not read: '+e.message);}}
@@ -349,6 +354,8 @@ export function createElementFiles(store,{projectsRoot=process.env.CEG_DRAWINGS_
    const back=result.filter(x=>x.status==='moved').length;
    await log(mode,code,`${by} moved ${back} of ${rows.length} drawing PDF${rows.length===1?'':'s'} back to where they were`);
    scans.delete(code);return {moved:back,moves:result};},
+  // {code: {total, drawn, checked, jobUse}} of the projects counted by their PDFs.
+  async pdfCounts(){const out={};for(const r of await db.all("SELECT key,value FROM meta WHERE key LIKE 'overview.pdf.%' ORDER BY key"))try{if(r.value)out[r.key.slice(ticketsKey.length)]=JSON.parse(r.value);}catch{}return out;},
   async plateStatus(mode,code){await known(mode,code);return {status:(await api.activeRows(code,'plates'))?.status||null};},
   // Rows of the Active file of a kind (the project's skeleton), or null.
   async activeRows(code,kind='production'){const f=await db.get("SELECT id,name,rows_json FROM element_files WHERE code=? AND kind=? AND status='active'",code,kind);
