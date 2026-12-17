@@ -13,6 +13,7 @@ import {randomUUID} from 'node:crypto';
 import {readFile,stat,readdir} from 'node:fs/promises';
 import {basename,join} from 'node:path';
 import {projectFolder,findPlans,safePlanPath,readPlan} from './dxf-plan.mjs';
+import {createPlateStatusReader,withPlateStatus,statusFolder} from './plate-status.mjs';
 import {cleanShapes} from './public/plan-match.js';
 // Manual flags of the element list: OVV checked and On hold, per control number (an older OVV tick may be on a whole mark); the key is the control
 // number, or mark:<mark> for a row without one — assignmentKey).
@@ -48,6 +49,7 @@ export function createElementFiles(store,{projectsRoot=process.env.CEG_DRAWINGS_
  const savedFolders=async()=>{try{const v=JSON.parse(await store.meta(folderKey)||'null');return v&&Array.isArray(v.folders)?v:null;}catch{return null;}};
  const roots=async()=>projectsRoot?projectRoots(projectsRoot):(await savedFolders())?.folders||projectRoots(defaultProjectsRoot());
  const planScans=new Map(),planCache=new Map(); // floor plans: the list per project (5 minutes), the last plans read (by file and time)
+ const plateStatus=createPlateStatusReader(); // Checked, Job use and Version of the plates from the CSV in X_COUNT\PLATES
  const scans=new Map(); // code → {at, dir, files}: the drawings folder is read at most once a minute per project
  const {db}=store,now=()=>new Date().toISOString();
  // Who drew each mark by its PDF: the Windows owner of its drawn PDF (drawnFile), as {login:"OSM", id, name} on pdf[mark]
@@ -84,6 +86,10 @@ export function createElementFiles(store,{projectsRoot=process.env.CEG_DRAWINGS_
   const scheduleFile=async id=>{if(!schedules.has(id)){const r=await db.get('SELECT data,rows_json,columns_json FROM element_files WHERE id=?',id);let p;
    try{p=parseElementWorkbook(readWorkbook(Buffer.from(r.data,'base64')),'schedule');}catch{p={rows:JSON.parse(r.rows_json||'[]'),columns:JSON.parse(r.columns_json||'[]')};}schedules.set(id,p);}
    return schedules.get(id);};
+ // The plates with their status, and the marks the Excel lacks, from the newest Revit CSV in X_COUNT\PLATES, when there is one.
+ const withStatus=async(code,f)=>{let s=null;try{s=await plateStatus(code,await projectFolder(await roots(),code));}catch(e){console.error('Plates status not read: '+e.message);}
+  const r=s?.marks?withPlateStatus(f.rows,s):{rows:f.rows,matched:0,missing:0,added:0};
+  return {...f,rows:r.rows,status:s?{file:s.file,at:s.at,folder:statusFolder.join('\\'),columns:s.columns||[],matched:r.matched,missing:r.missing,added:r.added,error:s.error||s.newer?.error||'',...(s.newer?{newer:s.newer.file}:{})}:null};};
  const api={
   // Reads the stored Production and Plates originals again when the reading rules changed (the category is now the
   // first column), once per rules version. Only rows whose category changed are rewritten; nothing typed by hand is touched.
@@ -150,7 +156,7 @@ export function createElementFiles(store,{projectsRoot=process.env.CEG_DRAWINGS_
    if(drawings.available&&numberProjects.includes(code)){try{const used=new Map(Object.values(pdf).flatMap(p=>p.locations).map(l=>[l.path,l])),n=await numbers(code,drawings.dir,[...used.values()]);numbersPending=n.pending;byNumber=statusByNumber(rows,pdf,n.byPath);}catch(e){console.error('Control numbers of the PDFs not read: '+e.message);}}
    // Plates (embeds): the Active Plates Excel, each mark with its PDFs from the plates folder of ~Production (~Plates).
    const plateFiles=drawings.available?platesOnly(drawings.files):[],platePdf=plateFile&&plateFiles.length?matchDrawings(plateFile.rows.map(r=>r.mark),plateFiles):{};
-   const plates=plateFile?{file:{id:plateFile.id,name:plateFile.name},folder:plateFiles[0]?.category||'',rows:plateFile.rows.map(r=>({...r,pdf:platePdf[r.mark]||null}))}:null;
+   const plates=plateFile?{file:{id:plateFile.id,name:plateFile.name},status:plateFile.status,folder:plateFiles[0]?.category||'',rows:plateFile.rows.map(r=>({...r,pdf:platePdf[r.mark]||null}))}:null;
    // The schedule's dates keyed by this list's control numbers, matched by PID where the two files write them differently.
    const matched=schedule?{...schedule,dates:matchScheduleDates(schedule.dates,rows.map(r=>r.controlNo))}:null;
    return {file:{id:active.id,name:active.name},removed,schedule:matched,plates,rows:rows.map((r,i)=>({...r,...byNumber?.[i],history:r.controlNo?history[r.controlNo]||[]:[],pdf:pdf[r.mark]||null})),flags,assignments,flagNames:elementFlags,
@@ -345,7 +351,7 @@ export function createElementFiles(store,{projectsRoot=process.env.CEG_DRAWINGS_
    scans.delete(code);return {moved:back,moves:result};},
   // Rows of the Active file of a kind (the project's skeleton), or null.
   async activeRows(code,kind='production'){const f=await db.get("SELECT id,name,rows_json FROM element_files WHERE code=? AND kind=? AND status='active'",code,kind);
-   return f?{id:f.id,name:f.name,rows:JSON.parse(f.rows_json)}:null;},
+   if(!f)return null;const r={id:f.id,name:f.name,rows:JSON.parse(f.rows_json)};return kind==='plates'?withStatus(code,r):r;},
  };
  return api;
 }

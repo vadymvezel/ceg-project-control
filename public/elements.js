@@ -123,8 +123,12 @@ export function createElementDialog({api,getMode,formatDate,onOpenChat,canMove=(
   const addExcel=(kind,label,title)=>`<label class="button xl-add source-add" title="${title} (.xlsx): it becomes the Active one, the one before is kept as Outdated">+ ${label} Excel<input type="file" accept=".xlsx,.xlsm" data-source-add="${kind}" aria-label="Add ${label} Excel"></label>`;
   const admin=!!readFile&&isAdmin(),addProduction=admin?addExcel('production','Production','Add a newer Production Excel, the mark list from Revit'):'',addPlates=chatPeople?.addPlates&&readFile?addExcel('plates','Plates','Add a newer Plates Excel'):'',addSchedule=admin?addExcel('schedule','Schedule',"Add a newer Schedule Excel, the customer's dates"):'';
   source.innerHTML=[data.available?`<span class="badge live">${data.sourceKind==='chatgpt-zoho-import'?'VERIFIED ZOHO SNAPSHOT':'ZOHO / READ ONLY'}</span><span>${data.items.length} Zoho elements · ${data.sourceKind==='chatgpt-zoho-import'?'Imported':'Updated'} ${formatDate(data.updatedAt)}</span>`:'<span class="badge">NO ZOHO DATA</span>',
-   excel?`<span class="badge">EXCEL</span><span title="The Active Production file">${escape(reg.file.name)} · ${reg.rows.length} rows</span>${addProduction}${hasPlates?`<span title="The Active Plates file">· ${escape(reg.plates.file.name)} · ${plateRows().length} plates</span>`:''}${addPlates}${reg.schedule?`<span title="The Active Schedule file: its dates are in the Mark list, after Control No">· Dates: ${escape(reg.schedule.file.name)}</span>`:''}${addSchedule}`:'<span class="muted">No Production Excel — add it in the project window for control numbers and mark history</span>'+addProduction+addPlates+addSchedule,
+   excel?`<span class="badge">EXCEL</span><span title="The Active Production file">${escape(reg.file.name)} · ${reg.rows.length} rows</span>${addProduction}${hasPlates?`<span title="The Active Plates file">· ${escape(reg.plates.file.name)} · ${plateRows().length} plates</span>${addPlates}<span data-plate-status></span>`:addPlates}${reg.schedule?`<span title="The Active Schedule file: its dates are in the Mark list, after Control No">· Dates: ${escape(reg.schedule.file.name)}</span>`:''}${addSchedule}`:'<span class="muted">No Production Excel — add it in the project window for control numbers and mark history</span>'+addProduction+addPlates+addSchedule,
    excel?(drawings.available?`<span class="badge">PDF</span><span title="${escape(drawings.folder)}">${drawings.files} drawings in ~Production · read ${formatDate(drawings.scannedAt)}</span>${drawings.byNumber?`<span title="The status of each control number comes from the numbers written in the PDF (PIDS)">· by control number${drawings.numbersPending?` (still reading ${drawings.numbersPending} PDFs, reopen in a minute)`:''}</span>`:''}`:`<span class="muted" title="${escape(drawings.reason)}">PDF folder not found</span>`):''].join('');
+  // The CSV the plates' Checked, Job use and Version come from (plate-status.mjs); written again when the list is read again.
+  const showPlateStatus=()=>{const el=source.querySelector('[data-plate-status]'),s=reg?.plates?.status;if(!el)return;el.hidden=!s;if(!s)return;
+   el.className=s.error?'talk-error':'';el.textContent=s.error?`· Status: “${s.newer||s.file}” not read (${s.error})${s.newer?`, showing ${s.file}`:''}`:`· Status: ${s.file} · ${formatDate(s.at)}`;
+   el.title=`Checked, Job use and Version of the plates, from the newest CSV in ${s.folder} of the project folder: ${s.matched} plates found in it${s.missing?`, ${s.missing} not (they keep the Excel's)`:''}${s.added?`, ${s.added} more marks only in the CSV`:''}`;};showPlateStatus();
   if(source.querySelector('[data-source-add]'))source.insertAdjacentHTML('beforeend','<span class="talk-error" role="alert" data-source-error></span>');
   source.querySelectorAll('[data-source-add]').forEach(input=>input.onchange=async()=>{const file=input.files[0],kind=input.dataset.sourceAdd,all=[...source.querySelectorAll('[data-source-add]')],label=input.closest('label'),error=source.querySelector('[data-source-error]');if(!file)return;
    label.classList.add('busy');all.forEach(x=>x.disabled=true);error.textContent='';
@@ -298,8 +302,8 @@ export function createElementDialog({api,getMode,formatDate,onOpenChat,canMove=(
    // OVV checked, comments to the Plates chat, notes) with the Plates Excel's own columns (Description, TYPES, Checked…).
    const pick=k=>all.find(c=>c.key===k);
    return [pick('mark'),{key:'description',label:'Description',sub:'Excel',vals:r=>[r.description],html:r=>cell(r.description),cls:'plate-desc'},
-    {key:'ptype',label:'Type',sub:'Excel',vals:r=>[r.group],html:r=>cell(r.group)},pick('qty'),pick('modeller'),
-    ...extraHeaders(plateRows()).map(h=>({key:'x:'+h,label:h,sub:'Excel',vals:r=>[r.extra?.[h]],html:r=>cell(r.extra?.[h])})),
+    {key:'ptype',label:'Type',sub:'Excel',vals:r=>[r.group],html:r=>cell(r.group)},pick('modeller'),
+    ...extraHeaders(plateRows()).map(h=>({key:'x:'+h,label:h,sub:reg.plates.status?.columns?.some(c=>c.toUpperCase()===h.trim().toUpperCase())?'Revit CSV':'Excel',vals:r=>[r.extra?.[h]],html:r=>cell(r.extra?.[h])})),
     ...['stage','drawn','checkedUkr','checkedUsa','jobUse','pdf','checker','location','ovv','comments','note'].map(pick)].filter(Boolean);
   }
   let columns=buildColumns(),byKey={};const valuesOf=(r,k)=>byKey[k]?byKey[k].vals(r):[];
@@ -525,7 +529,7 @@ export function createElementDialog({api,getMode,formatDate,onOpenChat,canMove=(
   }
   // ── Moving PDFs (Admin): pick the PDFs, the folder, see what would happen, then move; recent moves can be moved back ──
   let shownItems=[];
-  async function reloadRegister(fresh=false){try{const r=await api('/api/element-files/register?code='+q+(fresh?'&fresh=1':''));reg=r;Object.assign(flags,r.flags||{});Object.assign(drawings,r.drawings||{});for(const x of [...reg.rows,...plateRows()])if(x.pdf)x.pdf.mark=x.mark;}catch{}render();}
+  async function reloadRegister(fresh=false){try{const r=await api('/api/element-files/register?code='+q+(fresh?'&fresh=1':''));reg=r;Object.assign(flags,r.flags||{});Object.assign(drawings,r.drawings||{});for(const x of [...reg.rows,...plateRows()])if(x.pdf)x.pdf.mark=x.mark;showPlateStatus();}catch{}render();}
   refreshPdfs=async()=>{sourceToggle?.classList.add('busy');try{await reloadRegister(true);planView?.reload();}finally{sourceToggle?.classList.remove('busy');}};
   // The status switch of each PDF (Drawn | Ready | In USA | Job use): choosing another status moves the PDF to that
   // folder of its element folder. A PDF of the same name already there is shown under the row with both files' time and
