@@ -34,6 +34,14 @@ export function createTimesheet(store,{register=null}={}){
    await db.run('INSERT INTO timesheet_timers(person,row_id,started_at,run_at,banked_ms) VALUES(?,?,?,?,?)',String(person),Number(t.row_id),t.started_at,now(),Number(t.banked_ms||0));}
   else await db.run('UPDATE timesheet_timers SET run_at=?,paused_at=NULL WHERE person=?',now(),String(person));
   await timerLog(t.row_id,by,'went on with the timer',before);};
+ // Ends a timer: its time goes into the row, on the day it was first started on.
+ const finish=async(person,t,by,at=Date.now())=>{
+  await db.run(`DELETE FROM ${t.aside?'timesheet_timers_aside':'timesheet_timers'} WHERE person=? AND row_id=?`,String(person),Number(t.row_id));
+  const r=await one(t.row_id);if(!r)return {added:0};
+  const start=new Date(t.started_at),day=(start.getDay()+6)%7,m=out(r).minutes,added=Math.min(Math.max(1,Math.round(elapsed(t,at)/60000)),24*60-m[day]);
+  m[day]+=added;await db.run('UPDATE timesheet_rows SET minutes_json=?,updated_at=?,updated_by=?,version=version+1 WHERE id=?',JSON.stringify(m),now(),String(by||''),r.id);
+  await store.log('live',isSpecial(r.code)?null:r.code,'timesheet',`${by} stopped the timer${String(by).startsWith('CEG One')?` of ${person}`:''} on ${label(r)}: +${formatHours(added)} on ${addDays(r.week,day)}`);
+  return {added,row:out(await one(r.id))};};
  const hasTimer=async rowId=>!!(await db.get('SELECT person FROM timesheet_timers WHERE row_id=?',rowId)||await db.get('SELECT person FROM timesheet_timers_aside WHERE row_id=?',rowId));
  const insert=async(person,week,row,by)=>{
   const have=await db.get('SELECT id FROM timesheet_rows WHERE person=? AND week=? AND code=? AND category=? AND work=? AND mark=?',person,week,row.code,row.category,row.work,row.mark);
@@ -318,13 +326,16 @@ export function createTimesheet(store,{register=null}={}){
   },
   // id: the row of the timer to stop; without it, the current one. The others stay paused.
   async stopTimer(person,by,{id}={}){
-   return db.tx(async()=>{const t=await timerOn(person,id);
-    await db.run(`DELETE FROM ${t.aside?'timesheet_timers_aside':'timesheet_timers'} WHERE person=? AND row_id=?`,String(person),Number(t.row_id));
-    const r=await one(t.row_id);if(!r)return {added:0,timer:await api.timer(person)};
-    const start=new Date(t.started_at),day=(start.getDay()+6)%7,m=out(r).minutes,added=Math.min(Math.max(1,Math.round(elapsed(t)/60000)),24*60-m[day]);
-    m[day]+=added;await db.run('UPDATE timesheet_rows SET minutes_json=?,updated_at=?,updated_by=?,version=version+1 WHERE id=?',JSON.stringify(m),now(),String(by||''),r.id);
-    await store.log('live',isSpecial(r.code)?null:r.code,'timesheet',`${by} stopped the timer on ${label(r)}: +${formatHours(added)} on ${addDays(r.week,day)}`);
-    return {added,row:out(await one(r.id)),timer:await api.timer(person)};});
+   return db.tx(async()=>{const t=await timerOn(person,id),{added,row}=await finish(person,t,by);return {added,...(row?{row}:{}),timer:await api.timer(person)};});
+  },
+  // At midnight every timer stops by itself and its time goes to the day it was started on. A forgotten one counts up to
+  // that midnight, also when the app was off then and this runs later. One that was used today is left for tonight.
+  async stopNight(at=new Date()){
+   const today=localDay(at),due=t=>localDay(new Date(t.paused_at||t.run_at||t.started_at))<today;let n=0;
+   const all=async()=>[...(await db.all('SELECT DISTINCT person FROM timesheet_timers ORDER BY person')),...(await db.all('SELECT DISTINCT person FROM timesheet_timers_aside ORDER BY person'))].map(r=>r.person);
+   for(const person of new Set(await all()))await db.tx(async()=>{for(const t of (await timersOf(person)).filter(due)){
+    const night=new Date(t.run_at||t.started_at);night.setHours(24,0,0,0);await finish(person,t,'CEG One (midnight)',night.getTime());n++;}});
+   return n;
   },
   // A month: the rows of its weeks, one per line with minutes per week (days of the month only).
   async month(person,month){const weeks=monthWeeks(month);for(const w of weeks)await api.week(person,w.week);

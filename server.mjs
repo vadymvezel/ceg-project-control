@@ -488,7 +488,8 @@ server.listen(port,listen,()=>console.log(`CEG One 1.1 · ${env.name} · ${origi
 elementFiles.reread().then(n=>{if(n)console.log(`Element Excel files read again: ${n}`);},e=>console.error('Element Excel re-read failed:',e.message));
 server.on('error',e=>{console.error(e.code==='EADDRINUSE'?`Port ${port} is occupied. Open ${origin} or close the other application.`:e.message);process.exit(1);});
 const backups=createBackupService({store,dir:process.env.CEG_BACKUP_DIR||join(dataDir,'backups','auto'),mirror:process.env.CEG_BACKUP_MIRROR||null});
-const timer=setInterval(()=>{connection.tick().catch(()=>{});backups.tick();},15000);timer.unref();
+const nightStop=()=>timesheet.stopNight().catch(e=>console.error('Stopping the timers at midnight failed:',e.message));nightStop();
+const timer=setInterval(()=>{connection.tick().catch(()=>{});backups.tick();nightStop();},15000);timer.unref();
 const firstBackup=setTimeout(()=>backups.tick(),4000);firstBackup.unref();
 const initial=setTimeout(()=>connection.tick().catch(()=>{}),1000);initial.unref();
 for(const signal of ['SIGINT','SIGTERM'])process.on(signal,()=>{clearTimeout(initial);clearTimeout(firstBackup);clearInterval(timer);server.close(async()=>{await store.db.close();process.exit(0);});});

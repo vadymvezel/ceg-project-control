@@ -351,6 +351,26 @@ test('several timers: a new one pauses the one before; go on swaps them; each st
  assert.match((await s.db.all("SELECT message FROM events WHERE message LIKE '%started the timer%' ORDER BY id")).map(x=>x.message).join('\n'),/T-2 \(26545 PRODUCTION-TEE DRAWING T-1 paused\)/);
 });
 
+test('timers stop by themselves at midnight: up to that midnight, on the day they were started; today\'s go on',async()=>{
+ const s=await newStore(),ts=createTimesheet(s);
+ try{
+  await ts.add('ovv',weekStart(),['N-1','N-2','N-3'].map(mark=>({code:'26545',category:'PRODUCTION-TEE',work:'DRAWING',mark})),'OVV');
+  const rows=(await ts.week('ovv',weekStart())).filter(r=>r.mark);
+  const [a,b,c]=rows,set=(t,row,v)=>s.db.run(`UPDATE ${t} SET ${Object.keys(v).map(k=>k+'=?').join(',')} WHERE row_id=?`,...Object.values(v),row.id);
+  const day=(n,h,m=0)=>{const d=new Date();d.setDate(d.getDate()+n);d.setHours(h,m,0,0);return d.toISOString();},dow=n=>(new Date(day(n,12)).getDay()+6)%7;
+  for(const r of rows)await ts.startTimer('ovv',{id:r.id},'OVV');
+  await set('timesheet_timers_aside',a,{started_at:day(-1,9),paused_at:day(-1,11),banked_ms:120*60000});
+  await set('timesheet_timers_aside',b,{started_at:day(-1,13),paused_at:day(0,0,1),banked_ms:30*60000});
+  await set('timesheet_timers',c,{started_at:day(-1,21),run_at:day(-1,22,30),banked_ms:60*60000});
+  assert.equal(await ts.stopNight(new Date(day(0,8))),2,'the paused one of yesterday and the forgotten running one');
+  const get=async r=>JSON.parse((await s.db.get('SELECT minutes_json FROM timesheet_rows WHERE id=?',r.id)).minutes_json);
+  assert.equal((await get(a))[dow(-1)],120);assert.equal((await get(c))[dow(-1)],150,'1:00 before the pause and 1:30 up to midnight, not until 8:00');
+  assert.equal((await get(b)).reduce((x,y)=>x+y,0),0);const left=await ts.timer('ovv');assert.equal(left.rowId,b.id,'used today: left for tonight');
+  assert.equal(await ts.stopNight(new Date(day(0,8))),0,'a second run adds nothing');
+  assert.match((await s.db.all("SELECT message FROM events WHERE message LIKE '%midnight%' ORDER BY id")).map(x=>x.message).join('\n'),/CEG One \(midnight\) stopped the timer of ovv on 26545 PRODUCTION-TEE DRAWING N-3: \+2:30/);
+ }finally{await s.db.close();}
+});
+
 test('timer pause: the paused time is not counted; go on adds to what ran before',async()=>{
  const s=await newStore(),ts=createTimesheet(s),week=weekStart(),ago=m=>new Date(Date.now()-m*60000).toISOString();
  await ts.add('ovv',week,[{code:'26545',category:'PRODUCTION-TEE',work:'DRAWING',mark:'T-1'}],'OVV');
