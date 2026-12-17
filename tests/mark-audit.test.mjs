@@ -4,7 +4,8 @@ import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
 import {newStore,seedPeople} from './fixtures.mjs';
 import {createMarkAudit} from '../mark-audit.mjs';
-import {auditState,auditFlagHtml,auditHtml,talkHtml,checkAudit} from '../public/mark-audit.js';
+import {readFileSync} from 'node:fs';
+import {auditState,auditFlagHtml,auditGroupHtml,auditHtml,talkHtml,checkAudit} from '../public/mark-audit.js';
 import {markHistory,markCardHtml} from '../public/mark-history.js';
 import {requiredRole} from '../auth.mjs';
 
@@ -52,8 +53,18 @@ test('the list shows ⚠ while a remark is open; the card has three columns and 
  assert.equal(auditFlagHtml(mark,undefined),'');assert.equal(auditFlagHtml(mark,{open:0,total:2}),'');assert.match(auditFlagHtml(mark,{open:3,total:4}),/⚠ Audit: 3 open/);
  const {audit}=await setup(),a=await audit.record({by:'you',code,mark,after:0,add:[{text:'<img src=x>'}]});
  const html=markCardHtml({...markHistory({mark}),code},[auditHtml(a),talkHtml(mark,[{by:'vadym',at:'2026-12-16T10:00:00Z',text:'<b>hi'}],{list:[{id:1,kind:'note',by:'you',at:'2026-12-16T09:00:00Z',text:'</span><b>x',mine:true},{id:2,kind:'hold',by:'you',at:'2026-12-16T11:00:00Z',text:'⏸ On hold · RFI',mine:false}]})]);
- assert.equal((html.match(/<section>/g)||[]).length,3);assert.doesNotMatch(html,/<img|<b>hi|style=|<b>x/);assert.ok(html.indexOf('12-16')<0&&html.indexOf('data-note-delete="1"')>0&&!html.includes('data-note-delete="2"'));assert.ok(html.indexOf('&lt;b&gt;hi')<html.indexOf('On hold')&&html.indexOf('&lt;b&gt;x')<html.indexOf('&lt;b&gt;hi'),'one conversation by time');assert.match(html,/Employee[^]*Audit/);assert.doesNotMatch(html,/claude/i);
+ assert.equal((html.match(/<section>/g)||[]).length,3);assert.doesNotMatch(html,/<img|<b>hi|style=|<b>x/);assert.ok(html.indexOf('12-16')<0&&html.indexOf('data-note-delete="1"')>0&&!html.includes('data-note-delete="2"'));assert.ok(html.indexOf('&lt;b&gt;hi')<html.indexOf('On hold')&&html.indexOf('&lt;b&gt;x')<html.indexOf('&lt;b&gt;hi'),'one conversation by time');assert.match(html,/<span>Fixed<\/span><span>Audit<\/span>/);assert.doesNotMatch(html,/claude/i);
  assert.match(auditHtml({checks:[],items:[]}),/No audit of this mark yet/);assert.match(auditHtml({checks:[{no:1,at:''}],items:[]}),/no remarks/);
+});
+
+test('grouped list: the ⚠ is on the group row, so control numbers need not be opened one by one',()=>{
+ const audits={'C52-1':{open:2,total:2},'C52-2':{open:0,total:1},'C52-3':{open:1,total:3}};
+ const html=auditGroupHtml('t:PCC52-A',['C52-1','C52-1','C52-2','C52-3','C52-4'],audits);
+ assert.match(html,/⚠ Audit: 3 open on 2 marks/,'a mark with many control numbers counts once');assert.match(html,/data-tree="t:PCC52-A"/);assert.match(html,/C52-1, C52-3/);
+ assert.match(auditGroupHtml('t:a',['C52-3'],audits),/1 open on 1 mark</);assert.equal(auditGroupHtml('t:a',['C52-2','C52-4'],audits),'');assert.equal(auditGroupHtml('t:a',['C52-1'],undefined),'');
+ assert.doesNotMatch(auditGroupHtml('"><b>',['C52-1'],audits),/<b>/);
+ const js=readFileSync(new URL('../public/elements.js',import.meta.url),'utf8');
+ assert.match(js,/kind==='MARK'\?auditFlagHtml\(g\.name,audits\[g\.name\]\):auditGroupHtml\(/);
 });
 
 test('scripts/audit.mjs asks for what it needs',()=>{const r=spawnSync(process.execPath,['scripts/audit.mjs','record'],{encoding:'utf8'});assert.equal(r.status,2);assert.match(r.stderr,/Usage/);});

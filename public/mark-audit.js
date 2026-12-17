@@ -29,7 +29,14 @@ export function checkAudit(input,items=[]){
 // The ⚠ beside the PDF status in the element list; nothing when no remark is open.
 export const auditFlagHtml=(mark,a)=>a?.open?` <button type="button" class="pdf-dup audit-flag" data-mark-card="${esc(mark)}" title="${a.open} of ${a.total} audit remarks are not closed — click to see them">⚠ Audit: ${a.open} open</button>`:'';
 
-const lineOf=i=>({closed:`Closed · audit confirmed, ${when(i.okAt)}`,waiting:`Waiting for audit · ${i.doneName||i.doneBy}, ${when(i.doneAt)}`,confirmed:'Audit confirmed · waiting for the employee',returned:'Returned · still not fixed',open:'Open'})[auditState(i)];
+// The same for a closed group of the list (a Type): how many of its marks have open remarks. audits: {mark: {open}}.
+// It opens the group like its arrow does; on a mark's own row the ⚠ of the mark opens the card instead.
+export function auditGroupHtml(key,marks,audits){
+ const open=[...new Set(marks)].filter(m=>audits?.[m]?.open),n=open.reduce((a,m)=>a+audits[m].open,0);
+ return n?` <button type="button" class="pdf-dup audit-flag" data-tree="${esc(key)}" title="Open audit remarks: ${esc(open.slice(0,12).join(', '))}${open.length>12?` and ${open.length-12} more`:''} — click to open or close the group">⚠ Audit: ${n} open on ${open.length} mark${open.length===1?'':'s'}</button>`:'';
+}
+
+const lineOf=i=>({closed:`Closed · audit confirmed, ${when(i.okAt)}`,waiting:`Waiting for audit · ${i.doneName||i.doneBy}, ${when(i.doneAt)}`,confirmed:'Audit confirmed · tick Fixed to close',returned:'Returned · still not fixed',open:'Open'})[auditState(i)];
 // The Audit column of the card: the last check and its remarks.
 export function auditHtml(a){
  const items=a?.items||[],last=a?.checks?.at(-1);
@@ -37,9 +44,9 @@ export function auditHtml(a){
  const open=openCount(items);
  return `<h4>Audit <span class="ma-count${open?'':' ok'}">${items.length?open?`⚠ ${open} open`:'✓ all closed':'✓ no remarks'}</span></h4>
  <p class="mh-note">Audit · check ${last.no} · ${when(last.at)}${last.file?' · '+esc(last.file.split('/').slice(-2).join('/')):''}</p>
- ${items.length?`<div class="ma-row ma-heads"><span>Remark</span><span>Employee</span><span>Audit</span></div>`:''}${items.map((i,n)=>{const s=auditState(i);
-  return `<div class="ma-row ma-${s}"><div><span class="ma-text">${n+1}. ${esc(i.text)}</span><small class="ma-line">${[i.place,lineOf(i)].filter(Boolean).map(esc).join(' · ')}</small>${i.note?`<small>Employee: ${esc(i.note)}</small>`:''}${i.reply?`<small>Audit: ${esc(i.reply)}</small>`:''}${i.done||i.ok?'':`<button type="button" class="ma-why" data-audit-why="${i.id}" title="Tick it with the reason why the drawing is right; the next audit reads it">Not a mistake…</button>`}</div>
-  <label><input type="checkbox" data-audit-tick="${i.id}" ${i.done?'checked':''} ${s==='closed'?'disabled':''} aria-label="Employee: remark ${n+1} is fixed"></label><label><input type="checkbox" class="ma-ok" disabled ${i.ok?'checked':''} aria-label="Audit: remark ${n+1} is confirmed"></label></div>`;}).join('')}
+ ${items.length?`<div class="ma-row ma-heads"><span>Remark</span><span>Fixed</span><span>Audit</span></div>`:''}${items.map((i,n)=>{const s=auditState(i);
+  return `<div class="ma-row ma-${s}"><div><span class="ma-text">${n+1}. ${esc(i.text)}</span><small class="ma-line">${[i.place,lineOf(i)].filter(Boolean).map(esc).join(' · ')}</small>${i.note?`<small>Not a mistake: ${esc(i.note)}</small>`:''}${i.reply?`<small>Audit: ${esc(i.reply)}</small>`:''}${i.done||i.ok?'':`<button type="button" class="ma-why" data-audit-why="${i.id}" title="Tick it with the reason why the drawing is right; the next audit reads it">Not a mistake…</button>`}</div>
+  <label><input type="checkbox" data-audit-tick="${i.id}" ${i.done?'checked':''} ${s==='closed'?'disabled':''} aria-label="Fixed: remark ${n+1}"></label><label><input type="checkbox" class="ma-ok" disabled ${i.ok?'checked':''} aria-label="Audit: remark ${n+1} is confirmed"></label></div>`;}).join('')}
  <p class="talk-error" role="alert" data-audit-error></p>`;
 }
 

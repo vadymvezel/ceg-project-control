@@ -2,6 +2,13 @@
 
 Newest first. Each entry says what changed for users, then technical notes.
 
+## 2026-12-17 — Audit on the group rows
+- With the list grouped, **⚠ Audit: 3 open** now stands on the row of the mark, so its control numbers need not be opened to find it. Click it to see the remarks. The audit is of the drawing, so one audit is for all control numbers of the mark.
+- A Type (or Group) row adds up its marks: **⚠ Audit: 12 open on 5 marks**. Point at it for the marks; click it to open the group.
+- In the card of a mark the column of the first tick is now called **Fixed** (it was Employee).
+- The control numbers under a mark no longer repeat the same ⚠. Without grouping each row has it, as before.
+- Technical: `auditGroupHtml` in `public/mark-audit.js`. Tests in `tests/mark-audit.test.mjs`.
+
 ## 2026-12-17 — Notes as messages; On hold asks why
 - **Hold** on a control number, a mark or a type now asks **Why is it on hold?**, as for a package in Project overview. Without a reason nothing is put on hold. The reason is kept as a note on each mark; releasing writes "▶ Off hold" by itself.
 - **Notes are messages:** a new note no longer replaces the one before. The list and the plan show the last note, with a box under it for a new one. A click on the mark shows all of them, with author and time, together with its chat messages.

@@ -8,7 +8,7 @@ import {usaChecked,rowPdf,groupPdf,filterByColumns,columnValues,activeRule,addTe
 import {moveInOrder} from './chat-order.js';
 import {pinLabel} from './pins.js';
 import {markCardHtml} from './mark-history.js';
-import {auditFlagHtml,auditHtml,talkHtml,openCount} from './mark-audit.js';
+import {auditFlagHtml,auditGroupHtml,auditHtml,talkHtml,openCount} from './mark-audit.js';
 const isRedmarkPath=path=>isRedmark({dir:String(path||'').split('/').slice(0,-1).join('/')});
 const escape=value=>String(value??'').replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
 const value=x=>x==null?'—':escape(x);
@@ -274,7 +274,7 @@ export function createElementDialog({api,getMode,formatDate,onOpenChat,canMove=(
    ...(excel?[]:[{key:'category',label:'Category',vals:r=>[r.zoho.category],html:r=>escape(r.zoho.category)},{key:'zohoStatus',label:'Zoho status',vals:r=>[r.zoho.status],html:r=>`<span class="source-status">${escape(r.zoho.status)}</span>`}]),
    zohoCol('drawn','Drawn','drawn','Drawn'),zohoCol('checkedUkr','Checked UKR','checkedUkr','Checked'),zohoCol('checkedUsa','Checked USA','checkedUsa','Checked'),zohoCol('jobUse','Submitted','jobUse','Submitted'),
    ...(excel?[
-    {key:'pdf',label:'PDF',sub:'~Production',vals:r=>[...(r.pdf?[r.pdf.label,...(r.pdf.duplicate?['Duplicate']:[])]:[drawings.available?'No PDF':'']),...(r.pdfIn?.length?['In PDF of another mark']:[]),...(audits[r.mark]?.open?['Audit open']:[])],html:r=>pdfHtml(r.pdf)+(r.pdfIn?.length?` <span class="pdf-dup" title="The PDF of ${escape(r.pdfIn.join(', '))} lists ${r.controlNos.length===1?'this control number':'a control number of this mark'}; in the Excel it belongs to ${escape(r.mark)}">⚠ In PDF of ${escape(r.pdfIn.join(', '))}</span>`:'')+auditFlagHtml(r.mark,audits[r.mark])},
+    {key:'pdf',label:'PDF',sub:'~Production',vals:r=>[...(r.pdf?[r.pdf.label,...(r.pdf.duplicate?['Duplicate']:[])]:[drawings.available?'No PDF':'']),...(r.pdfIn?.length?['In PDF of another mark']:[]),...(audits[r.mark]?.open?['Audit open']:[])],html:r=>pdfHtml(r.pdf)+(r.pdfIn?.length?` <span class="pdf-dup" title="The PDF of ${escape(r.pdfIn.join(', '))} lists ${r.controlNos.length===1?'this control number':'a control number of this mark'}; in the Excel it belongs to ${escape(r.mark)}">⚠ In PDF of ${escape(r.pdfIn.join(', '))}</span>`:'')+(groupMode==='type'||groupMode==='marks'?'':auditFlagHtml(r.mark,audits[r.mark]))},// in a tree the ⚠ is once, on the MARK row
     {key:'checker',label:'Checker',vals:r=>[r.pdf?.checker],html:r=>cell(r.pdf?.checker)},
     {key:'location',label:'File location',vals:r=>r.pdf?folderLocations(r.pdf.own||r.pdf.locations).map(f=>f.folder):[],html:r=>locationHtml(r.pdf),cls:'location-cell'},
     {key:'history',label:'Mark history',vals:r=>r.histories.flat(),html:r=>r.histories.length?r.histories.map(h=>`<div>${h.map(escape).join(' → ')}</div>`).join(''):'<span class="muted">—</span>',cls:'mark-history'}]:[]),
@@ -397,7 +397,7 @@ export function createElementDialog({api,getMode,formatDate,onOpenChat,canMove=(
     // for all of it; its other cells stay empty. Groups start closed.
     const lead=Math.max(1,cols.findIndex(c=>c.group)<0?cols.length:cols.findIndex(c=>c.group));
     const groupRow=(g,level,kind,counts)=>{const on=openGroups.has(g.key),label=`${kind==='MARK'?'':kind==='TYPE'&&typeHead?'Type ':kind==='GROUP'?'':''}${g.name}`;
-     return `<tr class="tree-row tree-${level} stage-${groupTint(g.rows)}"><td colspan="${lead}"><button type="button" class="tree-toggle" data-tree="${escape(g.key)}" aria-expanded="${on}"><span aria-hidden="true">${on?'▾':'▸'}</span> <small>${kind}</small> <b>${escape(g.name)}</b> <span class="muted">— ${counts}</span></button></td>${cols.slice(lead).map(c=>`<td${c.cls?` class="${c.cls}"`:''}>${c.group?c.group(g.rows,label):''}</td>`).join('')}</tr>`;};
+     return `<tr class="tree-row tree-${level} stage-${groupTint(g.rows)}"><td colspan="${lead}"><button type="button" class="tree-toggle" data-tree="${escape(g.key)}" aria-expanded="${on}"><span aria-hidden="true">${on?'▾':'▸'}</span> <small>${kind}</small> <b>${escape(g.name)}</b> <span class="muted">— ${counts}</span></button>${kind==='MARK'?auditFlagHtml(g.name,audits[g.name]):auditGroupHtml(g.key,g.rows.map(r=>r.mark),audits)}</td>${cols.slice(lead).map(c=>`<td${c.cls?` class="${c.cls}"`:''}>${c.group?c.group(g.rows,label):''}</td>`).join('')}</tr>`;};
     const markRows=(g,level)=>groupRow(g,level,'MARK',`${g.rows.length} control no.`)+(openGroups.has(g.key)?g.rows.slice(0,300).map(r=>rowHtml(r,' tree-leaf tree-leaf-'+level)).join('')+(g.rows.length>300?`<tr><td colspan="${cols.length}" class="muted">… ${g.rows.length-300} more — filter to see them</td></tr>`:''):'');
     const groups=treeGroups(items,groupMode==='type'?r=>(typeHead?r.type:r.group)||'—':null);
     bodyHtml=groups.map(g=>g.marks?groupRow(g,1,typeHead?'TYPE':'GROUP',`${g.marks.length} mark${g.marks.length===1?'':'s'} · ${g.rows.length} control no.`)+(openGroups.has(g.key)?g.marks.map(m=>markRows(m,2)).join(''):''):markRows(g,1)).join('');
