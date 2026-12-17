@@ -20,7 +20,7 @@
   "migrate": "node scripts/migrate-from-previous.mjs"
  },
  "dependencies": {
-  "@electric-sql/pglite": "^0.6.1",
+  "@electric-sql/pglite": "^0.6.3",
   "pdfjs-dist": "6.5.438",
   "pg": "^8.23.1"
  }
