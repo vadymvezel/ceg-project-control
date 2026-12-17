@@ -439,3 +439,9 @@ test('BIM Support of a project adds its Plates Excel from the element window, an
   for(const [path,b] of [['upload',{code,kind:'production',name:'P.xlsx',data:xl(revit)}],['status',{id:old.id,status:'active',version:old.version}],['delete',{id:old.id,version:old.version}]])assert.equal((await post('/api/element-files/'+path,b,olena)).status,403,path+' stays closed');
  }finally{child.kill();await new Promise(r=>child.exitCode!=null||child.signalCode?r():child.once('exit',r));rmSync(dir,{recursive:true,force:true});}
 });
+
+test('Sources: Production and Schedule Excel buttons are only for the administrator, Plates also for BIM Support',async()=>{
+ const {readFileSync}=await import('node:fs'),el=readFileSync(new URL('../public/elements.js',import.meta.url),'utf8'),app=readFileSync(new URL('../public/app.js',import.meta.url),'utf8');
+ assert.match(el,/admin=!!readFile&&isAdmin\(\),addProduction=admin\?addExcel\('production'/);assert.match(el,/addSchedule=admin\?addExcel\('schedule'/);assert.match(el,/addPlates=chatPeople\?\.addPlates&&readFile\?/);
+ assert.match(app,/isAdmin:\(\)=>!data\?\.user\|\|data\.user\.role==='Admin'/);assert.match(el,/isAdmin=\(\)=>false/,'without the option nobody sees them');
+});

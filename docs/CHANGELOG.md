@@ -2,6 +2,16 @@
 
 Newest first. Each entry says what changed for users, then technical notes.
 
+## 2026-12-17 — Timers stop by themselves at midnight
+- At midnight every timer left on, running or paused, is stopped and its time goes to the day it was started on. Before, going on with it the next day added the new hours to the old day.
+- A timer that was forgotten while running counts up to midnight: put the right hours in the cell the next morning.
+- Technical: `stopNight` in `timesheet.mjs`, every 15 s and at the start from `server.mjs` (if the app was off at midnight, it still counts only up to that midnight). Tests in `tests/timesheet.test.mjs`.
+
+## 2026-12-17 — Production and Schedule Excel from Sources
+- The administrator also sees **+ Production Excel** (the mark list from Revit) and **+ Schedule Excel** (the customer's dates) in the element window under **Sources**, next to **+ Plates Excel**. As everywhere, the new file becomes Active and the one before is kept as Outdated.
+- Nobody else sees these two buttons, BIM Support included. Who edits projects still adds these files in the project window, as before.
+- Technical: `addExcel` in `public/elements.js`, `isAdmin` from `public/app.js`; the same `POST /api/element-files/upload` as the project window. Test in `tests/element-files.test.mjs`.
+
 ## 2026-12-17 — Copy to PostgreSQL: the tables it left out
 - **Fix:** `npm run copy-to-postgres` did not copy timesheets and their timers, comments on plans, projects added by hand or each person's own settings, and still said "All tables copied completely". It now copies and checks them too. Nothing changes on SQLite. A copy made before this fix is incomplete: make it again with `--replace`.
 - Comments on plans keep their exact place on PostgreSQL; it rounded them before.

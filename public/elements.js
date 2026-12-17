@@ -30,7 +30,7 @@ const geometry=['depth','width','length','weight'],defaultHidden=['group',...geo
 // Column order (drag a heading left or right), per list (Mark list / Plates), kept in this browser like hidden columns.
 const orderKey=k=>'ceg.elementColumns.order.'+k,loadOrder=k=>{try{const v=JSON.parse(localStorage.getItem(orderKey(k)));if(Array.isArray(v))return v.map(String);}catch{}return [];};
 const loadHidden=()=>{try{const v=JSON.parse(localStorage.getItem(hiddenKey));if(Array.isArray(v))return new Set(v);}catch{}return new Set(defaultHidden);};
-export function createElementDialog({api,getMode,formatDate,onOpenChat,canMove=()=>false,canEdit=()=>true,openOverlay=null,readFile=null,pins=null,host=null,openApart=null}) {
+export function createElementDialog({api,getMode,formatDate,onOpenChat,canMove=()=>false,isAdmin=()=>false,canEdit=()=>true,openOverlay=null,readFile=null,pins=null,host=null,openApart=null}) {
  // Your view (hidden and moved columns, filters of each category), kept on the server for you; read once. The first
  // time it starts from what this browser kept before.
  let view=null,viewTimer=null;
@@ -116,19 +116,22 @@ export function createElementDialog({api,getMode,formatDate,onOpenChat,canMove=(
    if(kept.length){submittal=submittalList(reg.rows,subHead).map(x=>x.value).filter(v=>kept.includes(v));prodCats=excelCategories(prodRows(),data.items,data.available);if(folderStages)prodCats.items=withFolderStages(prodCats.items,prodRows());cats=prodCats;}}
   const stageByMark=new Map(folderStages?[...plateCats.items,...prodCats.items].map(i=>[keyOf(i.name),i]):[]);
   if(excel&&initialCategory&&!initialCategory.startsWith('excel:'))initialCategory=matchElementCategories(cats.categories,data.categories.find(c=>c.id===initialCategory)?.name||'')[0]||'';
-  if(!data.available&&!excel){body.innerHTML=`<div class="register-empty"><h3>No element list yet</h3><p>${escape(data.reason||'Import this project or connect Zoho to inspect its elements.')}</p><p>Or add the Production Excel (from Revit) in the project window.</p></div>`;return;}
   const flags=reg?.flags||{},drawings=reg?.drawings||{available:false},mover=excel&&drawings.available&&canMove();
   if(excel)for(const r of [...reg.rows,...plateRows()])if(r.pdf)r.pdf.mark=r.mark;
-  // + beside the Plates Excel: for whoever edits projects and the project's BIM Support (the server checks it too).
-  const addPlates=chatPeople?.addPlates&&readFile?`<label class="button xl-add plates-add" title="Add a newer Plates Excel (.xlsx): it becomes the Active one, the one before is kept as Outdated">+ Plates Excel<input type="file" accept=".xlsx,.xlsm" data-plates-add aria-label="Add Plates Excel"></label><span class="talk-error" role="alert" data-plates-error></span>`:'';
+  // + beside each Excel. Plates: whoever edits projects and the project's BIM Support (the server checks it too). Production
+  // and Schedule: only the administrator here; others who edit projects add them in the project window, as before.
+  const addExcel=(kind,label,title)=>`<label class="button xl-add source-add" title="${title} (.xlsx): it becomes the Active one, the one before is kept as Outdated">+ ${label} Excel<input type="file" accept=".xlsx,.xlsm" data-source-add="${kind}" aria-label="Add ${label} Excel"></label>`;
+  const admin=!!readFile&&isAdmin(),addProduction=admin?addExcel('production','Production','Add a newer Production Excel, the mark list from Revit'):'',addPlates=chatPeople?.addPlates&&readFile?addExcel('plates','Plates','Add a newer Plates Excel'):'',addSchedule=admin?addExcel('schedule','Schedule',"Add a newer Schedule Excel, the customer's dates"):'';
   source.innerHTML=[data.available?`<span class="badge live">${data.sourceKind==='chatgpt-zoho-import'?'VERIFIED ZOHO SNAPSHOT':'ZOHO / READ ONLY'}</span><span>${data.items.length} Zoho elements · ${data.sourceKind==='chatgpt-zoho-import'?'Imported':'Updated'} ${formatDate(data.updatedAt)}</span>`:'<span class="badge">NO ZOHO DATA</span>',
-   excel?`<span class="badge">EXCEL</span><span title="The Active Production file">${escape(reg.file.name)} · ${reg.rows.length} rows</span>${hasPlates?`<span title="The Active Plates file">· ${escape(reg.plates.file.name)} · ${plateRows().length} plates</span>`:''}${addPlates}${reg.schedule?`<span title="The Active Schedule file: its dates are in the Mark list, after Control No">· Dates: ${escape(reg.schedule.file.name)}</span>`:''}`:'<span class="muted">No Production Excel — add it in the project window for control numbers and mark history</span>'+addPlates,
+   excel?`<span class="badge">EXCEL</span><span title="The Active Production file">${escape(reg.file.name)} · ${reg.rows.length} rows</span>${addProduction}${hasPlates?`<span title="The Active Plates file">· ${escape(reg.plates.file.name)} · ${plateRows().length} plates</span>`:''}${addPlates}${reg.schedule?`<span title="The Active Schedule file: its dates are in the Mark list, after Control No">· Dates: ${escape(reg.schedule.file.name)}</span>`:''}${addSchedule}`:'<span class="muted">No Production Excel — add it in the project window for control numbers and mark history</span>'+addProduction+addPlates+addSchedule,
    excel?(drawings.available?`<span class="badge">PDF</span><span title="${escape(drawings.folder)}">${drawings.files} drawings in ~Production · read ${formatDate(drawings.scannedAt)}</span>${drawings.byNumber?`<span title="The status of each control number comes from the numbers written in the PDF (PIDS)">· by control number${drawings.numbersPending?` (still reading ${drawings.numbersPending} PDFs, reopen in a minute)`:''}</span>`:''}`:`<span class="muted" title="${escape(drawings.reason)}">PDF folder not found</span>`):''].join('');
-  source.querySelector('[data-plates-add]')?.addEventListener('change',async e=>{const input=e.target,file=input.files[0],label=input.closest('label'),error=source.querySelector('[data-plates-error]');if(!file)return;
-   label.classList.add('busy');input.disabled=true;error.textContent='';
-   try{const f=await readFile(file,15*1024*1024);await api('/api/element-files/plates-upload',{code,name:f.name,data:f.data});if(turn!==sequence||!isOpen())return;
-    await open(project,metric,'',channelName,{tab:'plates'});showSource(true);}
-   catch(err){label.classList.remove('busy');input.disabled=false;input.value='';error.textContent=err.message;}});
+  if(source.querySelector('[data-source-add]'))source.insertAdjacentHTML('beforeend','<span class="talk-error" role="alert" data-source-error></span>');
+  source.querySelectorAll('[data-source-add]').forEach(input=>input.onchange=async()=>{const file=input.files[0],kind=input.dataset.sourceAdd,all=[...source.querySelectorAll('[data-source-add]')],label=input.closest('label'),error=source.querySelector('[data-source-error]');if(!file)return;
+   label.classList.add('busy');all.forEach(x=>x.disabled=true);error.textContent='';
+   try{const f=await readFile(file,15*1024*1024),sent={code,name:f.name,data:f.data};await (kind==='plates'?api('/api/element-files/plates-upload',sent):api('/api/element-files/upload',{...sent,kind}));if(turn!==sequence||!isOpen())return;
+    await open(project,metric,'',channelName,{tab:kind==='plates'?'plates':kind==='schedule'?'elements':''});showSource(true);}
+   catch(err){label.classList.remove('busy');all.forEach(x=>x.disabled=false);input.value='';error.textContent=err.message;}});
+  if(!data.available&&!excel){body.innerHTML=`<div class="register-empty"><h3>No element list yet</h3><p>${escape(data.reason||'Import this project or connect Zoho to inspect its elements.')}</p><p>Or add the Production Excel (from Revit) in the project window.</p></div>`;return;}
   let tab=initialCategory||!(data.available||excel)?'elements':'categories',selectedMetric=metric,query='',category=initialCategory,selected=new Set(cats.categories.map(item=>item.id)),grouped=false,limit=500,groupMode=['','mark','type','marks'].includes(view.group)?view.group:'',openGroups=new Set(),targets=[];grouped=groupMode==='mark';
   let planView=null; // the Plan tab, made when first opened
   if(search){query=search;tab='elements';}
