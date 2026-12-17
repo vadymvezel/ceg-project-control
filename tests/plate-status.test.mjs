@@ -51,6 +51,7 @@ test('register: the plates show the status of the CSV and say which file it is; 
   mkdirSync(folder,{recursive:true});writeFileSync(join(folder,'PLATES VERSION EXPORT.csv'),csv);
   const p=(await files.register('live',code)).plates;assert.deepEqual(p.rows.map(r=>r.mark),['SFX616','WILSON','SFX617','TRX115']);assert.deepEqual(p.rows[2].extra,{'Job use':'No',Version:'V2.0'});assert.deepEqual(p.rows[0].extra,{Version:'V5.0',Checked:'OVV/MJK','Job use':'Yes'});assert.equal(p.rows[0].count,3);
   assert.equal(p.status.file,'PLATES VERSION EXPORT.csv');assert.equal(p.status.matched,1);assert.equal(p.status.missing,1);assert.equal(p.status.error,'');
+  assert.deepEqual((await files.plateStatus('live',code)).status,p.status,'what an open window asks every minute');await assert.rejects(files.plateStatus('live','00000'),/Unknown project/);
   assert.equal((await files.activeRows(code,'plates')).rows.length,4,'the added marks can be assigned like the others');
   assert.equal(JSON.parse((await s.db.get("SELECT rows_json FROM element_files WHERE kind='plates'")).rows_json)[0].extra.Version,'V4.1','the Excel itself is not changed');
  }finally{await s.db.close();rmSync(root,{recursive:true,force:true});}

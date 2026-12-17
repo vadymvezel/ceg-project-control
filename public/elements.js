@@ -529,7 +529,14 @@ export function createElementDialog({api,getMode,formatDate,onOpenChat,canMove=(
   }
   // ── Moving PDFs (Admin): pick the PDFs, the folder, see what would happen, then move; recent moves can be moved back ──
   let shownItems=[];
-  async function reloadRegister(fresh=false){try{const r=await api('/api/element-files/register?code='+q+(fresh?'&fresh=1':''));reg=r;Object.assign(flags,r.flags||{});Object.assign(drawings,r.drawings||{});for(const x of [...reg.rows,...plateRows()])if(x.pdf)x.pdf.mark=x.mark;showPlateStatus();}catch{}render();}
+  async function reloadRegister(fresh=false){try{const r=await api('/api/element-files/register?code='+q+(fresh?'&fresh=1':''));reg=r;Object.assign(flags,r.flags||{});Object.assign(drawings,r.drawings||{});for(const x of [...reg.rows,...plateRows()])if(x.pdf)x.pdf.mark=x.mark;
+   if(hasPlates){Object.assign(plateCats,excelCategories(plateRows(),data.items,data.available));if(folderStages)plateCats.items=withFolderStages(plateCats.items,plateRows());setColumns();}showPlateStatus();}catch{}render();}
+  // A newer Revit CSV shows by itself: the open Plates list asks every minute. Not while something is typed or a small window is open.
+  if(hasPlates){const csvOf=s=>s?[s.file,s.at,s.newer,s.error].join('|'):'',busy=()=>popup?.isConnected||/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName||'')&&body.contains(document.activeElement);let asking=false,asked=Date.now(),shown=false; // looked at every 2 s, asked once a minute and when the Plates tab is opened
+   const timer=setInterval(async()=>{if(turn!==sequence||inline&&!host.isConnected){clearInterval(timer);return;}
+    const on=tab==='elements'&&kind==='plates';if(on&&!shown)asked=0;shown=on;
+    const ready=()=>turn===sequence&&isOpen()&&!document.hidden&&body.offsetParent&&tab==='elements'&&kind==='plates'&&!busy();if(asking||Date.now()-asked<60000||!ready())return;asking=true;asked=Date.now();
+    try{const {status}=await api('/api/element-files/plate-status?code='+q);if(csvOf(status)!==csvOf(reg.plates.status)){if(ready())await reloadRegister();else asked=0;}}catch{}finally{asking=false;}},2000);}
   refreshPdfs=async()=>{sourceToggle?.classList.add('busy');try{await reloadRegister(true);planView?.reload();}finally{sourceToggle?.classList.remove('busy');}};
   // The status switch of each PDF (Drawn | Ready | In USA | Job use): choosing another status moves the PDF to that
   // folder of its element folder. A PDF of the same name already there is shown under the row with both files' time and

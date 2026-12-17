@@ -349,6 +349,7 @@ export function createElementFiles(store,{projectsRoot=process.env.CEG_DRAWINGS_
    const back=result.filter(x=>x.status==='moved').length;
    await log(mode,code,`${by} moved ${back} of ${rows.length} drawing PDF${rows.length===1?'':'s'} back to where they were`);
    scans.delete(code);return {moved:back,moves:result};},
+  async plateStatus(mode,code){await known(mode,code);return {status:(await api.activeRows(code,'plates'))?.status||null};},
   // Rows of the Active file of a kind (the project's skeleton), or null.
   async activeRows(code,kind='production'){const f=await db.get("SELECT id,name,rows_json FROM element_files WHERE code=? AND kind=? AND status='active'",code,kind);
    if(!f)return null;const r={id:f.id,name:f.name,rows:JSON.parse(f.rows_json)};return kind==='plates'?withStatus(code,r):r;},

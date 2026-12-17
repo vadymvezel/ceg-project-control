@@ -240,6 +240,8 @@ async function route(req,res,u,mode,user){
     return {...markHistory({mark:all[0].mark,locations:pdf?.locations||[],events,hours,drawnBy:by,modeller,code:code_}),code,category:all[0].category||'',plate:!rows.length,controlNos,modeller,hoursShown:admin,audit:await markAudit.mark(code,all[0].mark)};})());
    // The audited marks of a project with their open remarks (the ⚠ in the element list).
    if(req.method==='GET'&&route==='/audits')return send(res,200,(async()=>{const code=String(u.searchParams.get('code')||'');await knownProject(mode,code);return markAudit.project(code);})());
+   // Only which Revit CSV the plates' status is from: an open window asks every minute whether there is a newer one.
+   if(req.method==='GET'&&route==='/plate-status')return send(res,200,elementFiles.plateStatus(mode,u.searchParams.get('code')));
    if(req.method==='GET'&&route==='/register')return send(res,200,elementFiles.register(mode,u.searchParams.get('code'),{fresh:u.searchParams.get('fresh')==='1'}));
    // A drawing PDF from the project's ~Production folder (read only), opened in the browser.
    if(req.method==='GET'&&route==='/pdf'){const f=await elementFiles.pdf(mode,u.searchParams.get('code'),u.searchParams.get('path')),ascii=f.name.replace(/[^\x20-\x7e]|["\\]/g,'_');

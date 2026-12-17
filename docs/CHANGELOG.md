@@ -3,10 +3,10 @@
 Newest first. Each entry says what changed for users, then technical notes.
 
 ## 2026-12-17 — Plates: status from the Revit CSV
-- **Checked**, **Job use** and **Version** of the plates now come by themselves from the newest CSV in `X_COUNT\PLATES` of the project folder (such as `PLATES VERSION EXPORT.csv`). Export it from Revit again and the list shows it the next time it is opened, or when **Sources** is opened. Works in every project that has this folder.
+- **Checked**, **Job use** and **Version** of the plates now come by themselves from the newest CSV in `X_COUNT\PLATES` of the project folder (such as `PLATES VERSION EXPORT.csv`). Export it from Revit again and it is there when the Plates tab is opened; an open Plates list shows it by itself within a minute (it waits while you type or have a small window open). Works in every project that has this folder.
 - The Plates Excel gives the types; the **Qty** column is gone from the Plates tab (the Mark list keeps it). A plate the CSV does not have keeps what the Excel says. Marks that are only in the CSV are in the list too, in the category **Only in Revit CSV**, without a type.
 - **Sources** names the CSV and its time, and says so when a file cannot be read (the last good one stays). The headings of these columns say *Revit CSV*.
-- Technical: `plate-status.mjs`, `plates.status` in `GET /api/element-files/register`; read only, nothing stored. Tests in `tests/plate-status.test.mjs`.
+- Technical: `plate-status.mjs`, `plates.status` in `GET /api/element-files/register`, `GET /api/element-files/plate-status` for the look every minute; read only, nothing stored. Tests in `tests/plate-status.test.mjs`.
 
 ## 2026-12-17 — Timers stop by themselves at midnight
 - At midnight every timer left on, running or paused, is stopped and its time goes to the day it was started on. Before, going on with it the next day added the new hours to the old day.
