@@ -72,7 +72,7 @@ export function createSchedulePanel({root,api,toast,openNotes=()=>{},noteText=t=
   const elements=await api('/api/elements?pdf=1&code='+encodeURIComponent(projectCode)).catch(()=>null);
   if(pdfCode!==projectCode)return;pdf=pdfProgress(elements);if(pdf&&mode==='project'&&!saving&&!drag)render();}
  function position(element,left,width){element.style.left=left+'px';if(width!==undefined)element.style.width=Math.max(1,width)+'px';}
- function place(){root.querySelectorAll('[data-cal-left]').forEach(el=>position(el,Number(el.dataset.calLeft),el.dataset.calWidth===undefined?undefined:Number(el.dataset.calWidth)));root.querySelectorAll('[data-h]').forEach(el=>{el.style.height=el.dataset.h+'px';el.style.top=(21-Number(el.dataset.h))+'px';});}
+ function place(){root.querySelectorAll('[data-max-w]').forEach(el=>{el.style.maxWidth=el.dataset.maxW+'px';});root.querySelectorAll('[data-cal-left]').forEach(el=>position(el,Number(el.dataset.calLeft),el.dataset.calWidth===undefined?undefined:Number(el.dataset.calWidth)));root.querySelectorAll('[data-h]').forEach(el=>{el.style.height=el.dataset.h+'px';el.style.top=(21-Number(el.dataset.h))+'px';});}
 
  // Actual work (green): one column per day with logged hours, as tall as the hours of that day (8 h ≈ 7 px, 30 h and
  // more = full height), so a busy week stands out from a day with one hour.
@@ -87,12 +87,23 @@ export function createSchedulePanel({root,api,toast,openNotes=()=>{},noteText=t=
   return holdSpans(r.holds,range.from,range.to).map(h=>{const label=(h.status==='block'?'Blocked':'On hold')+(h.since?' since '+dateLabel(h.since,true):'')+(h.until?' · back '+dateLabel(h.until,true):' · still on hold');
    return `<div class="schedule-hold ${h.status==='block'?'is-block':''} ${h.open?'is-open':''}" data-cal-left="${(h.start-range.from)*px}" data-cal-width="${(h.end-h.start+1)*px}" title="${escape(label)}"></div>${h.marked?`<div class="schedule-hold-start ${h.status==='block'?'is-block':''}" data-cal-left="${(h.start-range.from)*px}" title="${escape(label)}"></div>`:''}`;}).join('');
  }
+ // Why it is on hold: a small ⏸ label under the hold line from the day it started. The project's own hold is shown once, on
+ // the first row of the project; a package's on its own row. Still on hold: with the reason; over: only the icon, if a reason was written. Click = notes.
+ let firstRows=new Set();
+ function holdWhyMarkup(r){
+  const own=f=>f==='risk'?firstRows.has(r.key):f!=='erectionStatus',list=(r.holds||[]).filter(h=>h.field&&own(h.field)),track=(range.to-range.from+1)*px;
+  return ['risk',r.statusField].flatMap(f=>holdSpans(list.filter(h=>h.field===f),range.from,range.to)).filter(h=>h.open||h.reason).map(h=>{
+   const word=healthLabel(h.label||'On hold'),left=(h.start-range.from)*px+3,why=h.reason||'No reason written',room=Math.min(360,track-left-4);
+   const when=h.reasonAt?' ('+[h.reasonBy,new Date(h.reasonAt).toLocaleDateString('en-GB',{timeZone:'Europe/Kyiv',day:'2-digit',month:'short',year:'numeric'})].filter(Boolean).join(', ')+')':'';
+   const title=(h.field==='risk'?'Project':r.name)+' · '+word+(h.since?' since '+dateLabel(h.since,true):'')+(h.until?' · back '+dateLabel(h.until,true):'')+'\n'+why+when+'\nClick to open the notes';
+   return `<button type="button" class="schedule-hold-why ${h.status==='block'?'is-block':''} ${h.open?'':'is-over'}" data-calendar-notes="${escape(r.projectCode||code)}" data-cal-left="${left}" data-max-w="${Math.max(20,room)}" title="${escape(title)}" aria-label="${escape(title)}"><i aria-hidden="true">⏸</i>${h.open&&room>=90?`<b>${escape(word)}</b><span class="${h.reason?'':'is-empty'}">${escape(why)}</span>`:''}</button>`;}).join('');
+ }
  function barMarkup(r){
   const a=r.actual,period=r.key===selected&&draft?draft:r.forecast,isDraft=r.key===selected&&!r.forecast,actual=a.start?actualMarkup(r):'<span class="schedule-no-actual">No logged work</span>';
   const forecast=period?`<div class="schedule-forecast-bar ${isDraft?'is-draft':''}" data-forecast-bar="${escape(r.key)}" data-cal-left="${(dayNumber(period.start)-range.from)*px}" data-cal-width="${periodDays(period)*px}" tabindex="0" role="group" aria-label="${escape('Move '+r.name+' forecast: '+span(period))}" title="${escape((isDraft?'Draft · ':'')+span(period)+' · '+periodDays(period)+' calendar days. Drag to move; use edges to resize.')}" data-days="${periodDays(period)}"><button type="button" class="schedule-bar-handle start" data-edge="start" aria-label="${escape('Change '+r.name+' forecast start')}"></button><span class="schedule-bar-text">${escape((isDraft?'Draft · ':'')+span(period))}</span><button type="button" class="schedule-bar-handle end" data-edge="end" aria-label="${escape('Change '+r.name+' forecast finish')}"></button></div>`:`<button type="button" class="schedule-add-forecast" data-select="${escape(r.key)}" data-cal-left="${Math.max(12,Math.min((dayNumber(a.end||calendarToday())-range.from)*px,(range.to-range.from)*px-130))}">＋ Set forecast</button>`;
   const deadline=dayNumber(r.submission)!==null?`<div class="schedule-submission" data-cal-left="${(dayNumber(r.submission)-range.from+.5)*px}" title="${escape('Planned submission: '+dateLabel(r.submission,true))}"><span aria-hidden="true"></span><b>${escape(dateLabel(r.submission))}</b></div>`:'';
   const submitted=dayNumber(r.actualSubmission)!==null?`<div class="schedule-submitted" data-cal-left="${(dayNumber(r.actualSubmission)-range.from+.5)*px}" title="${escape('Submitted: '+dateLabel(r.actualSubmission,true))}"><span aria-hidden="true">✓</span><b>${escape(dateLabel(r.actualSubmission))}</b></div>`:'';
-  return holdMarkup(r)+actual+forecast+deadline+submitted;
+  return holdMarkup(r)+actual+forecast+deadline+submitted+holdWhyMarkup(r);
  }
  function rowMarkup(r,groupHeader=false){
   const drawn=mode==='project'&&r.listId?pdf?.get(String(r.listId)):null,status=r.manualStatus&&r.manualStatus!=='Unknown'?r.manualStatus:drawn?.total?`${drawn.drawn}/${drawn.total} drawn · PDF`:r.taskCount?`${r.closedTasks}/${r.taskCount} tasks closed`:'No task data';
@@ -105,6 +116,7 @@ export function createSchedulePanel({root,api,toast,openNotes=()=>{},noteText=t=
  function render(){
   if(!data||!range)return;saveFilters();const scroll=$('#scheduleScroll'),left=scroll.scrollLeft,top=scroll.scrollTop,labelWidth=innerWidth<760?210:260,days=range.to-range.from+1;
   const displayRows=visibleRows();if(selected&&!displayRows.some(r=>r.key===selected)){selected=displayRows[0]?.key||null;draft=selected?defaultPeriod(row()):null;dirty=false;}
+  {const seen=new Set();firstRows=new Set(displayRows.filter(r=>!seen.has(r.projectCode)&&seen.add(r.projectCode)).map(r=>r.key));}
   const viewport=Math.max(560,scroll.clientWidth-labelWidth);px=zoom==='fit'?Math.max(.18,viewport/days):({day:30,week:14,month:5,quarter:2,year:1}[zoom]||5);
   const width=Math.max(viewport,days*px);root.style.setProperty('--calendar-label-width',labelWidth+'px');root.style.setProperty('--calendar-track-width',width+'px');root.style.setProperty('--calendar-width',labelWidth+width+'px');
   const {months,ticks}=calendarTicks(range.from,range.to,px),today=dayNumber(calendarToday());

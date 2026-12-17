@@ -37,7 +37,7 @@ export function holdSpans(holds,from,to,today=calendarToday()){
  const seen=new Set(),out=[],now=dayNumber(today);
  for(const h of holds||[]){if(h.status!=='hold'&&h.status!=='block')continue;const id=h.status+'|'+h.start+'|'+(h.end||'');if(seen.has(id))continue;seen.add(id);
   const marked=dayNumber(h.start)!==null&&h.start>'2000',start=marked?dayNumber(h.start):from,end=h.end?dayNumber(h.end)-1:now;
-  if(end<start||end<from||start>to)continue;out.push({status:h.status,start:Math.max(start,from),end:Math.min(end,to),marked:marked&&start>=from,open:!h.end,since:marked?h.start:null,until:h.end||null});}
+  if(end<start||end<from||start>to)continue;out.push({status:h.status,start:Math.max(start,from),end:Math.min(end,to),marked:marked&&start>=from,open:!h.end,since:marked?h.start:null,until:h.end||null,...(h.field?{field:h.field,label:h.label,reason:h.reason||'',reasonBy:h.reasonBy||'',reasonAt:h.reasonAt||null}:{})});}
  return out.sort((a,b)=>a.start-b.start);
 }
 // Order of the projects in the calendar, in groups for the menu: [group, [[key, label]…]]. reverse turns any order round.

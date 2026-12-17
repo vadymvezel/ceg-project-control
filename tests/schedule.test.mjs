@@ -120,3 +120,16 @@ test('calendar sorting: hours, last 4 weeks, longest on hold, team, and reverse'
  assert.deepEqual(sort('hours',{reverse:true}),['26503','26501','26502']);
  assert.ok(calendarSorts.length>=17&&calendarSorts.every(([k,l])=>k&&l));
 });
+
+test('calendar: a hold says why, from the note written when it was set',async()=>{
+ const {holdReasons}=await import('../schedule.mjs');
+ const n=(day,text)=>({at:day+'T09:00:00.000Z',author:'OVV',text});
+ const notes=[n('2026-11-05','⏸ HOLD (CEG) · F on hold · Waiting for drawings · rev B'),n('2026-11-06','Just a note'),n('2026-11-20','⏸ HOLD (Sub) · 11.25.26 Re submitted for approval'),n('2026-11-21','⏸ no tag here')];
+ assert.deepEqual(holdReasons(notes).map(r=>[r.fields,r.text]),[[['risk','erection.Foundation'],'Waiting for drawings · rev B'],[['risk'],'11.25.26 Re submitted for approval']]);
+ const m=(risk,Foundation)=>({risk,erection:{Foundation}}),history=[{day:'2026-11-05',before:m('On track','In progress'),after:m('On hold','On hold')},{day:'2026-11-09',before:m('On hold','On hold'),after:m('On track','In progress')},{day:'2026-11-20',before:m('On track','In progress'),after:m('HOLD (Sub)','In progress')}];
+ const s=buildSchedule({project:{code:'26520',name:'Casino',manual:{}},history,notes}),row=s.rows.find(r=>r.key==='erection:Foundation');
+ assert.deepEqual(row.holds.map(h=>[h.field,h.label,h.start,h.end,h.reason]),[['erection.Foundation','On hold','2026-11-05','2026-11-09','Waiting for drawings · rev B'],['risk','On hold','2026-11-05','2026-11-09','Waiting for drawings · rev B'],['risk','HOLD (Sub)','2026-11-20',null,'11.25.26 Re submitted for approval']]);
+ const spans=holdSpans(row.holds.filter(h=>h.field==='risk'),dayNumber('2026-11-01'),dayNumber('2026-12-31'),'2026-12-17');
+ assert.deepEqual([spans[1].label,spans[1].reason,spans[1].reasonBy,spans[1].open],['HOLD (Sub)','11.25.26 Re submitted for approval','OVV',true]);
+ assert.equal(buildSchedule({project:{code:'26520',name:'Casino',manual:{}},history}).rows[0].holds.at(-1).reason,undefined,'no note: no reason');
+});

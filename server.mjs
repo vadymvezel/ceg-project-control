@@ -82,7 +82,7 @@ async function manualHistory(code){
 async function calendarProject(code,daily=false){
  const entry=(await store.catalog('live')).find(p=>p[0]===code);if(!entry)throw Error('Unknown project');
  const auto=await store.auto(code),raw=await store.catalogData(code);
- return buildSchedule({project:{code,name:entry[1],manual:await store.manual('live',code),auto:{start:raw.start_date||null,team:raw.project_group?.name||null,...auto}},tasks:await store.records(code,'tasks'),logs:await store.records(code,'logs'),lists:await store.records(code,'lists'),mapping:auto.ticketMapping||settings().projects[code]||{},forecasts:await calendarStore.read(code),history:await manualHistory(code),daily});
+ return buildSchedule({project:{code,name:entry[1],manual:await store.manual('live',code),auto:{start:raw.start_date||null,team:raw.project_group?.name||null,...auto}},tasks:await store.records(code,'tasks'),logs:await store.records(code,'logs'),lists:await store.records(code,'lists'),mapping:auto.ticketMapping||settings().projects[code]||{},forecasts:await calendarStore.read(code),history:await manualHistory(code),notes:await store.comments('live',code),daily});
 }
 // The portfolio calendar parses every task and time log of every project; keep it until data or settings change.
 let portfolioCache={key:null,value:null},officeCache=new Map();

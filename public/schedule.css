@@ -259,3 +259,11 @@ dialog.office-hours::backdrop{background:rgba(20,32,48,.35)}
 .oh-total{margin:8px 6px 0;font-weight:600}
 .oh-note{margin:8px 0 0;color:#6b7684;font-size:12px}
 @media (max-width:980px){.oh-body{flex-direction:column;align-items:stretch}.oh-plot{flex:none;width:100%}.oh-legend{width:100%;max-height:none;display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr))}}
+/* Why it is on hold: under the hold line, above the bottom edge of the row */
+#schedule .schedule-hold-why{position:absolute;bottom:2px;z-index:6;display:flex;align-items:center;gap:5px;height:16px;padding:0 6px 0 4px;box-sizing:border-box;overflow:hidden;white-space:nowrap;border:1px solid #efcda8;border-radius:4px;background:#fff0df;color:#6b3d10;font-size:10px;line-height:14px;text-align:left;cursor:pointer}
+#schedule .schedule-row:not(.schedule-project-row):has(.schedule-hold-why){min-height:65px}
+#schedule .schedule-hold-why:hover{border-color:#f07c1a;background:#ffe6cb}
+#schedule .schedule-hold-why i{flex:0 0 auto;font-style:normal;color:#d9660b}#schedule .schedule-hold-why b{flex:0 0 auto;font-weight:650}
+#schedule .schedule-hold-why span{overflow:hidden;text-overflow:ellipsis}#schedule .schedule-hold-why .is-empty{font-style:italic;opacity:.75}
+#schedule .schedule-hold-why.is-over{padding:0 3px;opacity:.75}
+#schedule .schedule-hold-why.is-block{border-color:#e0a39d;background:#fbe8e6;color:#8f342a}#schedule .schedule-hold-why.is-block i{color:#c9453f}

@@ -297,7 +297,7 @@ $('#closeHold').onclick=closeHold;$('#skipHold').onclick=closeHold;
 $('#holdReason').onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();$('#holdForm').requestSubmit();}};
 $('#holdForm').onsubmit=async e=>{
  e.preventDefault();const ctx=holdContext,reason=$('#holdReason').value.trim();if(!ctx){closeHold();return;}if(!reason){closeHold();return;}
- $('#saveHold').disabled=true;try{await postNote(ctx.code,`⏸ ${ctx.tags.join(' · ')} · ${reason}`);closeHold();toast('Note added · '+ctx.code);}catch(error){toast(error.message);}finally{$('#saveHold').disabled=false;}
+ $('#saveHold').disabled=true;try{await postNote(ctx.code,`⏸ ${ctx.tags.join(' · ')} · ${reason}`);closeHold();toast('Note added · '+ctx.code);if(page==='schedule')schedulePanel.show(data.projects);}catch(error){toast(error.message);}finally{$('#saveHold').disabled=false;}
 };
 const inlineDateMenu=document.createElement('div');inlineDateMenu.id='inlineDateMenu';inlineDateMenu.className='inline-date-menu';inlineDateMenu.hidden=true;inlineDateMenu.setAttribute('role','dialog');document.body.append(inlineDateMenu);
 function openInlineDate(anchor){

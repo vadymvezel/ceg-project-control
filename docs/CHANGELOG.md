@@ -2,6 +2,12 @@
 
 Newest first. Each entry says what changed for users, then technical notes.
 
+## 2026-12-17 — Calendar: why a project is on hold
+- Under the orange hold line a ⏸ label says **which HOLD it is and why**, from the day it started. Point at it for the full text, who wrote it and when; click it to open the notes.
+- The project's own hold is shown once, on its first row; the hold of one package (Foundation, Masters…) on the row of that package. A hold that is over keeps only the ⏸ icon, if a reason was written.
+- The reason is the note the app asks for when a status is set to HOLD. Where it was skipped, the label says *No reason written*.
+- Technical: `holdReasons` in `schedule.mjs` reads these notes (`⏸ HOLD (Sub) · reason`); `holds` of `GET /api/schedule` have `field`, `label`, `reason`, `reasonBy`, `reasonAt`. Nothing new is stored. Test in `tests/schedule.test.mjs`.
+
 ## 2026-12-17 — Drawn, Checked and Submitted by PDF
 - **Project overview** counts Drawn, Checked and Submitted by the PDF folders in `~Production`, not by Zoho, for every project with a Production Excel; the total is then the marks of that Excel. Zoho was often behind (26535: Zoho said 7 drawn, the folders 123). The "all projects" card and the CSV export use the same numbers.
 - The project window and the element window count the same way, so the numbers agree. Before, they took whichever of Zoho and the PDF was further. The Zoho columns of the Mark list still show Zoho.

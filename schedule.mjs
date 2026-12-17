@@ -14,7 +14,23 @@ export function holdPeriods(history,field){
  for(const e of history){const now=kind(statusOf(e.after,field));if(open&&now!==open.status){out.push({...open,end:e.day});open=null;}if(now&&!open)open={start:e.day,status:now};}
  if(open)out.push({...open,end:null});return out;
 }
-export function buildSchedule({project,tasks=[],logs=[],lists=[],mapping={},forecasts=[],history=[],daily=false}){
+// Why something is on hold: the note the app asks for when a status is set to HOLD, "⏸ HOLD (Sub) · F on hold · reason".
+// A tag without a letter is the project itself (field risk); otherwise F/H/V/S/M/P or a phase (FAB1).
+const tagField=tag=>{if(/^HOLD \((CEG|Sub|A\/E)\)$/.test(tag))return 'risk';const m=/^(\S+) (?:on hold|HOLD \((?:CEG|A\/E)\))$/.exec(tag);if(!m)return null;
+ const own={F:'erection.Foundation',H:'erection.Horizontal',V:'erection.Vertical',S:'erection.Stairs',M:'masters',P:'productionStatus'}[m[1]];if(own)return own;
+ const phase=Object.values(customPhases).flatMap(groups=>groups.flatMap(g=>g.items)).find(i=>i.short===m[1]);return phase?'phases.'+phase.id+'.status':null;};
+export function holdReasons(notes){
+ return (notes||[]).flatMap(n=>{const m=/^⏸ ([\s\S]*)$/.exec(n.text||'');if(!m)return [];const parts=m[1].split(' · '),fields=[];while(parts.length&&tagField(parts[0]))fields.push(tagField(parts.shift()));
+  const text=parts.join(' · ').trim();return fields.length&&text?[{fields,text,by:n.author||'',at:n.at}]:[];});
+}
+// The hold periods of a field with its status word and the last reason written during each.
+function explainedHolds(history,field,reasons){
+ return holdPeriods(history,field).map(h=>{const during=day=>day>=h.start&&(!h.end||day<h.end||h.start===h.end),held=v=>/^(On hold|Blocked|HOLD \(.+\))$/.test(v||'');
+  const label=history.filter(e=>during(e.day)).map(e=>statusOf(e.after,field)).filter(held).at(-1)||statusOf(history[0].before,field),why=reasons.filter(r=>r.fields.includes(field)&&during(String(r.at).slice(0,10))).at(-1);
+  return {...h,field,label,...(why?{reason:why.text,reasonBy:why.by,reasonAt:why.at}:{})};});
+}
+export function buildSchedule({project,tasks=[],logs=[],lists=[],mapping={},forecasts=[],history=[],notes=[],daily=false}){
+ const reasons=holdReasons(notes);
  const plans=new Map(forecasts.map(p=>[p.row_key,p])),classify=taskClassifier(lists,mapping),listMap=new Map(lists.map(l=>[String(l.id),l])),rows=[],byKey=new Map();
  const row=(key,name,group,extra={})=>{if(byKey.has(key))return byKey.get(key);const saved=plans.get(key);const r={key,name,group,summary:false,actual:emptyActual(),taskCount:0,closedTasks:0,manualStatus:null,submission:null,forecast:saved?.start_day?{start:saved.start_day,end:saved.end_day}:null,version:saved?.version||0,updatedAt:saved?.updated_at||null,...extra};rows.push(r);byKey.set(key,r);return r;};
  const erection=row('erection:all','Erection','erection',{summary:true,statusField:'erectionStatus',manualStatus:project.manual?.erectionStatus||'Unknown'});
@@ -46,7 +62,7 @@ export function buildSchedule({project,tasks=[],logs=[],lists=[],mapping={},fore
  for(const summary of [erection,production]){const children=rows.filter(r=>r.group===summary.group&&!r.summary);summary.actual=combine(children);summary.taskCount=children.reduce((s,r)=>s+r.taskCount,0);summary.closedTasks=children.reduce((s,r)=>s+r.closedTasks,0);summary.forecastSource=summary.forecast?'manual':null;
   if(!summary.forecast){const periods=children.map(r=>r.forecast).filter(Boolean);if(periods.length){summary.forecast={start:periods.map(p=>p.start).sort()[0],end:periods.map(p=>p.end).sort().at(-1)};summary.forecastSource='sections';}}
  }
- for(const r of rows){r.holds=[...holdPeriods(history,r.statusField),...holdPeriods(history,'risk')];if(daily&&!r.summary)r.daily=[...(dailyMaps.get(r.key)||[])].map(([k,minutes])=>{const [date,name]=[k.slice(0,10),k.slice(11)];return {date,name,minutes};});}
+ for(const r of rows){r.holds=[...explainedHolds(history,r.statusField,reasons),...explainedHolds(history,'risk',reasons)];if(daily&&!r.summary)r.daily=[...(dailyMaps.get(r.key)||[])].map(([k,minutes])=>{const [date,name]=[k.slice(0,10),k.slice(11)];return {date,name,minutes};});}
  for(const r of rows){r.projectCode=project.code;r.projectName=project.name;r.projectStart=project.manual?.startOverride||project.auto?.start||null;r.sourceKey=r.key;}
  // For phase projects the original Zoho erection lists are hidden after their hours were added to the Erection total.
  // (The daily view for the project charts keeps them, so people and hours per section stay visible there.)
