@@ -2,6 +2,11 @@
 
 Newest first. Each entry says what changed for users, then technical notes.
 
+## 2026-12-17 — Copy to PostgreSQL: the tables it left out
+- **Fix:** `npm run copy-to-postgres` did not copy timesheets and their timers, comments on plans, projects added by hand or each person's own settings, and still said "All tables copied completely". It now copies and checks them too. Nothing changes on SQLite. A copy made before this fix is incomplete: make it again with `--replace`.
+- Comments on plans keep their exact place on PostgreSQL; it rounded them before.
+- Technical: `tables` and `identityTables` in `schema.mjs`; migration 40 (`plan_notes.x`, `y` as `DOUBLE PRECISION`, PostgreSQL only). A test in `tests/database.test.mjs` fails when a migration adds a table that the copy does not know.
+
 ## 2026-12-17 — BIM Support adds the Plates Excel
 - Whoever has the role **BIM Support** (project chat → Members, set by the administrator) in a project sees **+ Plates Excel** in the element window under **Sources** and can add a newer Plates file there. Whoever edits projects sees it too.
 - The new file becomes Active at once and the one before is kept as Outdated, as when it is added in the project window. The role gives no right to the Production or Schedule Excel, to older files or to other projects.

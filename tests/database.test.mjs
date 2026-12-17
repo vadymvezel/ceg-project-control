@@ -6,7 +6,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {DatabaseSync} from 'node:sqlite';
 import {numbered,openDatabase} from '../db.mjs';
-import {migrations} from '../schema.mjs';
+import {migrate,migrations,tables,identityTables} from '../schema.mjs';
 import {createStore} from '../store.mjs';
 import {createTeamStore} from '../team.mjs';
 import {createChat} from '../chat.mjs';
@@ -34,6 +34,46 @@ test('migrations run once and bring an old SQLite file up to date without touchi
   await s.log('live',null,'test','actor column works');await s.db.close();
   s=await createStore(file);assert.equal((await s.db.all('SELECT id FROM schema_migrations')).length,migrations.length,'a second start runs nothing again');await s.db.close();
  }finally{rmSync(dir,{recursive:true,force:true});}
+});
+
+test('the copy covers every table the migrations create, and continues every generated id',async()=>{
+ const notCopied=['schema_migrations']; // written by the migrations themselves on the target
+ const pg=await openDatabase('pglite:memory'),lite=await openDatabase(':memory:');
+ try{
+  await migrate(pg);await migrate(lite);
+  const inPg=(await pg.all("SELECT table_name FROM information_schema.tables WHERE table_schema=current_schema() AND table_type='BASE TABLE'")).map(r=>r.table_name);
+  const inLite=(await lite.all("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'")).map(r=>r.name);
+  const expected=[...tables,...notCopied].sort();
+  assert.deepEqual(inPg.sort(),expected,'tables in schema.mjs lists every PostgreSQL table once');
+  assert.deepEqual(inLite.sort(),expected,'tables in schema.mjs lists every SQLite table once');
+  const generated=(await pg.all("SELECT table_name FROM information_schema.columns WHERE table_schema=current_schema() AND is_identity='YES'")).map(r=>r.table_name);
+  assert.deepEqual([...identityTables].sort(),generated.sort(),'identityTables lists every table with a generated id');
+ }finally{await pg.close();await lite.close();}
+});
+
+test('copy to PostgreSQL: timesheets, plan notes, manual projects and settings arrive, and new rows can be added',async()=>{
+ const dir=temp(),file=join(dir,'ceg.sqlite'),pg=await openDatabase('pglite:memory');
+ const addRow=(db,work)=>db.insert('INSERT INTO timesheet_rows(person,week,code,work,minutes_json,position,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?)','Ivan','2026-12-14','26520',work,'[60,0,0,0,0,0,0]',1,'x','x');
+ const addNote=(db,x,y)=>db.insert('INSERT INTO plan_notes(code,plan,x,y,body,created_by,created_at) VALUES(?,?,?,?,?,?,?)','26520','Level 1.dxf',x,y,'Check','Ivan','x');
+ try{
+  const s=await createStore(file);
+  const rows=[];for(const work of ['Modelling','Drawing','Checking'])rows.push(await addRow(s.db,work));
+  await s.db.run('INSERT INTO timesheet_timers(person,row_id,started_at,banked_ms) VALUES(?,?,?,?)','Ivan',rows[1],'2026-12-14T08:00:00Z',5);
+  await s.db.run('INSERT INTO timesheet_timers_aside(person,row_id,started_at,paused_at,banked_ms) VALUES(?,?,?,?,?)','Ivan',rows[0],'2026-12-14T07:00:00Z','2026-12-14T08:00:00Z',3600000);
+  const note=await addNote(s.db,1234.56789012,0.1);
+  await s.db.run('INSERT INTO manual_projects(code,name,created_by,created_at) VALUES(?,?,?,?)','M-001','Own project','Ivan','x');
+  await s.db.run('INSERT INTO user_prefs("user",pref_key,json,updated_at) VALUES(?,?,?,?)','Ivan','overview','{}','x');
+  await s.db.close();
+
+  const result=await copyDatabase({sourceFile:file,target:pg});
+  assert.equal(result.ok,true,JSON.stringify(result.tables.filter(t=>!t.same)));
+  const copied=Object.fromEntries(result.tables.map(t=>[t.table,t.target]));
+  assert.deepEqual([copied.timesheet_rows,copied.timesheet_timers,copied.timesheet_timers_aside,copied.plan_notes,copied.manual_projects,copied.user_prefs],[3,1,1,1,1,1]);
+  assert.deepEqual((await pg.all('SELECT id,work FROM timesheet_rows ORDER BY id')).map(r=>[r.id,r.work]),[[rows[0],'Modelling'],[rows[1],'Drawing'],[rows[2],'Checking']]);
+  assert.deepEqual({...await pg.get('SELECT x,y FROM plan_notes')},{x:1234.56789012,y:0.1},'a pin keeps its exact place');
+  assert.equal(await addRow(pg,'After the switch'),rows[2]+1,'new timesheet ids continue after the copied ones');
+  assert.equal(await addNote(pg,1,2),note+1);
+ }finally{await pg.close();rmSync(dir,{recursive:true,force:true});}
 });
 
 test('copy to PostgreSQL: every table complete and identical, ids continue, source unchanged, empty target required',async()=>{

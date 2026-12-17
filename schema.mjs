@@ -212,7 +212,12 @@ INSERT INTO element_note_log(code,element,kind,body,author,created_at) SELECT co
  // Timers set aside: starting (or going on with) another timer pauses the one before and keeps it here. The running one
  // stays in timesheet_timers, one per person, so an older version still works on this database.
  {id:39,name:'timesheet-timers-aside',sql:()=>`
-CREATE TABLE IF NOT EXISTS timesheet_timers_aside(person TEXT NOT NULL,row_id INTEGER NOT NULL,started_at TEXT NOT NULL,paused_at TEXT NOT NULL,banked_ms INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(person,row_id));`}
+CREATE TABLE IF NOT EXISTS timesheet_timers_aside(person TEXT NOT NULL,row_id INTEGER NOT NULL,started_at TEXT NOT NULL,paused_at TEXT NOT NULL,banked_ms INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(person,row_id));`},
+ // Pins of a plan keep their exact place on PostgreSQL too: REAL is 8 bytes in SQLite but 4 in PostgreSQL, which rounded
+ // them (and made the copy differ from its source). SQLite needs no change.
+ {id:40,name:'plan-notes-exact-place',sql:({dialect})=>dialect==='postgres'?`
+ALTER TABLE plan_notes ALTER COLUMN x TYPE DOUBLE PRECISION;
+ALTER TABLE plan_notes ALTER COLUMN y TYPE DOUBLE PRECISION;`:''}
 ];
 
 // Brings the database to the latest migration. Returns the ids that ran now.
@@ -222,7 +227,7 @@ export async function migrate(db){
  for(const m of migrations){
   if(done.has(m.id))continue;
   await db.tx(async()=>{
-   await db.exec(m.sql(types(db.dialect)));
+   await db.exec(m.sql({...types(db.dialect),dialect:db.dialect}));
    if(db.dialect==='sqlite')for(const [table,cols] of Object.entries(m.columns||{})){
     const have=new Set((await db.all(`PRAGMA table_info(${table})`)).map(c=>c.name));
     for(const col of cols)if(!have.has(col.split(' ')[0]))await db.exec(`ALTER TABLE ${table} ADD COLUMN ${col}`);
@@ -233,6 +238,7 @@ export async function migrate(db){
  }
  return ran;
 }
-// Tables in the order a full copy must follow; the copy tool and the checks use it.
-export const tables=['manual','auto','records','events','meta','catalog','comments','calendar_forecasts','team_assignments','team_people','team_timeoff','team_holidays','dialog_threads','dialog_messages','dialog_reads','dialog_notifications','person_notices','chat_channels','chat_messages','chat_reads','chat_tasks','chat_reactions','chat_files','chat_pinned','chat_members','element_notes','element_note_log','element_files','element_flags','element_assignments','project_sheets','sheet_cells','project_status_comments','project_category_status','drawing_seen','drawing_events','drawing_moves','pdf_numbers','mark_audit_checks','mark_audit_items','people','auth_users','auth_sessions','access'];
-export const identityTables=['events','comments','team_assignments','team_timeoff','dialog_threads','dialog_messages','dialog_notifications','person_notices','chat_channels','chat_messages','chat_tasks','chat_files','element_files','project_sheets','drawing_moves','project_status_comments','drawing_events','mark_audit_checks','mark_audit_items','element_note_log'];
+// Tables in the order a full copy must follow; the copy tool and the checks use it. A table added by a migration must be
+// added here, and to identityTables when its id is generated (tests/database.test.mjs fails otherwise).
+export const tables=['manual','auto','records','events','meta','catalog','comments','calendar_forecasts','team_assignments','team_people','team_timeoff','team_holidays','dialog_threads','dialog_messages','dialog_reads','dialog_notifications','person_notices','chat_channels','chat_messages','chat_reads','chat_tasks','chat_reactions','chat_files','chat_pinned','chat_members','element_notes','element_note_log','element_files','element_flags','element_assignments','project_sheets','sheet_cells','project_status_comments','project_category_status','drawing_seen','drawing_events','drawing_moves','pdf_numbers','mark_audit_checks','mark_audit_items','plan_notes','manual_projects','timesheet_rows','timesheet_timers','timesheet_timers_aside','user_prefs','people','auth_users','auth_sessions','access'];
+export const identityTables=['events','comments','team_assignments','team_timeoff','dialog_threads','dialog_messages','dialog_notifications','person_notices','chat_channels','chat_messages','chat_tasks','chat_files','element_files','project_sheets','drawing_moves','project_status_comments','drawing_events','mark_audit_checks','mark_audit_items','element_note_log','plan_notes','timesheet_rows'];
