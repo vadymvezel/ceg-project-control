@@ -208,7 +208,11 @@ CREATE INDEX IF NOT EXISTS mark_audit_items_mark ON mark_audit_items(code,mark_k
  {id:38,name:'element-note-log',sql:({ID})=>`
 CREATE TABLE IF NOT EXISTS element_note_log(id ${ID},code TEXT NOT NULL,element TEXT NOT NULL,kind TEXT NOT NULL DEFAULT 'note',body TEXT NOT NULL,author TEXT NOT NULL,created_at TEXT NOT NULL,removed_by TEXT,removed_at TEXT);
 CREATE INDEX IF NOT EXISTS element_note_log_mark ON element_note_log(code,element,id);
-INSERT INTO element_note_log(code,element,kind,body,author,created_at) SELECT code,element,'note',note,updated_by,updated_at FROM element_notes ORDER BY updated_at,code,element;`}
+INSERT INTO element_note_log(code,element,kind,body,author,created_at) SELECT code,element,'note',note,updated_by,updated_at FROM element_notes ORDER BY updated_at,code,element;`},
+ // Timers set aside: starting (or going on with) another timer pauses the one before and keeps it here. The running one
+ // stays in timesheet_timers, one per person, so an older version still works on this database.
+ {id:39,name:'timesheet-timers-aside',sql:()=>`
+CREATE TABLE IF NOT EXISTS timesheet_timers_aside(person TEXT NOT NULL,row_id INTEGER NOT NULL,started_at TEXT NOT NULL,paused_at TEXT NOT NULL,banked_ms INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(person,row_id));`}
 ];
 
 // Brings the database to the latest migration. Returns the ids that ran now.

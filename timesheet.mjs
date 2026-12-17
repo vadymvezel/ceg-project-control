@@ -18,6 +18,23 @@ export function createTimesheet(store,{register=null}={}){
   minutes:(()=>{try{const m=JSON.parse(r.minutes_json);return Array.isArray(m)&&m.length===7?m.map(Number):[0,0,0,0,0,0,0];}catch{return [0,0,0,0,0,0,0];}})(),position:Number(r.position),version:Number(r.version),origin:r.origin||''};
  const one=id=>db.get(`SELECT ${COLS} FROM timesheet_rows WHERE id=?`,Number(id));
  const label=r=>isSpecial(r.code)?r.work.split(' (')[0]:`${r.code} ${r.category} ${r.work}${r.mark?' '+r.mark:''}`;
+ // The timers of a person, the current one first, then those set aside (the last paused first).
+ const timersOf=async person=>{const t=await db.get(`SELECT ${TIMER} FROM timesheet_timers WHERE person=?`,String(person));
+  const aside=await db.all('SELECT person,row_id,started_at,paused_at,banked_ms FROM timesheet_timers_aside WHERE person=? ORDER BY paused_at DESC,row_id',String(person));
+  return [...(t?[t]:[]),...aside.map(a=>({...a,run_at:a.started_at,aside:true}))];};
+ const timerOn=async(person,id)=>{const all=await timersOf(person),t=id==null?all[0]:all.find(x=>Number(x.row_id)===Number(id));if(!t)throw fail(400,id==null?'No timer is running':'There is no timer on this row any more');return t;};
+ const timerOut=async t=>{const r=await one(t.row_id);return {rowId:Number(t.row_id),startedAt:t.started_at,runAt:t.run_at||t.started_at,paused:!!t.paused_at,bankedMs:Number(t.banked_ms||0),elapsedMs:elapsed(t),label:r?label(r):'(removed row)',code:r?.code||''};};
+ // Pauses the current timer and keeps it aside, so another can run. Returns what it was on, if it was running.
+ const setAside=async person=>{const t=(await timersOf(person))[0];if(!t||t.aside)return '';
+  await db.run('INSERT INTO timesheet_timers_aside(person,row_id,started_at,paused_at,banked_ms) VALUES(?,?,?,?,?)',String(person),Number(t.row_id),t.started_at,t.paused_at||now(),elapsed(t));
+  await db.run('DELETE FROM timesheet_timers WHERE person=?',String(person));const r=await one(t.row_id);return !t.paused_at&&r?label(r):'';};
+ const timerLog=async(rowId,by,what,before='')=>{const r=await one(rowId);await store.log('live',r&&!isSpecial(r.code)?r.code:null,'timesheet',`${by} ${what}${r?' on '+label(r):''}${before?` (${before} paused)`:''}`);};
+ const goOn=async(person,t,by)=>{let before='';
+  if(t.aside){before=await setAside(person);await db.run('DELETE FROM timesheet_timers_aside WHERE person=? AND row_id=?',String(person),Number(t.row_id));
+   await db.run('INSERT INTO timesheet_timers(person,row_id,started_at,run_at,banked_ms) VALUES(?,?,?,?,?)',String(person),Number(t.row_id),t.started_at,now(),Number(t.banked_ms||0));}
+  else await db.run('UPDATE timesheet_timers SET run_at=?,paused_at=NULL WHERE person=?',now(),String(person));
+  await timerLog(t.row_id,by,'went on with the timer',before);};
+ const hasTimer=async rowId=>!!(await db.get('SELECT person FROM timesheet_timers WHERE row_id=?',rowId)||await db.get('SELECT person FROM timesheet_timers_aside WHERE row_id=?',rowId));
  const insert=async(person,week,row,by)=>{
   const have=await db.get('SELECT id FROM timesheet_rows WHERE person=? AND week=? AND code=? AND category=? AND work=? AND mark=?',person,week,row.code,row.category,row.work,row.mark);
   if(have)return false;
@@ -120,7 +137,7 @@ export function createTimesheet(store,{register=null}={}){
   },
   async remove(person,{id,version},by){
    return db.tx(async()=>{const r=await mine(id,String(person),version);if(isSpecial(r.code))throw fail(400,'Vacation, Sick, Time off and Others stay in every week');
-    if(await db.get('SELECT person FROM timesheet_timers WHERE row_id=?',r.id))throw fail(400,'Stop the timer on this row first');
+    if(await hasTimer(r.id))throw fail(400,'Stop the timer on this row first');
     if(total(out(r).minutes))throw fail(400,'Clear the hours of this row first');
     await db.run('DELETE FROM timesheet_rows WHERE id=?',r.id);
     await store.log('live',r.code,'timesheet',`${by} removed ${label(r)} from the timesheet of week ${r.week}`);return {ok:true};});
@@ -153,7 +170,7 @@ export function createTimesheet(store,{register=null}={}){
    if(!Array.isArray(list)||!list.length||list.length>500)throw fail(400,'Choose the rows');
    return db.tx(async()=>{let moved=0,merged=0;
     for(const x of list){const r=await mine(x?.id,person,x?.version);if(isSpecial(r.code))throw fail(400,'Vacation, Sick, Time off and Others have no work to change');
-     if(await db.get('SELECT person FROM timesheet_timers WHERE row_id=?',r.id))throw fail(400,'Stop the timer on this row first');
+     if(await hasTimer(r.id))throw fail(400,'Stop the timer on this row first');
      if(r.mark&&noMarks(work))throw fail(400,`${work.toLowerCase()} is on a whole category, without marks`);
      const to=cleanRow({code:r.code,category:r.category,work,mark:r.mark,source,reason});if(to.work===r.work&&to.source===r.source&&to.reason===r.reason)continue;
      const have=to.work===r.work?null:await db.get(`SELECT ${COLS} FROM timesheet_rows WHERE person=? AND week=? AND code=? AND category=? AND work=? AND mark=?`,person,r.week,r.code,r.category,to.work,to.mark);
@@ -274,41 +291,40 @@ export function createTimesheet(store,{register=null}={}){
   async period(){try{return cleanPeriod(JSON.parse(await store.meta('timesheet.period')||'{}'));}catch{return cleanPeriod({});}},
   async setPeriod(value,by){const p=cleanPeriod(value);await store.setMeta('timesheet.period',JSON.stringify(p));
    await store.log('live',null,'timesheet',`${by} timesheet period: ${p.days==null?'no limit':`last ${p.days} day(s)`}${p.applyOnEdit?', also for changes':''}${p.exclude.length?`, not for ${p.exclude.join(', ')}`:''}`);return p;},
-  // The timer: one per person, on a row of this week. It runs on the server, so it goes on with the tab or browser
-  // closed; it can be paused and go on again (the paused time is not counted); stopping it adds the minutes to the
-  // row's day it was first started on.
-  async timer(person){const t=await db.get(`SELECT ${TIMER} FROM timesheet_timers WHERE person=?`,String(person));if(!t)return null;
-   const r=await one(t.row_id);return {rowId:Number(t.row_id),startedAt:t.started_at,runAt:t.run_at||t.started_at,paused:!!t.paused_at,bankedMs:Number(t.banked_ms||0),elapsedMs:elapsed(t),label:r?label(r):'(removed row)',code:r?.code||''};},
+  // Timers: as many as a person needs, on rows of this week, only one of them running: starting another, or going on with
+  // another, pauses the one before. They run on the server, so they go on with the tab or browser closed; the paused time
+  // is not counted; stopping one adds its minutes to the row's day it was first started on.
+  // timer: the running (or last paused) one, with the others, paused, in `others`; null when there is none.
+  async timer(person){const [t,...rest]=await timersOf(person);if(!t)return null;return {...await timerOut(t),others:await Promise.all(rest.map(timerOut))};},
   async pauseTimer(person,by){
-   return db.tx(async()=>{const t=await db.get(`SELECT ${TIMER} FROM timesheet_timers WHERE person=?`,String(person));if(!t)throw fail(400,'No timer is running');
+   return db.tx(async()=>{const t=await timerOn(person);
     if(t.paused_at)return api.timer(person);
     await db.run('UPDATE timesheet_timers SET paused_at=?,banked_ms=? WHERE person=?',now(),elapsed(t),String(person));
-    const r=await one(t.row_id);await store.log('live',r&&!isSpecial(r.code)?r.code:null,'timesheet',`${by} paused the timer${r?' on '+label(r):''}`);
-    return api.timer(person);});
+    await timerLog(t.row_id,by,'paused the timer');return api.timer(person);});
   },
-  async resumeTimer(person,by){
-   return db.tx(async()=>{const t=await db.get(`SELECT ${TIMER} FROM timesheet_timers WHERE person=?`,String(person));if(!t)throw fail(400,'No timer is running');
-    if(!t.paused_at)return api.timer(person);
-    await db.run('UPDATE timesheet_timers SET run_at=?,paused_at=NULL WHERE person=?',now(),String(person));
-    const r=await one(t.row_id);await store.log('live',r&&!isSpecial(r.code)?r.code:null,'timesheet',`${by} went on with the timer${r?' on '+label(r):''}`);
-    return api.timer(person);});
+  // id: the row of the timer to go on with; without it, the current one.
+  async resumeTimer(person,by,{id}={}){
+   return db.tx(async()=>{const t=await timerOn(person,id);if(!t.paused_at)return api.timer(person);
+    await goOn(person,t,by);return api.timer(person);});
   },
   async startTimer(person,{id},by){
    return db.tx(async()=>{const r=await mine(id,String(person),null);
     if(r.week!==weekStart())throw fail(400,'The timer runs on a row of this week');
-    const running=await api.timer(person);if(running)throw fail(409,`A timer is already running on ${running.label}. Stop it first.`);
+    const all=await timersOf(person),have=all.find(t=>Number(t.row_id)===Number(r.id));
+    if(have){if(have.paused_at)await goOn(person,have,by);return api.timer(person);}
+    const before=await setAside(person);
     await db.run('INSERT INTO timesheet_timers(person,row_id,started_at) VALUES(?,?,?)',String(person),r.id,now());
-    await store.log('live',isSpecial(r.code)?null:r.code,'timesheet',`${by} started the timer on ${label(r)}`);
-    return api.timer(person);});
+    await timerLog(r.id,by,'started the timer',before);return api.timer(person);});
   },
-  async stopTimer(person,by){
-   return db.tx(async()=>{const t=await db.get(`SELECT ${TIMER} FROM timesheet_timers WHERE person=?`,String(person));if(!t)throw fail(400,'No timer is running');
-    await db.run('DELETE FROM timesheet_timers WHERE person=?',String(person));
-    const r=await one(t.row_id);if(!r)return {added:0};
+  // id: the row of the timer to stop; without it, the current one. The others stay paused.
+  async stopTimer(person,by,{id}={}){
+   return db.tx(async()=>{const t=await timerOn(person,id);
+    await db.run(`DELETE FROM ${t.aside?'timesheet_timers_aside':'timesheet_timers'} WHERE person=? AND row_id=?`,String(person),Number(t.row_id));
+    const r=await one(t.row_id);if(!r)return {added:0,timer:await api.timer(person)};
     const start=new Date(t.started_at),day=(start.getDay()+6)%7,m=out(r).minutes,added=Math.min(Math.max(1,Math.round(elapsed(t)/60000)),24*60-m[day]);
     m[day]+=added;await db.run('UPDATE timesheet_rows SET minutes_json=?,updated_at=?,updated_by=?,version=version+1 WHERE id=?',JSON.stringify(m),now(),String(by||''),r.id);
     await store.log('live',isSpecial(r.code)?null:r.code,'timesheet',`${by} stopped the timer on ${label(r)}: +${formatHours(added)} on ${addDays(r.week,day)}`);
-    return {added,row:out(await one(r.id))};});
+    return {added,row:out(await one(r.id)),timer:await api.timer(person)};});
   },
   // A month: the rows of its weeks, one per line with minutes per week (days of the month only).
   async month(person,month){const weeks=monthWeeks(month);for(const w of weeks)await api.week(person,w.week);

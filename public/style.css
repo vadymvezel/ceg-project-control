@@ -1362,6 +1362,8 @@ table.tsum col.c-who{width:118px}.tsum-log li{white-space:normal;overflow-wrap:a
 .ts-pfilters .search input{border:0;outline:0;font:inherit;width:100%;background:none}
 .ts-pf-status{display:flex;flex-wrap:wrap;gap:6px}
 .ts-pfilters select{height:32px;border:1px solid #d3dce6;border-radius:8px;padding:0 8px;font:inherit;background:#fff}
+/* The timers set aside: smaller, behind the current one */
+.ts-timer.ts-aside{max-width:320px;gap:5px}.ts-aside .button{padding-left:8px;padding-right:8px}
 /* A paused timer: amber, no pulse */
 .ts-timer.paused{border-color:#e6c27a;background:#fff9ec}.ts-timer.paused b{color:#8a5a00}.ts-timer.paused .ts-dot{background:#d99a1e;animation:none}
 .ts-run.on.paused{background:#fff3d6;border-color:#e6c27a;color:#8a5a00}

@@ -101,12 +101,11 @@ test('Mine in the mark picker: marks you are Modeller of, whose PDF you saved, o
  assert.deepEqual(categories[0].marks.map(m=>[m.mark,m.mine,m.why.join(',')]),[['T-1',true,'Modeller'],['T-2',true,'drew'],['T-3',true,'checked'],['T-4',false,'']]);
 });
 
-test('timer: one at a time, on a row of this week; stopping adds the minutes to the day it started',async()=>{
+test('timer: on a row of this week; stopping adds the minutes to the day it started',async()=>{
  const s=await newStore(),ts=createTimesheet(s),week=weekStart();
  await ts.add('ovv',week,[{code:'26545',category:'PRODUCTION-TEE',work:'DRAWING',mark:'T-1'},{code:'26545',category:'PRODUCTION-TEE',work:'DRAWING',mark:'T-2'}],'OVV');
- const [a,b]=(await ts.week('ovv',week)).filter(r=>r.mark);
+ const [a]=(await ts.week('ovv',week)).filter(r=>r.mark);
  const t=await ts.startTimer('ovv',{id:a.id},'OVV');assert.equal(t.rowId,a.id);
- await assert.rejects(ts.startTimer('ovv',{id:b.id},'OVV'),e=>e.status===409&&/already running/.test(e.message),'never two timers');
  await assert.rejects(ts.remove('ovv',{id:a.id,version:a.version},'OVV'),/Stop the timer/);
  await s.db.run('UPDATE timesheet_timers SET started_at=? WHERE person=?',new Date(Date.now()-90*60000).toISOString(),'ovv');
  const stopped=await ts.stopTimer('ovv','OVV'),day=(new Date(Date.now()-90*60000).getDay()+6)%7;
@@ -330,6 +329,26 @@ test('plates assigned as modeller: one Drawing row on Plates without marks, gone
  assert.deepEqual(await ts.autoFromAssignment('26545',{to:'obb',changed:[{key:'mark:PL-1',mark:'PL-1',before:'oaa'}]},{rows,plates,at}),{added:1,removed:0},'oaa still has PL-2');
  await assign('obb','PL-2');
  assert.deepEqual(await ts.autoFromAssignment('26545',{to:'obb',changed:[{key:'mark:PL-2',mark:'PL-2',before:'oaa'}]},{rows,plates,at}),{added:0,removed:1},'no plate left for oaa');
+});
+
+test('several timers: a new one pauses the one before; go on swaps them; each stops on its own; no limit',async()=>{
+ const s=await newStore(),ts=createTimesheet(s),week=weekStart(),ago=m=>new Date(Date.now()-m*60000).toISOString();
+ await ts.add('ovv',week,['T-1','T-2','T-3','T-4'].map(mark=>({code:'26545',category:'PRODUCTION-TEE',work:'DRAWING',mark})),'OVV');
+ const [a,b,c,d]=(await ts.week('ovv',week)).filter(r=>r.mark),near=(ms,min)=>assert.ok(Math.abs(ms/60000-min)<1,`${ms/60000} is not about ${min}`);
+ await ts.startTimer('ovv',{id:a.id},'OVV');await s.db.run('UPDATE timesheet_timers SET started_at=? WHERE person=?',ago(60),'ovv');
+ let t=await ts.startTimer('ovv',{id:b.id},'OVV');assert.equal(t.rowId,b.id);assert.equal(t.paused,false);
+ assert.deepEqual(t.others.map(x=>[x.rowId,x.paused]),[[a.id,true]],'the first is paused, not lost');near(t.others[0].elapsedMs,60);
+ await s.db.run('UPDATE timesheet_timers SET started_at=? WHERE person=?',ago(30),'ovv');
+ t=await ts.startTimer('ovv',{id:c.id},'OVV');assert.equal(t.others.length,2);
+ t=await ts.startTimer('ovv',{id:d.id},'OVV');assert.equal(t.others.length,3,'a fourth is fine');await ts.stopTimer('ovv','OVV',{id:d.id});
+ await assert.rejects(ts.remove('ovv',{id:a.id,version:a.version},'OVV'),/Stop the timer/,'a paused timer keeps its row');
+ t=await ts.resumeTimer('ovv','OVV',{id:a.id});assert.equal(t.rowId,a.id);assert.equal(t.paused,false);near(t.elapsedMs,60);assert.ok(t.others.every(x=>x.paused));
+ t=await ts.startTimer('ovv',{id:b.id},'OVV');assert.equal(t.rowId,b.id,'▶ on a row with a paused timer goes on with it');near(t.elapsedMs,30);assert.equal(t.others.length,2);
+ let r=await ts.stopTimer('ovv','OVV',{id:a.id});assert.ok(r.added>=59&&r.added<=61);assert.equal(r.row.id,a.id);assert.equal(r.timer.rowId,b.id);assert.equal(r.timer.paused,false,'the running one goes on');
+ r=await ts.stopTimer('ovv','OVV');assert.ok(r.added>=29&&r.added<=31);assert.equal(r.timer.rowId,c.id);assert.equal(r.timer.paused,true,'a stopped timer starts no other');
+ t=await ts.resumeTimer('ovv','OVV');assert.equal(t.paused,false);await ts.pauseTimer('ovv','OVV');await ts.startTimer('ovv',{id:d.id},'OVV');
+ await assert.rejects(ts.stopTimer('ovv','OVV',{id:a.id}),/no timer on this row/);await assert.rejects(ts.resumeTimer('obb','OBB',{id:c.id}),/no timer/,'only your own');
+ assert.match((await s.db.all("SELECT message FROM events WHERE message LIKE '%started the timer%' ORDER BY id")).map(x=>x.message).join('\n'),/T-2 \(26545 PRODUCTION-TEE DRAWING T-1 paused\)/);
 });
 
 test('timer pause: the paused time is not counted; go on adds to what ran before',async()=>{

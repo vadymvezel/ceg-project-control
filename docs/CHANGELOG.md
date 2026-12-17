@@ -2,6 +2,12 @@
 
 Newest first. Each entry says what changed for users, then technical notes.
 
+## 2026-12-17 — Timesheet: several timers
+- Starting a timer while another runs no longer asks you to stop it: the one before goes **on pause** by itself. You can have as many timers as you need; only one of them runs.
+- The paused ones stand at the top beside the running one and on their rows, with **▶** (go on; the running one is paused) and **■** (stop; the others stay as they are).
+- Each timer adds its own time, without the pauses, to the day it was first started on, as before.
+- Technical: migration 39 (`timesheet_timers_aside`); `id` (the row) in `POST /api/timesheet/timer/resume` and `/timer/stop`; `others` in the timer's answer. Tests in `tests/timesheet.test.mjs`.
+
 ## 2026-12-17 — Audit on the group rows
 - With the list grouped, **⚠ Audit: 3 open** now stands on the row of the mark, so its control numbers need not be opened to find it. Click it to see the remarks. The audit is of the drawing, so one audit is for all control numbers of the mark.
 - A Type (or Group) row adds up its marks: **⚠ Audit: 12 open on 5 marks**. Point at it for the marks; click it to open the group.

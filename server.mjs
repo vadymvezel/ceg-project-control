@@ -327,9 +327,9 @@ async function route(req,res,u,mode,user){
     if(route==='/settings'){if(!admin)return send(res,403,{error:'Only the administrator changes the timesheet settings.'});return send(res,200,(async()=>{if(b.aliases!=null)await timesheet.setAliases(b.aliases,by);return timesheet.setPeriod(b.period,by);})());}
     if(route==='/work')return send(res,200,timesheet.changeWork(me.id,b,by));
     if(route==='/timer/start')return send(res,200,timesheet.startTimer(me.id,b,by));
-    if(route==='/timer/stop')return send(res,200,timesheet.stopTimer(me.id,by));
+    if(route==='/timer/stop')return send(res,200,timesheet.stopTimer(me.id,by,b));
     if(route==='/timer/pause')return send(res,200,timesheet.pauseTimer(me.id,by));
-    if(route==='/timer/resume')return send(res,200,timesheet.resumeTimer(me.id,by));
+    if(route==='/timer/resume')return send(res,200,timesheet.resumeTimer(me.id,by,b));
    }
    return send(res,404,{error:'Not found'});}
   // Projects added by hand (not in Zoho): add, change, take out of the list. Planners and admins, in the live data.
