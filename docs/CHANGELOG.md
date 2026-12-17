@@ -2,6 +2,10 @@
 
 Newest first. Each entry says what changed for users, then technical notes.
 
+## 2026-12-17 — Chat: the project colours in the channel list
+- The **P** of each project in the channel list on the left has the same colour as the folder icon in the header of its chats. The company's **C** stays as it was.
+- Technical: `projectHue` set on `.chat-gico` in `public/chat.js`, colour in `public/studio.css`.
+
 ## 2026-12-17 — Element list: Sent to Tindall
 - PDFs in a **Sent to Tindall** folder of `~Production` count as **In USA** (colour, Project overview, project window, plan) in every project. Before, such a folder gave no status. Only the PDF column and its filter say *Sent to Tindall*; where the plan writes the status of a mark it says the same.
 - A PDF in both In USA and Sent to Tindall shows *Sent to Tindall* and is not marked Duplicate. Job use is still further. Moving a PDF with the status switch to In USA goes to the In USA folder, never to Sent to Tindall.
