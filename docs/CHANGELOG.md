@@ -2,6 +2,11 @@
 
 Newest first. Each entry says what changed for users, then technical notes.
 
+## 2026-12-17 — BIM Support adds the Plates Excel
+- Whoever has the role **BIM Support** (project chat → Members, set by the administrator) in a project sees **+ Plates Excel** in the element window under **Sources** and can add a newer Plates file there. Whoever edits projects sees it too.
+- The new file becomes Active at once and the one before is kept as Outdated, as when it is added in the project window. The role gives no right to the Production or Schedule Excel, to older files or to other projects.
+- Technical: `POST /api/element-files/plates-upload` (`mayAddPlates` in `server.mjs`), `projectRoles` in `chat.mjs`, `addPlates` in `GET /api/element-files/people`. Tests in `tests/element-files.test.mjs`.
+
 ## 2026-12-17 — Timesheet: several timers
 - Starting a timer while another runs no longer asks you to stop it: the one before goes **on pause** by itself. You can have as many timers as you need; only one of them runs.
 - The paused ones stand at the top beside the running one and on their rows, with **▶** (go on; the running one is paused) and **■** (stop; the others stay as they are).

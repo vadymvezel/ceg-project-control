@@ -7,7 +7,9 @@ import {matchElementCategories} from './public/project-data.js';
 import {namesToHandles} from './public/mention.js';
 export const workspaceChannel={name:'CEG-UKRAINE',presets:['General','Tekla','Revit','Design','Info']};
 // Roles a member can have in a project chat; the administrator may also write another one.
-export const memberRoles=['Project leader','Modeller','Detailer','BIM Support','Project coordinator','Checker'];
+// BIM Support: may also add the Plates Excel of the project (server.mjs, /plates-upload), whatever their own access.
+export const platesRole='BIM Support';
+export const memberRoles=['Project leader','Modeller','Detailer',platesRole,'Project coordinator','Checker'];
 const MAX_ROLES=2;
 // chat_members.role holds a JSON list of up to two roles (a plain text from before is one role).
 const rolesOf=text=>{const t=String(text||'').trim();if(!t)return [];if(t.startsWith('[')){try{const a=JSON.parse(t);if(Array.isArray(a))return a.map(String).filter(Boolean);}catch{}}return [t];};
@@ -308,6 +310,8 @@ export async function createChat(store,people=createPeople(store)){
   // Projects whose chat the person is a member of (Timesheet offers only these).
   async projectsOf(person){return (await db.all(`SELECT DISTINCT c.code FROM chat_channels c JOIN chat_members m ON m.channel_id=c.id WHERE c.parent_id IS NULL AND c.kind='channel' AND c.code IS NOT NULL AND m."user"=? ORDER BY c.code`,String(person||''))).map(r=>r.code).filter(Boolean);},
   async projectMembers(code){const root=await db.get("SELECT id FROM chat_channels WHERE code=? AND parent_id IS NULL AND kind='channel' ORDER BY id",String(code||''));return root?membersOf(root.id):[];},
+  // The roles of one person in a project (set by the administrator in Chat → Members).
+  async projectRoles(code,person){const r=await db.get("SELECT m.role FROM chat_members m JOIN chat_channels c ON c.id=m.channel_id WHERE c.code=? AND c.parent_id IS NULL AND c.kind='channel' AND m.\"user\"=? ORDER BY c.id",String(code||''),String(person||''));return rolesOf(r?.role);},
   async members(by,id){await user(by);const c=await channel(id);if(c.kind!=='channel')throw bad('Choose a chat');const root=await rootOf(c);await access(by,root);
    const rows=await db.all('SELECT "user",role FROM chat_members WHERE channel_id=? ORDER BY "user"',root.id);
    return {id:root.id,name:root.name,code:root.code||'',roles:memberRoles,maxRoles:MAX_ROLES,members:await Promise.all(rows.map(async r=>{const list=rolesOf(r.role);return {id:r.user,name:await userName(r.user),roles:list,role:list.join(' · ')};})),canManage:await isManager(by)};},

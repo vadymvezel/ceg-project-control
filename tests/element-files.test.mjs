@@ -409,3 +409,33 @@ test('stored files are read again once with the first-column category; other fil
  assert.equal((await files.activeRows(code)).rows[0].category,'DOUBLE TEE');
  assert.equal(await files.reread(),0,'only once');
 });
+
+test('BIM Support of a project adds its Plates Excel from the element window, and nothing else',async()=>{
+ const {spawn}=await import('node:child_process'),{mkdtempSync,rmSync,writeFileSync}=await import('node:fs'),{tmpdir}=await import('node:os'),{join}=await import('node:path'),{onPostgres}=await import('./fixtures.mjs');
+ const dir=mkdtempSync(join(tmpdir(),'ceg-plates-')),port=18773,origin=`http://127.0.0.1:${port}`,file=join(dir,'directory.json'),olena='CEG-UKR\\olena',ivan='CEG-UKR\\ivan',ovv='CEG-UKR\\ovv';
+ writeFileSync(file,JSON.stringify({ovv:{name:'Vadym Director',groups:[]},olena:{name:'Olena K',groups:['CEG-One-Users']},ivan:{name:'Ivan E',groups:['CEG-One-Users']}}));
+ const child=spawn(process.execPath,['server.mjs'],{cwd:new URL('..',import.meta.url),env:{...process.env,CEG_ENV:'test',PORT:String(port),CEG_LISTEN:'127.0.0.1',CEG_DB:join(dir,'p.sqlite'),...(onPostgres?{CEG_DATABASE_URL:'pglite:memory'}:{}),CEG_CONFIG_FILE:join(dir,'config.local.json'),CEG_AUTH:'windows',CEG_WINDOWS_DOMAIN:'CEG-UKR',CEG_ACCESS_GROUP:'CEG-One-Users',CEG_ADMIN_ACCOUNTS:ovv,CEG_WINDOWS_DIRECTORY_FILE:file},stdio:'ignore',windowsHide:true});
+ const get=async(path,who)=>(await fetch(origin+path,{headers:{'X-CEG-User':who}})).json();
+ const post=async(path,body,who)=>{const r=await fetch(origin+path,{method:'POST',headers:{'X-CEG-User':who,Origin:origin,'Content-Type':'application/json','X-CEG-Token':(await get('/api/state',who)).csrf},body:JSON.stringify(body)});return {status:r.status,body:await r.json()};};
+ const xl=rows=>makeXlsx([{name:'P',rows}]).toString('base64');
+ try{
+  for(let i=0;i<100;i++){try{await fetch(origin+'/api/health');break;}catch{await new Promise(r=>setTimeout(r,100));}}
+  const codes=(await get('/api/state',ovv)).projects.map(p=>p.code),[code,other]=codes;assert.ok(code&&other);
+  const addPlates=async(c,who)=>(await get('/api/element-files/people?code='+c,who)).addPlates,up=(c,who,extra={})=>post('/api/element-files/plates-upload',{code:c,name:'PLATES 12-17-26.xlsx',data:xl(plates),...extra},who);
+  for(const who of [olena,ivan])await get('/api/dialogs/users',who);
+  const id=(await get('/api/dialogs/users',ovv)).find(p=>p.name==='Olena K').id;
+  assert.equal(await addPlates(code,olena),false);assert.equal((await up(code,olena)).status,403,'a person who only views projects');
+  let chat=(await get('/api/chat/tree',ovv)).groups.find(g=>g.code===code);
+  if(!chat){await post('/api/chat/channels',{code},ovv);chat=(await get('/api/chat/tree',ovv)).groups.find(g=>g.code===code);}
+  assert.equal((await post('/api/chat/members',{id:chat.id,members:[{id,roles:['BIM Support']}]},olena)).status,403,'nobody gives themselves the role');
+  assert.equal((await post('/api/chat/members',{id:chat.id,members:[{id,roles:['Modeller']}]},ovv)).status,200);assert.equal(await addPlates(code,olena),false,'another role');
+  assert.equal((await post('/api/chat/members',{id:chat.id,members:[{id,roles:['Modeller','BIM Support']}]},ovv)).status,200);
+  assert.equal(await addPlates(code,olena),true);assert.equal(await addPlates(code,ivan),false);assert.equal(await addPlates(other,olena),false,'only in that project');assert.equal(await addPlates(other,ovv),true,'who edits projects');
+  const first=await up(code,olena,{kind:'production'});assert.equal(first.status,200,JSON.stringify(first.body));assert.equal(first.body.kind,'plates','always the Plates file');assert.equal(first.body.status,'active');
+  assert.equal((await up(code,olena)).status,409,'the same file twice');assert.equal((await up(other,olena)).status,403);assert.equal((await up(code,ivan)).status,403);
+  assert.equal((await up(code,olena,{name:'PLATES 12-18-26.xlsx',data:xl([...plates,['INX999','NEW','','','V1.0',1,'NMB Sleeve']])})).status,200);
+  const files=(await get('/api/element-files?code='+code,ovv)).files;assert.deepEqual(files.map(f=>[f.name,f.status]).sort(),[['PLATES 12-17-26.xlsx','outdated'],['PLATES 12-18-26.xlsx','active']],'the one before is kept');
+  const old=files.find(f=>f.status==='outdated');
+  for(const [path,b] of [['upload',{code,kind:'production',name:'P.xlsx',data:xl(revit)}],['status',{id:old.id,status:'active',version:old.version}],['delete',{id:old.id,version:old.version}]])assert.equal((await post('/api/element-files/'+path,b,olena)).status,403,path+' stays closed');
+ }finally{child.kill();await new Promise(r=>child.exitCode!=null||child.signalCode?r():child.once('exit',r));rmSync(dir,{recursive:true,force:true});}
+});

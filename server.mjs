@@ -18,7 +18,7 @@ import {createProjectStatus} from './project-status.mjs';
 import {createActivity,drawersByMark} from './activity.mjs';
 import {createTeamStore,buildTeamFact,teamView,teamNameFor} from './team.mjs';
 import {createDialogs} from './dialogs.mjs';
-import {createChat} from './chat.mjs';
+import {createChat,platesRole} from './chat.mjs';
 import {createElementFiles,ticketMessages} from './element-files.mjs';
 import {createSheets} from './sheets.mjs';
 import {markKey,matchDrawings,folderStatus} from './drawings.mjs';
@@ -134,6 +134,8 @@ const server=http.createServer(async(req,res)=>{
   return await runAs(user,()=>route(req,res,u,mode,user));
  }catch(e){if(!res.headersSent)send(res,e.status||400,{error:e.message});}
 });
+// Who may add the Plates Excel of a project: whoever edits projects, and the people with the BIM Support role in it.
+const mayAddPlates=async(user,person,code)=>!user||hasRole(user.role,'Planner')&&!user.readOnlyTabs?.includes('overview')||(await chat.projectRoles(code,person)).some(r=>r.toLowerCase()===platesRole.toLowerCase());
 async function route(req,res,u,mode,user){
  try {
   // For update.ps1 and monitoring: answers without sign-in and says nothing about the data.
@@ -216,7 +218,7 @@ async function route(req,res,u,mode,user){
    if(req.method==='GET'&&route==='/tickets')return send(res,200,elementFiles.tickets(mode,by,{zohoDrawn:async code=>{const auto=await store.auto(code);if(!auto.lastSynced||!auto.sourceKind)return new Set();
     const r=ticketRegister(await store.records(code,'tasks'),await store.records(code,'lists'),auto.ticketMapping||settings().projects[code]||{});return new Set(r.items.filter(i=>i.drawn).map(i=>markKey(i.name.replace(/^\d{5}_/,''))));}}));
    // Who can be chosen in this project (Modeller): the members of the project's chat; none set = everyone, with a note.
-   if(req.method==='GET'&&route==='/people')return send(res,200,(async()=>{const code=u.searchParams.get('code');await knownProject(mode,code);const members=await chat.projectMembers(code);return {members:members.length?members:null};})());
+   if(req.method==='GET'&&route==='/people')return send(res,200,(async()=>{const code=u.searchParams.get('code');await knownProject(mode,code);const members=await chat.projectMembers(code);return {members:members.length?members:null,addPlates:await mayAddPlates(user,by,code)};})());
    if(req.method==='GET'&&route==='/production-codes')return send(res,200,elementFiles.productionCodes());
    if(req.method==='GET'&&route==='/plans')return send(res,200,elementFiles.plans(mode,u.searchParams.get('code'),{fresh:u.searchParams.get('fresh')==='1'}));
    if(req.method==='GET'&&route==='/plan-notes')return send(res,200,(async()=>{const notes=await elementFiles.planNotes(mode,u.searchParams.get('code'),u.searchParams.get('plan'));for(const n of notes)n.byName=await people.name?.(n.by)||n.by;return notes;})());
@@ -246,8 +248,11 @@ async function route(req,res,u,mode,user){
     return send(res,200,f.data,'application/octet-stream',{'Content-Disposition':`attachment; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(f.name)}`});}
    // The project folders drawing PDFs are looked up in: Admin only (auth.mjs).
    if(route==='/project-folders')return send(res,200,req.method==='POST'?elementFiles.saveProjectFolders({...await body(req,20000),by}):elementFiles.projectFolders());
-   if(req.method==='POST'){const b=await body(req,route==='/upload'?22000000:route.startsWith('/move')?300000:20000);
+   if(req.method==='POST'){const b=await body(req,route==='/upload'||route==='/plates-upload'?22000000:route.startsWith('/move')?300000:20000);
     if(route==='/upload')return send(res,200,elementFiles.upload(mode,{...b,by}));
+    // The Plates Excel from the element window: also for the project's BIM Support, who has no other right to its files.
+    if(route==='/plates-upload')return send(res,200,(async()=>{await knownProject(mode,b.code);if(!await mayAddPlates(user,by,b.code))throw Object.assign(new Error(`Only the project's ${platesRole} can add the Plates Excel. Ask the administrator.`),{status:403});
+     return elementFiles.upload(mode,{code:b.code,name:b.name,data:b.data,kind:'plates',by});})());
     if(route==='/status')return send(res,200,elementFiles.setStatus(mode,{...b,by}));
     if(route==='/delete')return send(res,200,elementFiles.remove(mode,{...b,by}));
     // Comments kept on a plan: open to every role (auth.mjs), like the chat the comment was sent to.

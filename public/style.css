@@ -1415,3 +1415,6 @@ table.tsum col.c-who{width:118px}.tsum-log li{white-space:normal;overflow-wrap:a
 .ma-talk{max-height:320px;overflow:auto}.ma-msg-hold span{color:#9a2f2f}.ma-msg-chat{border-left:2px solid #c8d4e1;padding-left:7px}
 .ma-msg button{border:0;background:none;color:#7b8a9b;cursor:pointer;padding:0 3px;font-size:13px;line-height:1}.ma-msg button:hover{color:#a23a1d}
 .hold-pop textarea{width:100%;box-sizing:border-box;font:inherit}
+/* + Plates Excel in Sources; the file box is there for the keyboard, not to be seen */
+.plates-add{position:relative;padding:2px 9px;font-size:12px;cursor:pointer}.plates-add input{position:absolute;inset:0;width:100%;opacity:0;cursor:pointer}
+.plates-add:focus-within{outline:2px solid #3e6087;outline-offset:1px}.plates-add.busy{opacity:.55}

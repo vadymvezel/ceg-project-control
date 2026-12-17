@@ -461,7 +461,7 @@ const openManualProject=createManualProjectDialog({api,toast,onSaved:()=>load()}
 $('#addProject').onclick=()=>openManualProject(null);
 // Tabs of the element window each person pinned to the left bar (public/pin-rail.js).
 const pinRail=createPinRail({api,container:()=>$('#navPins'),projects:()=>data?.projects||[],open:(p,tab)=>openElements(p,'total','','',{tab}).catch(e=>toast(e.message)),openApart:pin=>openApart({code:pin.code,view:pin.tab})});
-const elementOptions={api,pins:pinRail,openApart:target=>openApart(target),getMode:()=>mode,formatDate:when,onOpenChat:v=>dialogsPanel.openConversation(v),canMove:()=>!data?.user||data.user.role==='Admin',canEdit:()=>canWrite('overview'),openOverlay:createPdfOverlay({formatDate:when,api})};
+const elementOptions={api,pins:pinRail,readFile:readUpload,openApart:target=>openApart(target),getMode:()=>mode,formatDate:when,onOpenChat:v=>dialogsPanel.openConversation(v),canMove:()=>!data?.user||data.user.role==='Admin',canEdit:()=>canWrite('overview'),openOverlay:createPdfOverlay({formatDate:when,api})};
 const openElements=createElementDialog(elementOptions);
 const tsSummary=createTimesheetSummary({api,container:()=>$('#tsSummary'),toast});
 const prodTables=createProductionTables({api,container:()=>$('#prodTables'),makeWindow:host=>createElementDialog({...elementOptions,host}),savedTab:()=>data?.prefs?.productionTab||null});

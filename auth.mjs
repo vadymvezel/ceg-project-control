@@ -18,8 +18,10 @@ const adminPaths=/^\/(api\/(connection(\/|$)|oauth\/|cliq\/|disconnect$|access(\
 // /api/element-files/plan-note(-remove): comments kept on a floor plan; they are chat comments, so every role may write them.
 // /api/element-files/audit-tick: the employee's tick on an audit remark, for every role (16 Dec 2026); recording an audit
 // (/audit-record) is Admin.
+// /api/element-files/plates-upload: open to every role here; server.mjs lets through only who may edit projects and the
+// project's BIM Support.
 // /api/timesheet: everyone keeps their own hours (trial, 12 Dec 2026).
-const talkPaths=/^\/api\/((chat|dialogs|comments|prefs|profile|timesheet)(\/|$)|element-files\/(assign|hold|plan-note|plan-note-remove|audit-tick)$)/;
+const talkPaths=/^\/api\/((chat|dialogs|comments|prefs|profile|timesheet)(\/|$)|element-files\/(assign|hold|plan-note|plan-note-remove|audit-tick|plates-upload)$)/;
 export function requiredRole(method,path){
  if(adminPaths.test(path))return 'Admin';
  if(method==='GET'||method==='HEAD'||talkPaths.test(path))return 'Viewer';
