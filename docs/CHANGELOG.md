@@ -2,6 +2,11 @@
 
 Newest first. Each entry says what changed for users, then technical notes.
 
+## 2026-12-17 — Element list: Sent to Tindall
+- PDFs in a **Sent to Tindall** folder of `~Production` count as **In USA** (colour, Project overview, project window, plan) in every project. Before, such a folder gave no status. Only the PDF column and its filter say *Sent to Tindall*; where the plan writes the status of a mark it says the same.
+- A PDF in both In USA and Sent to Tindall shows *Sent to Tindall* and is not marked Duplicate. Job use is still further. Moving a PDF with the status switch to In USA goes to the In USA folder, never to Sent to Tindall.
+- Technical: `segmentStatus`, `sentFolder` and `labelOf` in `drawings.mjs`. Tests in `tests/drawings.test.mjs`.
+
 ## 2026-12-17 — Chat: each project has its own icon colour
 - The folder icon in the header of a project chat has the **colour of its project**, the same in every channel of it, so two projects open side by side are not mixed up.
 - The tone says the part of the work: **Erection** light, **Production** (and the channels inside it) deep, the project's own channel in between. Works in the light, hybrid and dark themes. Direct messages, groups and the company chat stay as they were.

@@ -15,7 +15,7 @@ const MONTHS=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov',
 const dayLabel=d=>{const x=new Date(d+'T12:00:00');return `${x.getDate()} ${MONTHS[x.getMonth()]}`;};
 const today=()=>{const d=new Date();return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;};
 // Marks that pass the picker's filter and search: a number, several, or a range (5570-5575) of the mark's last number.
-const FILTERS=[['mine','Mine',m=>m.mine],['todo','Not finished',m=>!/In USA|Submitted|Ready/i.test(m.status)],['nopdf','No PDF yet',m=>!m.status],['all','All',()=>true]];
+const FILTERS=[['mine','Mine',m=>m.mine],['todo','Not finished',m=>!/In USA|Sent to Tindall|Submitted|Ready/i.test(m.status)],['nopdf','No PDF yet',m=>!m.status],['all','All',()=>true]];
 function markMatch(query){const q=String(query||'').trim(),range=q.match(/^(\d+)\s*-\s*(\d+)$/),num=m=>Number((m.match(/(\d+)(?!.*\d)/)||[])[1]);
  return m=>!q||(range?num(m.mark)>=+range[1]&&num(m.mark)<=+range[2]:q.split(/[\s,]+/).some(t=>t&&m.mark.toLowerCase().includes(t.toLowerCase())));}
 // The categories of the picker: those of the Production Excel (with marks), then the fixed ones without marks

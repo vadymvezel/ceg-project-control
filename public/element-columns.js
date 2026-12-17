@@ -179,8 +179,8 @@ export function groupPdf(pdf,rows){
 }
 
 // USA checked: a PDF in the In USA folder whose element Zoho marks Checked USA (and not yet Job use) shows as "USA checked",
-// a step of its own between In USA and Job use.
+// a step of its own between In USA and Job use. One sent to Tindall keeps that label.
 export function usaChecked(pdf,zoho){
- if(!pdf||pdf.status!=='inusa'||!zoho?.checkedUsa||zoho.jobUse)return pdf;
+ if(!pdf||pdf.status!=='inusa'||pdf.label==='Sent to Tindall'||!zoho?.checkedUsa||zoho.jobUse)return pdf;
  return {...pdf,status:'usachecked',label:'USA checked'};
 }

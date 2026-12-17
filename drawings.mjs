@@ -14,7 +14,10 @@ export const drawingStages={drawn:{label:'Drawn',rank:1},ukr:{label:'UKR checked
 export const defaultProjectsRoot=()=>process.platform==='win32'?'Z:\\01) Projects in Progress':'';
 export const projectRoots=root=>(Array.isArray(root)?root:String(root||'').split(';')).map(r=>String(r).trim()).filter(Boolean);
 
-// The status of one folder name, or null when the name says nothing ("2-Beams PB DROP-IN", "Sent to Tindall").
+// The status of one folder name, or null when the name says nothing ("2-Beams PB DROP-IN").
+// "Sent to Tindall" is In USA for every colour and count; only its label says where it was sent (sentFolder).
+const sentName=name=>/sent.*tindall/i.test(String(name||''));
+export const SENT_LABEL='Sent to Tindall';
 export function segmentStatus(name){
  const s=String(name||'').toLowerCase(),flat=s.replace(/[^a-z0-9]+/g,'');
  if(flat.includes('void'))return 'void';
@@ -22,7 +25,7 @@ export function segmentStatus(name){
  if(flat.includes('onhold'))return 'onhold';
  if(flat.includes('ukr'))return 'ukr';
  if(flat.includes('redmark'))return 'redmarks';
- if(flat.includes('inusa')||/^usa\b/.test(s))return 'inusa';
+ if(flat.includes('inusa')||/^usa\b/.test(s)||sentName(s))return 'inusa';
  if(flat.includes('ready'))return 'ready';
  if(flat.includes('drawn'))return 'drawn';
  return null;
@@ -33,6 +36,10 @@ export function folderStatus(segments){
  const list=segments.map(segmentStatus);if(list.includes('void')||segments.some(s=>/master/i.test(String(s||''))))return null;
  for(let i=list.length-1;i>=0;i--)if(list[i])return list[i];return 'folder';
 }
+// The folder that gives the status is a Sent to Tindall one.
+export const sentFolder=segments=>sentName([...segments].reverse().find(segmentStatus));
+// The label of a status: Sent to Tindall when a PDF at that stage lies in such a folder.
+const labelOf=(status,locations)=>locations.some(l=>l.status===status&&l.sent)?SENT_LABEL:drawingStages[status].label;
 // Words of a name, and every run of 1–4 neighbouring words joined: "26445_RLB-1001-PRELIM" → RLB1001, "T001" → T001.
 // Cyrillic letters that look Latin are read as Latin: "С52-3064" (Cyrillic С) is mark C52-3064.
 const lookalike={'А':'A','В':'B','С':'C','Е':'E','Н':'H','І':'I','К':'K','М':'M','О':'O','Р':'P','Т':'T','Х':'X','У':'Y'};
@@ -63,7 +70,7 @@ export async function scanDrawings(dir){
    if(!e.isFile()||extname(e.name).toLowerCase()!=='.pdf'||e.name.startsWith('~$'))continue;
    const status=folderStatus(segments);if(!status)continue;
    let modified=null,size=0;try{const st=await stat(join(path,e.name));modified=st.mtime.toISOString();size=st.size;}catch{}
-   out.push({path:[...segments,e.name].join('/'),dir:segments.join('/'),category:segments[0]||'',name:e.name,status,checker:checkerOf(e.name),modified,size,keys:nameKeys(e.name.replace(/\.pdf$/i,''))});
+   out.push({path:[...segments,e.name].join('/'),dir:segments.join('/'),category:segments[0]||'',name:e.name,status,...(sentFolder(segments)?{sent:true}:{}),checker:checkerOf(e.name),modified,size,keys:nameKeys(e.name.replace(/\.pdf$/i,''))});
   }
  }
  await walk(dir,[]);return out;
@@ -75,15 +82,15 @@ export function matchDrawings(marks,files){
  const byKey=new Map();for(const f of files)for(const k of f.keys){if(!byKey.has(k))byKey.set(k,[]);byKey.get(k).push(f);}
  const result={};
  for(const m of new Set(marks)){const k=markKey(m);if(!k)continue;const found=byKey.get(k)||[];if(!found.length)continue;
-  const locations=found.map(f=>({status:f.status,label:drawingStages[f.status].label,dir:f.dir,name:f.name,path:f.path,checker:f.checker,modified:f.modified,size:f.size||0}))
+  const locations=found.map(f=>({status:f.status,label:labelOf(f.status,[f]),...(f.sent?{sent:true}:{}),dir:f.dir,name:f.name,path:f.path,checker:f.checker,modified:f.modified,size:f.size||0}))
    .sort((a,b)=>drawingStages[a.status].rank-drawingStages[b.status].rank||a.path.localeCompare(b.path));
   const top=locations.reduce((best,l)=>drawingStages[l.status].rank>drawingStages[best].rank?l.status:best,locations[0].status);
-  const perStage=new Map();for(const l of locations){if(!perStage.has(l.status))perStage.set(l.status,new Set());perStage.get(l.status).add(l.dir);}
+  const perStage=new Map();for(const l of locations){if(!perStage.has(l.label))perStage.set(l.label,new Set());perStage.get(l.label).add(l.dir);}
   const categories=new Set(found.map(f=>f.category));
   // A folder inside another one of the same stage (Redmarks/from Tindall in Redmarks) is the same place, not a copy.
   const separate=dirs=>[...dirs].filter(d=>![...dirs].some(o=>o!==d&&d.startsWith(o+'/'))).length;
   const duplicate=categories.size>1||[...perStage.values()].some(dirs=>separate(dirs)>1);
-  result[m]={status:top,label:drawingStages[top].label,checker:locations.map(l=>l.checker).filter(Boolean).pop()||'',locations,duplicate};
+  result[m]={status:top,label:labelOf(top,locations),checker:locations.map(l=>l.checker).filter(Boolean).pop()||'',locations,duplicate};
  }
  return result;
 }
@@ -104,16 +111,16 @@ export function statusByNumber(rows,pdf,byPath){
   if(numbered){const inIt=numbered.filter(l=>sets.get(l.path).has(k));
    if(!inIt.length)out.pdfNo={status:'notinpdf',label:'Not in PDF',checker:'',paths:[]};
    else if(inIt.length<numbered.length){const mine=p.locations.filter(l=>inIt.includes(l)||!sets.get(l.path).size),top=mine.reduce((best,l)=>drawingStages[l.status].rank>drawingStages[best].rank?l.status:best,mine[0].status);
-    out.pdfNo={status:top,label:drawingStages[top].label,checker:mine.map(l=>l.checker).filter(Boolean).pop()||'',paths:mine.map(l=>l.path)};}}
+    out.pdfNo={status:top,label:labelOf(top,mine),checker:mine.map(l=>l.checker).filter(Boolean).pop()||'',paths:mine.map(l=>l.path)};}}
   return out.pdfNo||out.pdfIn?out:null;});
 }
 // The PDF that tells who drew a mark: not a checker's copy (UKR Redmarks, Redmarks, "_OOZ" at the end); the earliest
-// stage first (Drawn, Ready, In USA, Job use; a folder that says no stage, such as "Sent to Tindall", last), then the
+// stage first (Drawn, Ready, In USA, Job use; "Sent to Tindall" and a folder that says no stage last: often copies), then the
 // oldest. null when there is none.
-const drawnOrder=['drawn','ready','inusa','jobuse','onhold','folder'];
+const drawnOrder=['drawn','ready','inusa','jobuse','onhold','folder'],drawnAt=l=>drawnOrder.indexOf(l.sent?'folder':l.status);
 export function drawnFile(locations){
  const list=(locations||[]).filter(l=>drawnOrder.includes(l.status)&&!l.checker);
- return list.sort((a,b)=>drawnOrder.indexOf(a.status)-drawnOrder.indexOf(b.status)||String(a.modified||'').localeCompare(String(b.modified||''))||a.path.localeCompare(b.path))[0]||null;
+ return list.sort((a,b)=>drawnAt(a)-drawnAt(b)||String(a.modified||'').localeCompare(String(b.modified||''))||a.path.localeCompare(b.path))[0]||null;
 }
 // A PDF path inside the folder, checked so nothing outside ~Production (or not a PDF) can be read.
 export function safePdfPath(dir,rel){
@@ -141,7 +148,7 @@ export async function listFolders(dir){
 // jobuse → "JU DTs"). null when the element folder has none.
 export const switchStages=['drawn','ready','inusa','jobuse'];
 export function stageFolder(folders,element,stage){
- const hits=(folders||[]).map(f=>String(f).split('/')).filter(p=>p.length>1&&p[0]===element&&folderStatus(p.slice(1))===stage&&segmentStatus(p[p.length-1])===stage)
+ const hits=(folders||[]).map(f=>String(f).split('/')).filter(p=>p.length>1&&p[0]===element&&folderStatus(p.slice(1))===stage&&segmentStatus(p[p.length-1])===stage&&!sentName(p[p.length-1]))
   .sort((a,b)=>a.length-b.length||a.join('/').localeCompare(b.join('/')));
  return hits.length?hits[0].slice(1).join('/'):null;
 }

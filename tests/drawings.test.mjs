@@ -15,6 +15,21 @@ test('a folder name gives the status; the deepest folder that says something win
  assert.equal(folderStatus(['DT','Drawn','Ready']),'ready');assert.equal(folderStatus(['DT','Sent']),'folder');assert.equal(folderStatus(['DT','Void','Drawn']),null);assert.equal(folderStatus(['3-Columns_MASTERS','In USA']),null,'master sheets are not read');assert.equal(folderStatus(['Beams','Drawn','Masters']),null);
 });
 
+test('Sent to Tindall is In USA with its own label; not a duplicate of In USA, and nothing is moved there by the status switch',async()=>{
+ const {sentFolder,drawnFile,stageFolder}=await import('../drawings.mjs'),{usaChecked}=await import('../public/element-columns.js');
+ assert.equal(segmentStatus('Sent to Tindall'),'inusa');assert.equal(folderStatus(['2-Beams','Sent to Tindall']),'inusa');assert.equal(sentFolder(['2-Beams','Sent to Tindall','12-17']),true);
+ assert.equal(segmentStatus('from Tindall'),null);assert.equal(folderStatus(['2-Beams','Sent to Tindall','Redmarks']),'redmarks');assert.equal(sentFolder(['2-Beams','Sent to Tindall','Redmarks']),false);assert.equal(folderStatus(['2-Beams','Sent to Tindall','Void']),null);
+ const root=await mkdtemp(join(tmpdir(),'ceg-sent-'));
+ try{const put=async(dir,name)=>{await mkdir(join(root,dir),{recursive:true});await writeFile(join(root,dir,name),'%PDF-1.4');};
+  await put('B/Redmarks','RB-1.pdf');await put('B/Sent to Tindall','RB-1.pdf');await put('B/In USA','RB-2.pdf');await put('B/Sent to Tindall','RB-2.pdf');await put('B/In USA','RB-3.pdf');await put('B/Sent to Tindall','RB-4.pdf');await put('B/JU Beams','RB-4.pdf');
+  const m=matchDrawings(['RB-1','RB-2','RB-3','RB-4'],await scanDrawings(root));
+  assert.deepEqual(Object.values(m).map(p=>[p.status,p.label,p.duplicate]),[['inusa','Sent to Tindall',false],['inusa','Sent to Tindall',false],['inusa','In USA',false],['jobuse','Job use',false]]);
+  assert.equal(drawnFile(m['RB-2'].locations).path,'B/In USA/RB-2.pdf','a copy that was sent does not tell who drew it');
+  assert.equal(usaChecked(m['RB-1'],{checkedUsa:true}).label,'Sent to Tindall');assert.equal(usaChecked(m['RB-3'],{checkedUsa:true}).label,'USA checked');
+ }finally{await rm(root,{recursive:true,force:true});}
+ assert.equal(stageFolder(['B/Sent to Tindall'],'B','inusa'),null);assert.equal(stageFolder(['B/Sent to Tindall','B/Z In USA'],'B','inusa'),'Z In USA');
+});
+
 test('marks match file names by their letters and digits; Cyrillic lookalikes count; the checker is _O?? at the end',()=>{
  assert.equal(markKey('T-003'),'T003');assert.equal(markKey('С52-3064'),'C523064','a Cyrillic С reads as Latin C');
  assert.equal(checkerOf('26535_T-003_OOZ.pdf'),'OOZ');assert.equal(checkerOf('26535_T-003.pdf'),'');
