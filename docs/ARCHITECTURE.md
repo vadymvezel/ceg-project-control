@@ -41,7 +41,7 @@ SQL is written once, in the subset both databases understand:
 
 `tx(fn)` runs `fn` in one transaction; every database call inside it, however deep, joins it. Write transactions take turns (SQLite `BEGIN IMMEDIATE` and a queue; PostgreSQL an advisory lock), so the `version` checks behave the same on both.
 
-`schema.mjs` holds the structure as numbered migrations recorded in `schema_migrations`; each runs once. A change is a new migration, never an edit of one that ran. Migration 1 creates today's structure and, on an older SQLite file, adds the columns it lacks.
+`schema.mjs` holds the structure as numbered migrations recorded in `schema_migrations`; each runs once. A change is a new migration, never an edit of one that ran. Migration 1 creates today's structure and, on an older SQLite file, adds the columns it lacks. A new table is also added to `tables` there (and to `identityTables` if its id is generated), or the copy to PostgreSQL would leave it out; a test checks this.
 
 The same tests run on both databases: `npm test` (SQLite) and `npm run test:pg` (PGlite); `npm run check` runs both.
 
