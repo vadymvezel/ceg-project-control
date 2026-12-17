@@ -8,7 +8,7 @@ import {usaChecked,rowPdf,groupPdf,filterByColumns,columnValues,activeRule,addTe
 import {moveInOrder} from './chat-order.js';
 import {pinLabel} from './pins.js';
 import {markCardHtml} from './mark-history.js';
-import {auditFlagHtml,auditGroupHtml,auditHtml,talkHtml,openCount} from './mark-audit.js';
+import {auditOpen,auditFlagHtml,auditGroupHtml,auditHtml,talkHtml,openCount} from './mark-audit.js';
 const isRedmarkPath=path=>isRedmark({dir:String(path||'').split('/').slice(0,-1).join('/')});
 const escape=value=>String(value??'').replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
 const value=x=>x==null?'—':escape(x);
@@ -288,7 +288,7 @@ export function createElementDialog({api,getMode,formatDate,onOpenChat,canMove=(
    ...(excel?[]:[{key:'category',label:'Category',vals:r=>[r.zoho.category],html:r=>escape(r.zoho.category)},{key:'zohoStatus',label:'Zoho status',vals:r=>[r.zoho.status],html:r=>`<span class="source-status">${escape(r.zoho.status)}</span>`}]),
    zohoCol('drawn','Drawn','drawn','Drawn'),zohoCol('checkedUkr','Checked UKR','checkedUkr','Checked'),zohoCol('checkedUsa','Checked USA','checkedUsa','Checked'),zohoCol('jobUse','Submitted','jobUse','Submitted'),
    ...(excel?[
-    {key:'pdf',label:'PDF',sub:'~Production',vals:r=>[...(r.pdf?[r.pdf.label,...(r.pdf.duplicate?['Duplicate']:[])]:[drawings.available?'No PDF':'']),...(r.pdfIn?.length?['In PDF of another mark']:[]),...(audits[r.mark]?.open?['Audit open']:[])],html:r=>pdfHtml(r.pdf)+(r.pdfIn?.length?` <span class="pdf-dup" title="The PDF of ${escape(r.pdfIn.join(', '))} lists ${r.controlNos.length===1?'this control number':'a control number of this mark'}; in the Excel it belongs to ${escape(r.mark)}">⚠ In PDF of ${escape(r.pdfIn.join(', '))}</span>`:'')+(groupMode==='type'||groupMode==='marks'?'':auditFlagHtml(r.mark,audits[r.mark]))},// in a tree the ⚠ is once, on the MARK row
+    {key:'pdf',label:'PDF',sub:'~Production',vals:r=>[...(r.pdf?[r.pdf.label,...(r.pdf.duplicate?['Duplicate']:[])]:[drawings.available?'No PDF':'']),...(r.pdfIn?.length?['In PDF of another mark']:[]),...(auditOpen(audits[r.mark])?['Audit open']:[]),...(audits[r.mark]?.plates?['Plate version']:[])],html:r=>pdfHtml(r.pdf)+(r.pdfIn?.length?` <span class="pdf-dup" title="The PDF of ${escape(r.pdfIn.join(', '))} lists ${r.controlNos.length===1?'this control number':'a control number of this mark'}; in the Excel it belongs to ${escape(r.mark)}">⚠ In PDF of ${escape(r.pdfIn.join(', '))}</span>`:'')+(groupMode==='type'||groupMode==='marks'?'':auditFlagHtml(r.mark,audits[r.mark]))},// in a tree the ⚠ is once, on the MARK row
     {key:'checker',label:'Checker',vals:r=>[r.pdf?.checker],html:r=>cell(r.pdf?.checker)},
     {key:'location',label:'File location',vals:r=>r.pdf?folderLocations(r.pdf.own||r.pdf.locations).map(f=>f.folder):[],html:r=>locationHtml(r.pdf),cls:'location-cell'},
     {key:'history',label:'Mark history',vals:r=>r.histories.flat(),html:r=>r.histories.length?r.histories.map(h=>`<div>${h.map(escape).join(' → ')}</div>`).join(''):'<span class="muted">—</span>',cls:'mark-history'}]:[]),
@@ -476,7 +476,7 @@ export function createElementDialog({api,getMode,formatDate,onOpenChat,canMove=(
    // as drawing the list closes what is open over it.
    const changed=()=>{const open=shown();if(open){popup=null;el.remove();}render();if(open){popup=el;dialog.append(el);drawCard(el,h,anchor);}};
    const tick=async(id,done,note='')=>{const item=h.audit.items.find(i=>i.id===Number(id));
-    try{h.audit=await api('/api/element-files/audit-tick',{code,id:item.id,done,note,version:item.version});audits[h.mark]={...audits[h.mark],total:h.audit.items.length,open:openCount(h.audit.items)};changed();}
+    try{h.audit={plates:h.audit.plates,...await api('/api/element-files/audit-tick',{code,id:item.id,done,note,version:item.version})};audits[h.mark]={...audits[h.mark],total:h.audit.items.length,open:openCount(h.audit.items)};changed();}
     catch(e){if(shown()){drawCard(el,h,anchor);say('audit',e.message);}}};
    el.querySelectorAll('[data-audit-tick]').forEach(b=>b.onchange=()=>{b.disabled=true;tick(b.dataset.auditTick,b.checked);});
    el.querySelectorAll('[data-audit-why]').forEach(b=>b.onclick=()=>{const why=prompt('Why is this not a mistake? The next audit reads it.');if(why?.trim())tick(b.dataset.auditWhy,true,why.trim());});
@@ -531,13 +531,17 @@ export function createElementDialog({api,getMode,formatDate,onOpenChat,canMove=(
   let shownItems=[];
   async function reloadRegister(fresh=false){try{const r=await api('/api/element-files/register?code='+q+(fresh?'&fresh=1':''));reg=r;Object.assign(flags,r.flags||{});Object.assign(drawings,r.drawings||{});for(const x of [...reg.rows,...plateRows()])if(x.pdf)x.pdf.mark=x.mark;
    if(hasPlates){Object.assign(plateCats,excelCategories(plateRows(),data.items,data.available));if(folderStages)plateCats.items=withFolderStages(plateCats.items,plateRows());setColumns();}showPlateStatus();}catch{}render();}
+  // The ⚠ of the audits is asked again every minute while the Mark list is open: a model saved with other plates shows by itself.
+  {let asked=Date.now(),asking=false;const ready=()=>turn===sequence&&isOpen()&&!document.hidden&&body.offsetParent&&tab==='elements'&&kind!=='plates'&&!popup?.isConnected&&!(/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName||'')&&body.contains(document.activeElement));
+   const timer=setInterval(async()=>{if(turn!==sequence||inline&&!host.isConnected){clearInterval(timer);return;}if(asking||Date.now()-asked<60000||!ready())return;asking=true;asked=Date.now();
+    try{const next=await api('/api/element-files/audits?code='+q);if(JSON.stringify(next)!==JSON.stringify(audits)){if(ready()){audits=next;render();}else asked=0;}}catch{}finally{asking=false;}},2000);}
   // A newer Revit CSV shows by itself: the open Plates list asks every minute. Not while something is typed or a small window is open.
   if(hasPlates){const csvOf=s=>s?[s.file,s.at,s.newer,s.error].join('|'):'',busy=()=>popup?.isConnected||/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName||'')&&body.contains(document.activeElement);let asking=false,asked=Date.now(),shown=false; // looked at every 2 s, asked once a minute and when the Plates tab is opened
    const timer=setInterval(async()=>{if(turn!==sequence||inline&&!host.isConnected){clearInterval(timer);return;}
     const on=tab==='elements'&&kind==='plates';if(on&&!shown)asked=0;shown=on;
     const ready=()=>turn===sequence&&isOpen()&&!document.hidden&&body.offsetParent&&tab==='elements'&&kind==='plates'&&!busy();if(asking||Date.now()-asked<60000||!ready())return;asking=true;asked=Date.now();
     try{const {status}=await api('/api/element-files/plate-status?code='+q);if(csvOf(status)!==csvOf(reg.plates.status)){if(ready())await reloadRegister();else asked=0;}}catch{}finally{asking=false;}},2000);}
-  refreshPdfs=async()=>{sourceToggle?.classList.add('busy');try{await reloadRegister(true);planView?.reload();}finally{sourceToggle?.classList.remove('busy');}};
+  refreshPdfs=async()=>{sourceToggle?.classList.add('busy');try{audits=await api('/api/element-files/audits?code='+q).catch(()=>audits);await reloadRegister(true);planView?.reload();}finally{sourceToggle?.classList.remove('busy');}};
   // The status switch of each PDF (Drawn | Ready | In USA | Job use): choosing another status moves the PDF to that
   // folder of its element folder. A PDF of the same name already there is shown under the row with both files' time and
   // size, a compare (overlay) button and Replace; the old one then goes to the Void folder. Moves can be moved back.

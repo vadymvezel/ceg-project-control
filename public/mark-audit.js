@@ -26,19 +26,31 @@ export function checkAudit(input,items=[]){
  return {verdicts,add,file:String(input?.file??'').trim().slice(0,300)};
 }
 
+// What is open on a mark in the list: its remarks and its plates in a wrong version.
+export const auditOpen=a=>(a?.open||0)+(a?.plates||0);
+const platesWord=n=>`${n} plate${n===1?' is':'s are'} in another version than the plates list`;
+
 // The ⚠ beside the PDF status in the element list; nothing when no remark is open.
-export const auditFlagHtml=(mark,a)=>a?.open?` <button type="button" class="pdf-dup audit-flag" data-mark-card="${esc(mark)}" title="${a.open} of ${a.total} audit remarks are not closed — click to see them">⚠ Audit: ${a.open} open</button>`:'';
+export const auditFlagHtml=(mark,a)=>auditOpen(a)?` <button type="button" class="pdf-dup audit-flag" data-mark-card="${esc(mark)}" title="${[a.open?`${a.open} of ${a.total} audit remarks are not closed`:'',a.plates?platesWord(a.plates):''].filter(Boolean).join('; ')} — click to see them">⚠ Audit: ${auditOpen(a)} open</button>`:'';
 
 // The same for a closed group of the list (a Type): how many of its marks have open remarks. audits: {mark: {open}}.
 // It opens the group like its arrow does; on a mark's own row the ⚠ of the mark opens the card instead.
 export function auditGroupHtml(key,marks,audits){
- const open=[...new Set(marks)].filter(m=>audits?.[m]?.open),n=open.reduce((a,m)=>a+audits[m].open,0);
+ const open=[...new Set(marks)].filter(m=>auditOpen(audits?.[m])),n=open.reduce((a,m)=>a+auditOpen(audits[m]),0);
  return n?` <button type="button" class="pdf-dup audit-flag" data-tree="${esc(key)}" title="Open audit remarks: ${esc(open.slice(0,12).join(', '))}${open.length>12?` and ${open.length-12} more`:''} — click to open or close the group">⚠ Audit: ${n} open on ${open.length} mark${open.length===1?'':'s'}</button>`:'';
 }
 
 const lineOf=i=>({closed:`Closed · audit confirmed, ${when(i.okAt)}`,waiting:`Waiting for audit · ${i.doneName||i.doneBy}, ${when(i.doneAt)}`,confirmed:'Audit confirmed · tick Fixed to close',returned:'Returned · still not fixed',open:'Open'})[auditState(i)];
-// The Audit column of the card: the last check and its remarks.
-export function auditHtml(a){
+// The plates of the structure against the plates list. No ticks: it closes by itself when the model is saved with the right one.
+function platesHtml(p){if(!p)return '';const n=p.bad.length,from=`${esc(p.file)} · ${when(p.at)}`;
+ return `<h4 class="ma-plates">Plate versions <span class="ma-count${n||p.error?'':' ok'}">${p.error?'⚠ not read':n?`⚠ ${n} to update`:`✓ ${p.same} match`}</span></h4><p class="mh-note" title="${esc(p.folder)}">Model: ${from} · compared with ${esc(p.list)}</p>`
+  +(p.error?`<p class="mh-empty">The file could not be read: ${esc(p.error)}</p>`:'')
+  +p.bad.map(b=>`<div class="ma-plate"><b>${esc(b.mark)}</b> is ${b.model?esc(b.model):'without a version'} in the model, the plates list has <b>${esc(b.list)}</b>${b.count?` <small>${b.count} pcs</small>`:''}</div>`).join('')
+  +(n?'<p class="mh-note">Update the plates in the Revit model and save it: this closes by itself.</p>':'')
+  +(p.unlisted.length?`<p class="mh-note">Not compared, no version in the plates list: ${p.unlisted.map(esc).join(', ')}</p>`:'');}
+// The Audit column of the card: the last check and its remarks, then the versions of the plates.
+export const auditHtml=a=>remarksHtml(a)+platesHtml(a?.plates);
+function remarksHtml(a){
  const items=a?.items||[],last=a?.checks?.at(-1);
  if(!last)return '<h4>Audit</h4><p class="mh-empty">No audit of this mark yet.</p>';
  const open=openCount(items);

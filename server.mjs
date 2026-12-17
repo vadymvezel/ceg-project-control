@@ -238,9 +238,11 @@ async function route(req,res,u,mode,user){
     const hours=admin?(await store.db.all("SELECT person,work,week,mark,minutes_json,source,reason FROM timesheet_rows WHERE code=? AND mark<>'' ORDER BY week,id",code)).filter(r=>markKey(r.mark)===k)
      .map(r=>({person:r.person,work:r.work,week:r.week,source:r.source,reason:r.reason,minutes:(()=>{try{return JSON.parse(r.minutes_json);}catch{return [];}})()})):[];
     const by=pdf?.drawnBy?(pdf.drawnBy.id?code_(pdf.drawnBy.id):pdf.drawnBy.login||''):'';
-    return {...markHistory({mark:all[0].mark,locations:pdf?.locations||[],events,hours,drawnBy:by,modeller,code:code_}),code,category:all[0].category||'',plate:!rows.length,controlNos,modeller,hoursShown:admin,audit:await markAudit.mark(code,all[0].mark)};})());
-   // The audited marks of a project with their open remarks (the ⚠ in the element list).
-   if(req.method==='GET'&&route==='/audits')return send(res,200,(async()=>{const code=String(u.searchParams.get('code')||'');await knownProject(mode,code);return markAudit.project(code);})());
+    return {...markHistory({mark:all[0].mark,locations:pdf?.locations||[],events,hours,drawnBy:by,modeller,code:code_}),code,category:all[0].category||'',plate:!rows.length,controlNos,modeller,hoursShown:admin,audit:{...await markAudit.mark(code,all[0].mark),plates:rows.length?Object.values(await elementFiles.platesUsed(code,k))[0]||null:null}};})());
+   // The audited marks of a project with their open remarks, and the marks modelled with another version of a plate than
+   // the plates list has (plates = how many): the ⚠ in the element list.
+   if(req.method==='GET'&&route==='/audits')return send(res,200,(async()=>{const code=String(u.searchParams.get('code')||'');await knownProject(mode,code);const marks=await markAudit.project(code),used=await elementFiles.platesUsed(code),names=new Map(Object.keys(marks).map(m=>[markKey(m),m]));
+    for(const [mark,p] of Object.entries(used))if(p.bad.length){const m=names.get(markKey(mark))||mark;marks[m]={total:0,open:0,...marks[m],plates:p.bad.length};}return marks;})());
    // Only which Revit CSV the plates' status is from: an open window asks every minute whether there is a newer one.
    if(req.method==='GET'&&route==='/plate-status')return send(res,200,elementFiles.plateStatus(mode,u.searchParams.get('code')));
    if(req.method==='GET'&&route==='/register')return send(res,200,elementFiles.register(mode,u.searchParams.get('code'),{fresh:u.searchParams.get('fresh')==='1'}));

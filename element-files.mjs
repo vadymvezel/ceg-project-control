@@ -14,6 +14,7 @@ import {readFile,stat,readdir} from 'node:fs/promises';
 import {basename,join} from 'node:path';
 import {projectFolder,findPlans,safePlanPath,readPlan} from './dxf-plan.mjs';
 import {pdfTickets} from './public/project-info-data.js';
+import {createMarkPlatesReader,comparePlates} from './mark-plates.mjs';
 import {createPlateStatusReader,withPlateStatus,statusFolder} from './plate-status.mjs';
 import {cleanShapes} from './public/plan-match.js';
 // Manual flags of the element list: OVV checked and On hold, per control number (an older OVV tick may be on a whole mark); the key is the control
@@ -51,6 +52,7 @@ export function createElementFiles(store,{projectsRoot=process.env.CEG_DRAWINGS_
  const roots=async()=>projectsRoot?projectRoots(projectsRoot):(await savedFolders())?.folders||projectRoots(defaultProjectsRoot());
  const planScans=new Map(),planCache=new Map(); // floor plans: the list per project (5 minutes), the last plans read (by file and time)
  const plateStatus=createPlateStatusReader(); // Checked, Job use and Version of the plates from the CSV in X_COUNT\PLATES
+ const markPlates=createMarkPlatesReader(); // the plates and versions each structure is modelled with, from PLATES VERSION
  const scans=new Map(); // code → {at, dir, files}: the drawings folder is read at most once a minute per project
  const {db}=store,now=()=>new Date().toISOString();
  // Who drew each mark by its PDF: the Windows owner of its drawn PDF (drawnFile), as {login:"OSM", id, name} on pdf[mark]
@@ -357,6 +359,14 @@ export function createElementFiles(store,{projectsRoot=process.env.CEG_DRAWINGS_
   // {code: {total, drawn, checked, jobUse}} of the projects counted by their PDFs.
   async pdfCounts(){const out={};for(const r of await db.all("SELECT key,value FROM meta WHERE key LIKE 'overview.pdf.%' ORDER BY key"))try{if(r.value)out[r.key.slice(ticketsKey.length)]=JSON.parse(r.value);}catch{}return out;},
   async plateStatus(mode,code){await known(mode,code);return {status:(await api.activeRows(code,'plates'))?.status||null};},
+  // The plates of the structures against the plates list: {MARK: {file, folder, at, list, bad, unlisted, same} or {…, error}}
+  // of the marks in the element list that have a PLATES VERSION file. only: just this mark (markKey).
+  async platesUsed(code,only=''){let found;try{found=await markPlates(await projectFolder(await roots(),code));}catch(e){console.error('Plates of the structures not read: '+e.message);return {};}
+   if(!found.size||only&&!found.has(only))return {};
+   const [rows,plates]=await Promise.all([api.activeRows(code),api.activeRows(code,'plates')]),out={};if(!rows||!plates)return {};
+   for(const mark of new Set(rows.rows.map(r=>r.mark))){const k=markKey(mark),f=found.get(k);if(!f||only&&k!==only)continue;
+    const about={file:f.file,folder:f.folder,at:f.at,list:plates.status?.matched?plates.status.file:plates.name};out[mark]=f.error?{...about,error:f.error,bad:[],unlisted:[],same:0}:{...about,...comparePlates(f.plates,plates.rows)};}
+   return out;},
   // Rows of the Active file of a kind (the project's skeleton), or null.
   async activeRows(code,kind='production'){const f=await db.get("SELECT id,name,rows_json FROM element_files WHERE code=? AND kind=? AND status='active'",code,kind);
    if(!f)return null;const r={id:f.id,name:f.name,rows:JSON.parse(f.rows_json)};return kind==='plates'?withStatus(code,r):r;},

@@ -2,6 +2,12 @@
 
 Newest first. Each entry says what changed for users, then technical notes.
 
+## 2026-12-17 — Audit: versions of the plates in each structure
+- When a production file is saved, Revit writes the plates it uses to `PLATES VERSION\<mark>.csv` beside the models (`REVIT MODEL\…PRODUCT…\<element folder>`). CEG One compares their versions with the project's **plates list**; a plate in another version is an **audit error of that structure**: ⚠ Audit in the Mark list, and in the mark's card *SIX550 is V1.1 in the model, the plates list has V1.2*.
+- It closes by itself when the model is saved with the right plate (or the list changes); nobody ticks it. An open Mark list looks every minute. The PDF filter has *Plate version* for these marks.
+- The `*` of reusable formwork is ignored. A plate the list does not have, or has without a version, is named in the card but is no error. Works in every project that has such files, a Production and a Plates Excel.
+- Technical: `mark-plates.mjs` (read only, nothing stored), `platesUsed` in `element-files.mjs`, `plates` in `/api/element-files/audits` and `/mark-history`. Tests in `tests/mark-plates.test.mjs`.
+
 ## 2026-12-17 — Chat: the project colours in the channel list
 - The **P** of each project in the channel list on the left has the same colour as the folder icon in the header of its chats. The company's **C** stays as it was.
 - Technical: `projectHue` set on `.chat-gico` in `public/chat.js`, colour in `public/studio.css`.

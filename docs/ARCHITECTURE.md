@@ -17,6 +17,7 @@ server.mjs  ── Node.js http server, routes, caching, static files
    ├─ project-status.mjs project window: comments under statuses, status and note per Production category
    ├─ activity.mjs     Activity tab: drawing PDFs new / updated / checked, found by comparing the folders every 10 min
    ├─ mark-audit.mjs   audit remarks on marks: employee tick and audit tick (rules in public/mark-audit.js)
+   ├─ mark-plates.mjs  plates of each structure from Revit (PLATES VERSION\<mark>.csv) against the plates list; read only, nothing stored
    ├─ dialogs.mjs      project dialogs                                      │        or PostgreSQL (server, Supabase)
    ├─ chat.mjs         chat                                                 │
    ├─ cliq.mjs         Admin import of old Zoho Cliq conversations (read-only GET, bundle in data/cliq)
