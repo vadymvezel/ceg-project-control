@@ -468,7 +468,10 @@ html[data-theme="dark"] dialog::backdrop{background:rgba(2,10,20,.62)}
 .overlay-dialog .dialoghead{padding:12px 18px}
 .overlay-tools{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;padding:8px 18px;font-size:12px;border-bottom:1px solid #dce4ed}
 .overlay-tools select{max-width:320px}
+.ov-stage{display:inline-block;padding:2px 8px;border-radius:10px;background:#e8eef6;color:#2f4865;font-weight:600;font-size:11px;white-space:nowrap}.ov-stage:empty{display:none}
 .overlay-tools input[type=number]{width:60px}
+.ov-pager{display:inline-flex;align-items:center;gap:4px}.ov-pager .tool-button{padding:3px 10px;font-size:14px;line-height:1}
+.overlay-pager{display:flex;justify-content:center;align-items:center;gap:14px;padding:8px 18px;border-top:1px solid #dce4ed;font-size:13px;background:#fff}.overlay-pager .tool-button{min-width:100px}.overlay-pager>span{white-space:nowrap}
 .overlay-legend{margin:0;padding:4px 18px;font-size:11px;display:flex;gap:14px}
 .ov-red{color:#d22}.ov-blue{color:#08c}
 .overlay-view{flex:1;min-height:0;overflow:auto;background:#eef1f5;padding:12px}

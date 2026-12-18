@@ -46,3 +46,38 @@ test('dragging moves a markup whole, or one corner / end of it',()=>{
  const word={type:'text',x1:0.3,y1:0.3,h:0.02,text:'A'};assert.equal(dragShape(word,'size',0.5,0.02).size,2,'twice as tall: letters twice as big');
  assert.equal(dragShape({...word,size:2},'size',0,-0.019).size,0.4,'never smaller than 0.4');assert.equal(dragShape(word,'size',0,1).size,6,'nor bigger than 6');
 });
+
+test('the A / B lists leave out the category folder and group the files by stage',async()=>{
+ const {fileGroups}=await import('../public/pdf-overlay.js');
+ const files=[{dir:'3-Columns 48x48/Drawn/UKR Redmarks',name:'C48-1112G_OVP.pdf'},{dir:'3-Columns 48x48/Redmarks',name:'C48-1112G-KRM.pdf'},
+  {dir:'3-Columns 48x48/Drawn/UKR Redmarks',name:'C48-1112G_OVP(2).pdf'},{dir:'3-Columns 48x48/In USA',name:'C48-1112G.pdf'},{dir:'3-Columns 48x48/Drawn/UPDATED',name:'C48-1112G.pdf'}];
+ assert.deepEqual(fileGroups(files).map(g=>[g.label,g.items.map(i=>i.index)]),[['Drawn / UKR Redmarks',[0,2]],['Redmarks',[1]],['In USA',[3]],['Drawn / UPDATED',[4]]]);
+ assert.deepEqual(fileGroups([{dir:'Walls/Drawn',name:'a.pdf'},{dir:'Walls/Drawn',name:'b.pdf'}]).map(g=>g.label),['Drawn'],'one folder left is still named');
+ assert.deepEqual(fileGroups([{dir:'',name:'a.pdf'}]).map(g=>g.label),['~Production']);
+});
+
+test('the page arrows stay within the pages of the drawings',async()=>{
+ const {stepPage}=await import('../public/pdf-overlay.js');
+ assert.equal(stepPage(1,-1,7),1);assert.equal(stepPage(2,1,7),3);assert.equal(stepPage(7,1,7),7);assert.equal(stepPage('',1,0),2,'pages not known yet');
+ const src=await (await import('node:fs/promises')).readFile(new URL('../public/pdf-overlay.js',import.meta.url),'utf8');
+ assert.match(src,/class="overlay-pager"/,'a bar under the drawing');assert.match(src,/ArrowLeft:-1,PageUp:-1,ArrowRight:1,PageDown:1/);
+});
+
+test('A opens on the drawing printed last, not on a later redmark',async()=>{
+ const {startFile}=await import('../public/pdf-overlay.js');
+ const d='3-Columns 48x48';// oldest first, as the viewer sorts them
+ const files=[{dir:d+'/Drawn/UKR Redmarks'},{dir:d+'/Redmarks'},{dir:d+'/In USA'},{dir:d+'/Redmarks'},{dir:d+'/Drawn/UPDATED'}];
+ assert.equal(startFile(files),4);
+ assert.equal(startFile([...files.slice(0,4)]),2,'a redmark after the last print does not win');
+ assert.equal(startFile([{dir:d+'/Redmarks'},{dir:d+'/Drawn/UKR Redmarks'}]),1,'only redmarks: the newest');
+ assert.equal(startFile([]),0);
+});
+
+test('a page change stops the drawing still running and drawn pages are kept',async()=>{
+ const src=await (await import('node:fs/promises')).readFile(new URL('../public/pdf-overlay.js',import.meta.url),'utf8');
+ assert.match(src,/commitText\(\);stopDrawing\(\);const my=\+\+turn/,'each draw stops the one before');
+ assert.match(src,/tasks\.add\(task\);try\{await task\.promise;\}finally\{tasks\.delete\(task\);\}/);
+ assert.match(src,/e\?\.name!=='RenderingCancelledException'/,'a stopped drawing is not an error');
+ assert.match(src,/while\(drawn\.size>KEEP\)/,'only the last pages are kept');
+ assert.match(src,/p\.then\(d=>d\.destroy\(\)\)/,'the PDFs of the last mark are let go');
+});

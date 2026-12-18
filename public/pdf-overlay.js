@@ -69,11 +69,27 @@ export function dragShape(s,part,dx,dy){
  if(part==='size'){o.size=Math.round(Math.min(6,Math.max(0.4,(s.size||1)*(s.h?(s.h+dy)/s.h:1)))*100)/100;return o;}
  const hx=part.slice(0,2),hy=part.slice(2);o[hx]=s[hx]+dx;o[hy]=s[hy]+dy;return o;
 }
+// The files of the A / B lists, grouped by stage: the folders all of them share (the category folder, e.g.
+// "3-Columns 48x48") are left out, what is left names the group ("Drawn / UPDATED", "UKR Redmarks", "In USA"), and each
+// file keeps its index in files. → [{label, items:[{index, file}]}], groups in the order of their first file.
+export function fileGroups(files){
+ const parts=files.map(f=>String(f.dir||'').split('/').map(x=>x.trim()).filter(Boolean));let common=0;
+ if(files.length>1)while(parts.every(p=>p.length>common+0&&p[common]===parts[0][common])&&parts.every(p=>p.length>common+1))common++;
+ const groups=new Map();
+ files.forEach((file,index)=>{const rest=parts[index].slice(common),label=rest.join(' / ')||parts[index].slice(-1)[0]||'~Production';
+  if(!groups.has(label))groups.set(label,{label,items:[]});groups.get(label).items.push({index,file});});
+ return [...groups.values()];
+}
+// The file A opens on: the drawing printed last, i.e. the newest file (files are oldest first) not in a Redmarks folder
+// (UKR Redmarks, Redmarks); when every file is a redmark, the newest one.
+export function startFile(files){const red=f=>/red\s*-?\s*marks?/i.test(f.dir||'');for(let i=files.length-1;i>=0;i--)if(!red(files[i]))return i;return Math.max(0,files.length-1);}
+// The page after a step of the arrows (delta −1 / +1), kept within 1 … count (count unknown yet: no upper end).
+export function stepPage(current,delta,count){const n=Math.max(1,Math.round(Number(current)||1)+delta);return count>0?Math.min(n,count):n;}
 export function createPdfOverlay({formatDate=x=>x,api=null}={}){
  const dialog=document.createElement('dialog');dialog.className='overlay-dialog';dialog.setAttribute('aria-label','Overlay PDFs');
  dialog.innerHTML=`<div class="dialoghead"><div><div class="eyebrow" data-ov-mark></div><h2 data-ov-title>Overlay PDFs</h2></div><button type="button" class="close" data-ov-close aria-label="Close the viewer">×</button></div>
-  <div class="overlay-tools"><label>A <select data-ov-a></select></label><label data-ov-b-label>B <select data-ov-b></select></label>
-   <label>Page <input type="number" min="1" value="1" data-ov-page></label><span data-ov-pages class="muted"></span>
+  <div class="overlay-tools"><label>A <span class="ov-stage" data-ov-a-stage></span> <select data-ov-a></select></label><label data-ov-b-label>B <span class="ov-stage" data-ov-b-stage></span> <select data-ov-b></select></label>
+   <span class="ov-pager"><button type="button" class="tool-button" data-ov-step="-1" title="Previous page (← or Page Up)" aria-label="Previous page">‹</button><label>Page <input type="number" min="1" value="1" data-ov-page></label><button type="button" class="tool-button" data-ov-step="1" title="Next page (→ or Page Down)" aria-label="Next page">›</button></span><span data-ov-pages class="muted"></span>
    <label>View <select data-ov-mode><option value="diff">Overlay: red = only A, blue = only B</option><option value="fade">B over A (slider)</option><option value="a">Only A</option><option value="b">Only B</option></select></label>
    <label data-ov-fade-label hidden>B <input type="range" min="0" max="100" value="50" data-ov-fade></label>
    <label>Zoom <select data-ov-zoom><option value="fit">Fit width</option><option value="1">100%</option><option value="2">200%</option><option value="3">300%</option><option value="custom" hidden>—</option></select></label>
@@ -95,28 +111,39 @@ export function createPdfOverlay({formatDate=x=>x,api=null}={}){
     <button type="button" class="primary small" data-mk-send>Send to chat</button></div>
    <span class="muted" data-mk-status></span></div>
   <p class="overlay-legend" data-ov-legend><span class="ov-red">■ only in A</span> <span class="ov-blue">■ only in B</span> <span>■ in both</span> <span class="muted" data-ov-status></span></p>
-  <div class="overlay-view" title="Mouse wheel: zoom in and out at the pointer · drag (or middle button): move the drawing"><div class="overlay-stage"><canvas data-ov-canvas></canvas><canvas class="markup-layer" data-mk-layer></canvas></div></div>`;
+  <div class="overlay-view" title="Mouse wheel: zoom in and out at the pointer · drag (or middle button): move the drawing"><div class="overlay-stage"><canvas data-ov-canvas></canvas><canvas class="markup-layer" data-mk-layer></canvas></div></div>
+  <div class="overlay-pager"><button type="button" class="tool-button" data-ov-step="-1" aria-label="Previous page">‹ Previous</button><span>Page <b data-ov-page-now>1</b> of <span data-ov-page-count>—</span></span><button type="button" class="tool-button" data-ov-step="1" aria-label="Next page">Next ›</button></div>`;
  document.body.append(dialog);
  const $=s=>dialog.querySelector(s),canvas=$('[data-ov-canvas]'),layer=$('[data-mk-layer]'),view=$('.overlay-view'),status=$('[data-ov-status]'),mkStatus=$('[data-mk-status]'),text=$('[data-mk-text]');
  let lastScale=1,customScale=null,pendingScale=null,zoomTimer=null;
  let files=[],docs=new Map(),turn=0,ctx0={mark:'',code:'',category:''},shapes=[],tool='',current=null,people=null;
  $('[data-ov-close]').onclick=()=>dialog.close();
  const doc=async href=>{if(!docs.has(href)){const lib=await loadPdfjs();docs.set(href,lib.getDocument({url:href,isEvalSupported:false,standardFontDataUrl:'/vendor/standard_fonts/'}).promise);}return docs.get(href);};
- // One page drawn at a scale into a white canvas of the given size.
- async function pageCanvas(href,number,scale){const d=await doc(href),n=Math.min(Math.max(1,number),d.numPages),page=await d.getPage(n),vp=page.getViewport({scale});
+ // One page drawn at a scale into a white canvas of the given size. A page drawn once is kept (the last few), so going
+ // back to it is instant; a drawing still running when another page is asked for is stopped (tasks), so quick clicks on
+ // the arrows do not pile up drawings and leave the viewer hanging on "Drawing…".
+ const drawn=new Map(),tasks=new Set(),KEEP=12;
+ const stopDrawing=()=>{for(const t of tasks)t.cancel();tasks.clear();};
+ async function pageCanvas(href,number,scale,live=()=>true){const d=await doc(href),n=Math.min(Math.max(1,number),d.numPages),id=href+'#'+n+'@'+scale.toFixed(4);
+  if(drawn.has(id)){const hit=drawn.get(id);drawn.delete(id);drawn.set(id,hit);return hit;}
+  const page=await d.getPage(n),vp=page.getViewport({scale});if(!live())throw Object.assign(Error('Another page was asked for'),{name:'RenderingCancelledException'});
   const c=document.createElement('canvas');c.width=Math.ceil(vp.width);c.height=Math.ceil(vp.height);const ctx=c.getContext('2d');ctx.fillStyle='#fff';ctx.fillRect(0,0,c.width,c.height);
-  await page.render({canvasContext:ctx,viewport:vp}).promise;return {canvas:c,pages:d.numPages,base:page.getViewport({scale:1})};}
+  const task=page.render({canvasContext:ctx,viewport:vp});tasks.add(task);try{await task.promise;}finally{tasks.delete(task);}
+  const out={canvas:c,pages:d.numPages,base:page.getViewport({scale:1})};drawn.set(id,out);while(drawn.size>KEEP)drawn.delete(drawn.keys().next().value);return out;}
  async function draw(){
-  commitText();const my=++turn,a=files[$('[data-ov-a]').value],b=files[$('[data-ov-b]').value];if(!a||!b)return;
+  commitText();stopDrawing();const my=++turn,a=files[$('[data-ov-a]').value],b=files[$('[data-ov-b]').value];
+  for(const k of ['a','b'])$(`[data-ov-${k}-stage]`).textContent=groupOf.get(Number($(`[data-ov-${k}]`).value))||'';
+  if(!a||!b)return;
   status.textContent='Drawing…';
   try{
    const number=Number($('[data-ov-page]').value)||1,zoom=$('[data-ov-zoom]').value,first=await doc(a.href),p1=await first.getPage(Math.min(number,first.numPages)),w1=p1.getViewport({scale:1}).width;
    const scale=customScale??(zoom==='fit'?Math.max(0.5,Math.min(4,(view.clientWidth-24)/w1)):Number(zoom==='custom'?1:zoom)*1.5);lastScale=scale;
    const zs=$('[data-ov-zoom]');if(customScale){zs.querySelector('[value="custom"]').textContent=Math.round(scale/1.5*100)+'%';zs.value='custom';}
    const mode=$('[data-ov-mode]').value,only=mode==='a'||mode==='b';
-   const [pa,pb]=await Promise.all([pageCanvas(a.href,number,scale),only&&a===b?null:pageCanvas(b.href,number,scale)]);if(my!==turn)return;
+   const [pa,pb]=await Promise.all([pageCanvas(a.href,number,scale,()=>my===turn),only&&a===b?null:pageCanvas(b.href,number,scale,()=>my===turn)]);if(my!==turn)return;
    const B=pb||pa;
    $('[data-ov-pages]').textContent=a===b?`${pa.pages} page(s)`:`A: ${pa.pages} page(s) · B: ${B.pages} page(s)`;
+   pageCount=Math.max(pa.pages,B.pages);showPager(number);
    const width=Math.max(pa.canvas.width,B.canvas.width),height=Math.max(pa.canvas.height,B.canvas.height),dx=Number($('[data-ov-dx]').value)||0,dy=Number($('[data-ov-dy]').value)||0;
    canvas.width=width;canvas.height=height;const ctx=canvas.getContext('2d');
    const plain=(src,x=0,y=0)=>{const c=document.createElement('canvas');c.width=width;c.height=height;const g=c.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,width,height);g.drawImage(src,x,y);return g.getImageData(0,0,width,height);};
@@ -127,9 +154,18 @@ export function createPdfOverlay({formatDate=x=>x,api=null}={}){
    const sizes=Math.round(pa.base.width)!==Math.round(B.base.width)||Math.round(pa.base.height)!==Math.round(B.base.height);
    status.textContent=sizes?'The two pages have different sizes — they are lined up at the top left; use Shift B if needed.':'';
    layer.width=width;layer.height=height;for(const c of [canvas,layer]){c.style.width=width+'px';c.style.height=height+'px';}paint();
-  }catch(e){if(my===turn)status.textContent='Could not draw the PDFs: '+e.message;}
+  }catch(e){if(my===turn&&e?.name!=='RenderingCancelledException')status.textContent='Could not draw the PDFs: '+e.message;}
  }
  for(const s of ['[data-ov-a]','[data-ov-b]','[data-ov-page]','[data-ov-mode]','[data-ov-zoom]','[data-ov-dx]','[data-ov-dy]'])$(s).onchange=draw;
+ // Pages: the arrows at the top and in the bar under the drawing, or ← → / Page Up, Page Down (not while typing or
+ // while a markup is picked). The bar says which page of how many.
+ let pageCount=0,groupOf=new Map();
+ const showPager=n=>{const c=Math.max(1,Math.min(Number(n)||1,pageCount||Infinity));$('[data-ov-page-now]').textContent=c;$('[data-ov-page-count]').textContent=pageCount||'—';
+  dialog.querySelectorAll('[data-ov-step]').forEach(b=>b.disabled=b.dataset.ovStep<0?c<=1:!!pageCount&&c>=pageCount);};
+ const goPage=delta=>{const input=$('[data-ov-page]'),n=stepPage(input.value,delta,pageCount);if(n===Number(input.value))return;input.value=String(n);showPager(n);draw();};
+ dialog.querySelectorAll('[data-ov-step]').forEach(b=>b.onclick=()=>goPage(Number(b.dataset.ovStep)));
+ dialog.addEventListener('keydown',e=>{if(selected>=0||e.altKey||e.ctrlKey||e.metaKey||/^(TEXTAREA|INPUT|SELECT)$/.test(e.target.tagName))return;
+  const d={ArrowLeft:-1,PageUp:-1,ArrowRight:1,PageDown:1}[e.key];if(d){e.preventDefault();goPage(d);}});
  $('[data-ov-zoom]').onchange=()=>{customScale=null;pendingScale=null;draw();};
  // Mouse wheel: zoom at the pointer. The page is stretched at once and drawn sharp at the new size when the wheel rests.
  view.addEventListener('wheel',e=>{if(!canvas.width)return;e.preventDefault();
@@ -254,15 +290,15 @@ export function createPdfOverlay({formatDate=x=>x,api=null}={}){
  // files: [{path, name, dir, label, modified, href}] — the PDFs of one mark (main drawings and redmarks).
  // markup: open on one drawing with the markup tools shown.
  return function open({mark,code='',category='',markup=false,files:list}){
+  stopDrawing();drawn.clear();for(const p of docs.values())p.then(d=>d.destroy()).catch(()=>{});// the PDFs of the last mark are let go
   files=[...list].sort((x,y)=>String(x.modified||'').localeCompare(String(y.modified||'')));docs=new Map();ctx0={mark,code,category};shapes=[];history=[];selected=-1;drag=null;current=null;text.value='';mkStatus.textContent='';
   $('[data-ov-mark]').textContent=mark+(markup?' / MARK UP':' / PDF OVERLAY');$('[data-ov-title]').textContent=markup?'Mark up and send to chat':'Overlay PDFs';
-  const options=files.map((f,i)=>`<option value="${i}">${escape(f.dir||'~Production')} / ${escape(f.name)}${f.modified?' · '+escape(formatDate(f.modified)):''}</option>`).join('');
+  groupOf=new Map();const options=fileGroups(files).map(g=>`<optgroup label="${escape(g.label)}">${g.items.map(({index,file:f})=>{groupOf.set(index,g.label);return `<option value="${index}" title="${escape((f.dir||'~Production')+' / '+f.name)}">${escape(f.name)}${f.modified?' · '+escape(formatDate(f.modified)):''}</option>`;}).join('')}</optgroup>`).join('');
   $('[data-ov-a]').innerHTML=options;$('[data-ov-b]').innerHTML=options;
-  // A: the main drawing (not a redmark) if there is one, else the oldest; B: the newest other file.
-  // In markup mode A is the newest main drawing and only A is shown.
-  const isRed=f=>/red\s*-?\s*marks?/i.test(f.dir||''),mains=files.map((f,i)=>isRed(f)?-1:i).filter(i=>i>=0);
-  const a=markup?(mains.length?mains[mains.length-1]:files.length-1):(mains.length?mains[0]:0),b=files.length-1===a?Math.max(0,a-1):files.length-1;
-  $('[data-ov-a]').value=String(a);$('[data-ov-b]').value=String(b);$('[data-ov-page]').value='1';$('[data-ov-dx]').value='0';$('[data-ov-dy]').value='0';
+  // A: the drawing printed last (the newest file that is not a redmark), else the newest file; B: the newest other file
+  // (usually the last redmarks, to see what changed after them). In markup mode only A is shown.
+  const a=startFile(files),b=files.length-1===a?Math.max(0,a-1):files.length-1;
+  $('[data-ov-a]').value=String(a);$('[data-ov-b]').value=String(b);$('[data-ov-page]').value='1';pageCount=0;showPager(1);$('[data-ov-dx]').value='0';$('[data-ov-dy]').value='0';
   $('[data-ov-mode]').value=markup||files.length<2?'a':'diff';$('[data-ov-legend]').hidden=$('[data-ov-mode]').value!=='diff';$('[data-ov-fade-label]').hidden=true;
   showMarkup(markup);
   customScale=null;pendingScale=null;if($('[data-ov-zoom]').value==='custom')$('[data-ov-zoom]').value='fit';

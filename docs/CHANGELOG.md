@@ -2,6 +2,13 @@
 
 Newest first. Each entry says what changed for users, then technical notes.
 
+## 2026-12-18 — PDF viewer: page arrows and readable file lists
+- Paging is easier in the PDF viewer (Overlay PDFs and Mark up). The *Page* box at the top now has **‹ ›** arrows. A bar under the drawing has **‹ Previous · Page 2 of 7 · Next ›**. The keys ← → and Page Up / Page Down also turn the page (not while typing, and not while a markup is picked).
+- The A and B lists no longer repeat the category folder (e.g. *3-Columns 48x48*). Files are grouped by stage (*Drawn / UPDATED*, *UKR Redmarks*, *In USA*…), each shows its name and date, and the stage of the chosen file is shown beside A and B. The full path is in the tooltip.
+- **A** opens on the drawing printed last: the newest PDF that is not in a Redmarks folder (before, it was the oldest). B is still the newest other file, usually the latest redmarks.
+- The viewer no longer hangs on *Drawing…* when the page is changed quickly. A drawing still running is stopped when another page is asked for, so drawings no longer pile up. Pages already drawn are kept, so going back to one is instant. The PDFs of the previous mark are let go when the viewer opens another.
+- Technical: `fileGroups`, `stepPage` and `startFile` in `public/pdf-overlay.js`; render tasks are cancelled (`RenderingCancelledException` is not shown as an error), the last 12 drawn pages are cached, and old pdf.js documents are destroyed.
+
 ## 2026-12-18 — Elements: status and team notes beside the Production table
 - The **Production** tab of the element window has two new columns on the right. **Status** is the category's status from Project overview (In progress, Checking, Checked, Hold…). It is dashed when the drawings set it, and whoever may edit the overview can change it here. **Team notes** holds the team's notes on the category as messages, each with its author and time, newest at the bottom. Type in *Add a note…* and press Enter. Only the author deletes a note.
 - The status counts the whole category, not only the submittal chosen above. The single *Note* of Project overview is kept unchanged when the status is changed here.
