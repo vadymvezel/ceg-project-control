@@ -7,6 +7,10 @@ Newest first. Each entry says what changed for users, then technical notes.
 - Every PDF is read once more after the update (a few minutes per project, in the background); until then a mark shows as its file names say.
 - Technical: the pattern in `pdf-numbers.mjs` takes an optional letter after the level; a reader version kept in `pdf_numbers.modified` makes the PDFs read by the old pattern be read again (an older version after a rollback reads them again too). Tests in `tests/pdf-numbers.test.mjs`.
 
+## 2026-12-18 — Audit: the plates are named in the heading of the card
+- The Audit heading of a mark card now always says how its plates stand: **Plates ✓** (green) when every plate of the model is in the version of the plates list, **Plates ⚠ n** when not, grey **Plates –** when the mark has no `PLATES VERSION` file yet. Hover it for the file, its date and the list. The list of wrong plates below shows only when something is wrong.
+- Technical: `platesBadge` in `public/mark-audit.js`; tests in `tests/mark-plates.test.mjs`.
+
 ## 2026-12-18 — Audit: filter by open, fixed and closed remarks
 - The PDF column filter of the Mark list now has **Audit open** (a remark nobody has fixed yet, or a plate in another version), **Audit fixed** (the employee ticked Fixed, the audit has not confirmed yet) and **Audit closed** (every remark closed by the audit), beside *Plate version*. Before, *Audit open* also held the fixed remarks.
 - Technical: `fixed` in `/api/element-files/audits` (`mark-audit.mjs`), `fixedCount` and `auditFilterValues` in `public/mark-audit.js`. Tests in `tests/mark-audit.test.mjs`.

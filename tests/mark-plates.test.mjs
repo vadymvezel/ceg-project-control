@@ -52,5 +52,7 @@ test('the list and the card show it with the other audit remarks, escaped',()=>{
  assert.equal(auditOpen({open:1,plates:2}),3);assert.equal(auditOpen(undefined),0);
  assert.match(auditFlagHtml('RG-1',{open:0,total:0,plates:1}),/1 plate is in another version[^>]*>⚠ Audit: 1 open/);assert.match(auditGroupHtml('t',['RG-1'],{'RG-1':{open:1,plates:1}}),/2 open on 1 mark</);
  const html=auditHtml({checks:[],items:[],plates});assert.match(html,/No audit of this mark yet/);assert.match(html,/⚠ 1 to update/);assert.match(html,/without a version in the model/);assert.match(html,/Z1/);assert.doesNotMatch(html,/<b>X|style=/);
- assert.match(auditHtml({checks:[],items:[],plates:{...plates,bad:[]}}),/✓ 3 match/);assert.doesNotMatch(auditHtml({checks:[],items:[]}),/Plate versions/);
+ const ok=auditHtml({checks:[],items:[],plates:{...plates,bad:[],unlisted:[]}});assert.match(ok,/<h4>Audit <span class="ma-count ma-pl ok" title="All 3 plates[^>]*>Plates ✓/);assert.doesNotMatch(ok,/Plate versions/,'nothing more when all match');
+ assert.match(html,/Plates ⚠ 1</);assert.match(auditHtml({checks:[],items:[]}),/ma-pl none[^>]*>Plates –/);assert.doesNotMatch(auditHtml({checks:[],items:[]}),/Plate versions/);
+ assert.match(auditHtml({checks:[{no:1,at:''}],items:[{id:1,text:'x'}],plates:{...plates,bad:[]}}),/<h4>Audit <span class="ma-count ma-pl ok"[^>]*>Plates ✓<\/span> <span class="ma-count">⚠ 1 open/);
 });

@@ -47,19 +47,25 @@ export function auditGroupHtml(key,marks,audits){
 
 const lineOf=i=>({closed:`Closed · audit confirmed, ${when(i.okAt)}`,waiting:`Waiting for audit · ${i.doneName||i.doneBy}, ${when(i.doneAt)}`,confirmed:'Audit confirmed · tick Fixed to close',returned:'Returned · still not fixed',open:'Open'})[auditState(i)];
 // The plates of the structure against the plates list. No ticks: it closes by itself when the model is saved with the right one.
-function platesHtml(p){if(!p)return '';const n=p.bad.length,from=`${esc(p.file)} · ${when(p.at)}`;
+// In the heading of the Audit: Plates ✓ when every plate of the model is in the version of the plates list, ⚠ when not,
+// grey when the mark has no PLATES VERSION file yet. Details below only when something is wrong.
+function platesBadge(p){
+ if(!p)return ` <span class="ma-count ma-pl none" title="No PLATES VERSION file of this mark yet: its plates are not checked">Plates –</span>`;
+ const n=p.bad.length,tip=p.error?'The PLATES VERSION file could not be read':n?`${n} plate${n===1?' is':'s are'} in another version than the plates list`:`All ${p.same} plates with a version match the plates list`;
+ return ` <span class="ma-count ma-pl${n||p.error?'':' ok'}" title="${esc(tip)} · ${esc(p.file)}, ${when(p.at)} · ${esc(p.list)}">${n||p.error?`Plates ⚠ ${p.error?'not read':n}`:'Plates ✓'}</span>`;}
+function platesHtml(p){if(!p||!p.bad.length&&!p.error&&!p.unlisted.length)return '';const n=p.bad.length,from=`${esc(p.file)} · ${when(p.at)}`;
  return `<h4 class="ma-plates">Plate versions <span class="ma-count${n||p.error?'':' ok'}">${p.error?'⚠ not read':n?`⚠ ${n} to update`:`✓ ${p.same} match`}</span></h4><p class="mh-note" title="${esc(p.folder)}">Model: ${from} · compared with ${esc(p.list)}</p>`
   +(p.error?`<p class="mh-empty">The file could not be read: ${esc(p.error)}</p>`:'')
   +p.bad.map(b=>`<div class="ma-plate"><b>${esc(b.mark)}</b> is ${b.model?esc(b.model):'without a version'} in the model, the plates list has <b>${esc(b.list)}</b>${b.count?` <small>${b.count} pcs</small>`:''}</div>`).join('')
   +(n?'<p class="mh-note">Update the plates in the Revit model and save it: this closes by itself.</p>':'')
   +(p.unlisted.length?`<p class="mh-note">Not compared, no version in the plates list: ${p.unlisted.map(esc).join(', ')}</p>`:'');}
 // The Audit column of the card: the last check and its remarks, then the versions of the plates.
-export const auditHtml=a=>remarksHtml(a)+platesHtml(a?.plates);
-function remarksHtml(a){
+export const auditHtml=a=>remarksHtml(a,platesBadge(a?.plates))+platesHtml(a?.plates);
+function remarksHtml(a,badge=''){
  const items=a?.items||[],last=a?.checks?.at(-1);
- if(!last)return '<h4>Audit</h4><p class="mh-empty">No audit of this mark yet.</p>';
+ if(!last)return `<h4>Audit${badge}</h4><p class="mh-empty">No audit of this mark yet.</p>`;
  const open=openCount(items);
- return `<h4>Audit <span class="ma-count${open?'':' ok'}">${items.length?open?`⚠ ${open} open`:'✓ all closed':'✓ no remarks'}</span></h4>
+ return `<h4>Audit${badge} <span class="ma-count${open?'':' ok'}">${items.length?open?`⚠ ${open} open`:'✓ all closed':'✓ no remarks'}</span></h4>
  <p class="mh-note">Audit · check ${last.no} · ${when(last.at)}${last.file?' · '+esc(last.file.split('/').slice(-2).join('/')):''}</p>
  ${items.length?`<div class="ma-row ma-heads"><span>Remark</span><span>Fixed</span><span>Audit</span></div>`:''}${items.map((i,n)=>{const s=auditState(i);
   return `<div class="ma-row ma-${s}"><div><span class="ma-text">${n+1}. ${esc(i.text)}</span><small class="ma-line">${[i.place,lineOf(i)].filter(Boolean).map(esc).join(' · ')}</small>${i.note?`<small>Not a mistake: ${esc(i.note)}</small>`:''}${i.reply?`<small>Audit: ${esc(i.reply)}</small>`:''}${i.done||i.ok?'':`<button type="button" class="ma-why" data-audit-why="${i.id}" title="Tick it with the reason why the drawing is right; the next audit reads it">Not a mistake…</button>`}</div>
