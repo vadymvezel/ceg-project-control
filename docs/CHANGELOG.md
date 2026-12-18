@@ -7,6 +7,10 @@ Newest first. Each entry says what changed for users, then technical notes.
 - Every PDF is read once more after the update (a few minutes per project, in the background); until then a mark shows as its file names say.
 - Technical: the pattern in `pdf-numbers.mjs` takes an optional letter after the level; a reader version kept in `pdf_numbers.modified` makes the PDFs read by the old pattern be read again (an older version after a rollback reads them again too). Tests in `tests/pdf-numbers.test.mjs`.
 
+## 2026-12-18 — Audit: filter by open, fixed and closed remarks
+- The PDF column filter of the Mark list now has **Audit open** (a remark nobody has fixed yet, or a plate in another version), **Audit fixed** (the employee ticked Fixed, the audit has not confirmed yet) and **Audit closed** (every remark closed by the audit), beside *Plate version*. Before, *Audit open* also held the fixed remarks.
+- Technical: `fixed` in `/api/element-files/audits` (`mark-audit.mjs`), `fixedCount` and `auditFilterValues` in `public/mark-audit.js`. Tests in `tests/mark-audit.test.mjs`.
+
 ## 2026-12-17 — Audit: versions of the plates in each structure
 - When a production file is saved, Revit writes the plates it uses to `PLATES VERSION\<mark>.csv` beside the models (`REVIT MODEL\…PRODUCT…\<element folder>`). CEG One compares their versions with the project's **plates list**; a plate in another version is an **audit error of that structure**: ⚠ Audit in the Mark list, and in the mark's card *SIX550 is V1.1 in the model, the plates list has V1.2*.
 - It closes by itself when the model is saved with the right plate (or the list changes); nobody ticks it. An open Mark list looks every minute. The PDF filter has *Plate version* for these marks.

@@ -11,6 +11,11 @@ export const TEXT_MAX=500,ITEMS_MAX=50;
 // not ticked; returned: ticked, but the audit found it is still there; open: nobody ticked.
 export const auditState=i=>i.done&&i.ok?'closed':i.ok?'confirmed':i.done?'waiting':i.returned?'returned':'open';
 export const openCount=items=>(items||[]).filter(i=>auditState(i)!=='closed').length;
+// Fixed by the employee, the audit has not looked yet (part of openCount).
+export const fixedCount=items=>(items||[]).filter(i=>auditState(i)==='waiting').length;
+// The values of the list's filter for a mark: Audit open (a remark nobody fixed, or a plate in another version), Audit fixed
+// (fixed, waiting for the audit), Audit closed (every remark closed), Plate version.
+export const auditFilterValues=a=>!a?[]:[...((a.open||0)-(a.fixed||0)+(a.plates||0)>0?['Audit open']:[]),...(a.fixed?['Audit fixed']:[]),...(a.total&&!a.open?['Audit closed']:[]),...(a.plates?['Plate version']:[])];
 
 const text=(v,what)=>{const t=String(v??'').trim();if(t.length>TEXT_MAX)throw Error(`${what} is longer than ${TEXT_MAX} characters`);return t;};
 // What an audit brings: verdicts on every remark still open ({id, ok, reply}) and new remarks ({text, place}).

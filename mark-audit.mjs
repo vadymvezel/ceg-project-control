@@ -2,7 +2,7 @@
 // numbered remarks; the employee ticks what is fixed, the next audit confirms or returns it. The rules are in
 // public/mark-audit.js. It changes nothing else: not the status of the mark, the planning or the PDFs.
 import {markKey} from './drawings.mjs';
-import {auditState,checkAudit,openCount} from './public/mark-audit.js';
+import {auditState,checkAudit,openCount,fixedCount} from './public/mark-audit.js';
 const bad=(message,status=400)=>Object.assign(Error(message),{status});
 
 export function createMarkAudit(store){
@@ -13,8 +13,8 @@ export function createMarkAudit(store){
  const api={
   // Every audited mark of a project with its open remarks, for the ⚠ in the list.
   async project(code){const marks={};
-   for(const c of await db.all('SELECT mark,mark_key,check_no FROM mark_audit_checks WHERE code=? ORDER BY id',code))marks[c.mark_key]={mark:c.mark,check:c.check_no,total:0,open:0};
-   for(const r of await db.all('SELECT mark_key,done,ok FROM mark_audit_items WHERE code=? ORDER BY id',code)){const m=marks[r.mark_key];if(m){m.total++;m.open+=openCount([{done:!!r.done,ok:!!r.ok}]);}}
+   for(const c of await db.all('SELECT mark,mark_key,check_no FROM mark_audit_checks WHERE code=? ORDER BY id',code))marks[c.mark_key]={mark:c.mark,check:c.check_no,total:0,open:0,fixed:0};
+   for(const r of await db.all('SELECT mark_key,done,ok FROM mark_audit_items WHERE code=? ORDER BY id',code)){const m=marks[r.mark_key];if(m){m.total++;m.open+=openCount([{done:!!r.done,ok:!!r.ok}]);m.fixed+=fixedCount([{done:!!r.done,ok:!!r.ok}]);}}
    return Object.fromEntries(Object.values(marks).map(({mark,...m})=>[mark,m]));},
   async mark(code,mark){const key=markKey(mark);return {checks:await checksOf(code,key),items:await itemsOf(code,key)};},
   // The employee's tick: fixed, or (note) why it is not a mistake. A closed remark stays closed.
