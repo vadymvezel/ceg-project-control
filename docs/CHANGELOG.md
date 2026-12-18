@@ -2,6 +2,11 @@
 
 Newest first. Each entry says what changed for users, then technical notes.
 
+## 2026-12-18 — PDF: control numbers with a letter in the level are found
+- Control numbers such as **SUW-02A-08-01504** or **SUW-02P-08-01716** (a letter after the level) were not recognised in the PDFs, so their rows showed *Not in PDF* although the drawing lists them (in 26545: 143 rows, e.g. all of RB-3518 that are Sent to Tindall). They are found now.
+- Every PDF is read once more after the update (a few minutes per project, in the background); until then a mark shows as its file names say.
+- Technical: the pattern in `pdf-numbers.mjs` takes an optional letter after the level; a reader version kept in `pdf_numbers.modified` makes the PDFs read by the old pattern be read again (an older version after a rollback reads them again too). Tests in `tests/pdf-numbers.test.mjs`.
+
 ## 2026-12-17 — Audit: versions of the plates in each structure
 - When a production file is saved, Revit writes the plates it uses to `PLATES VERSION\<mark>.csv` beside the models (`REVIT MODEL\…PRODUCT…\<element folder>`). CEG One compares their versions with the project's **plates list**; a plate in another version is an **audit error of that structure**: ⚠ Audit in the Mark list, and in the mark's card *SIX550 is V1.1 in the model, the plates list has V1.2*.
 - It closes by itself when the model is saved with the right plate (or the list changes); nobody ticks it. An open Mark list looks every minute. The PDF filter has *Plate version* for these marks.

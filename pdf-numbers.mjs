@@ -6,7 +6,11 @@ import {Worker,isMainThread,parentPort,workerData} from 'node:worker_threads';
 import {fileURLToPath} from 'node:url';
 import {join} from 'node:path';
 
-const pattern=/(?<![A-Z0-9])[A-Z]{2,4}-\d{2}-\d{2}-\d{3,5}(?!\d)/g;
+// The level may carry a letter: SUW-02A-08-01504, SUW-02P-08-01716.
+const pattern=/(?<![A-Z0-9])[A-Z]{2,4}-\d{2}[A-Z]?-\d{2}-\d{3,5}(?!\d)/g;
+// Goes up when the reading finds more than before: every PDF read by an older reader is read again (kept in "modified",
+// so an older CEG One after a rollback reads them again too).
+const READER='r2|';
 export const numbersIn=text=>[...new Set(String(text||'').match(pattern)||[])].sort();
 // A control number compared without the leading zeros of its last part, which are written both ways (01128, 1128).
 export const numberKey=no=>String(no||'').trim().toUpperCase().replace(/\s+/g,'').replace(/-0+(?=\d+$)/,'-');
@@ -30,10 +34,10 @@ if(!isMainThread&&workerData?.pdfNumbers){
 // numbers(code, dir, files) → {byPath: {path: [numbers]}, pending}: what is known now; the rest is being read (pending
 // files) and is there on the next look. A file that could not be read is tried again after ten minutes.
 export function createNumberReader(store,{read=readInWorker,wait=1500}={}){
- const {db}=store,known=new Map(),running=new Map(),failed=new Map(),stampOf=f=>`${f.size||0}|${f.modified||''}`;
- const load=async code=>{if(!known.has(code))known.set(code,new Map((await db.all('SELECT path,size,modified,numbers_json FROM pdf_numbers WHERE code=?',code)).map(r=>[r.path,{stamp:stampOf({size:Number(r.size),modified:r.modified}),numbers:JSON.parse(r.numbers_json)}])));return known.get(code);};
+ const {db}=store,known=new Map(),running=new Map(),failed=new Map(),stampOf=f=>`${f.size||0}|${READER}${f.modified||''}`;
+ const load=async code=>{if(!known.has(code))known.set(code,new Map((await db.all('SELECT path,size,modified,numbers_json FROM pdf_numbers WHERE code=?',code)).map(r=>[r.path,{stamp:`${Number(r.size)||0}|${r.modified}`,numbers:JSON.parse(r.numbers_json)}])));return known.get(code);};
  const save=async(code,f,numbers)=>{known.get(code).set(f.path,{stamp:stampOf(f),numbers});
-  await db.run('INSERT INTO pdf_numbers(code,path,size,modified,numbers_json,read_at) VALUES(?,?,?,?,?,?) ON CONFLICT(code,path) DO UPDATE SET size=excluded.size,modified=excluded.modified,numbers_json=excluded.numbers_json,read_at=excluded.read_at',code,f.path,f.size||0,f.modified||'',JSON.stringify(numbers),new Date().toISOString());};
+  await db.run('INSERT INTO pdf_numbers(code,path,size,modified,numbers_json,read_at) VALUES(?,?,?,?,?,?) ON CONFLICT(code,path) DO UPDATE SET size=excluded.size,modified=excluded.modified,numbers_json=excluded.numbers_json,read_at=excluded.read_at',code,f.path,f.size||0,READER+(f.modified||''),JSON.stringify(numbers),new Date().toISOString());};
  return async function numbers(code,dir,files){
   const have=await load(code),fresh=f=>have.get(f.path)?.stamp===stampOf(f);
   const missing=files.filter(f=>!fresh(f)&&!(failed.get(code+'|'+f.path+'|'+stampOf(f))>Date.now()-600000));

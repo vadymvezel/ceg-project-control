@@ -20,6 +20,7 @@ const file=(path,status,modified='2026-12-01',checker='')=>({path,name:path.spli
 
 test('control numbers in the text of a PDF, compared without leading zeros',()=>{
  assert.deepEqual(numbersIn('PIDS:SUE-03-68-0612 PIDS:SUE-03-68-0612\nFAB-03-28-02115 12/3/2026 SUE SUB#1 AB-1-2'),['FAB-03-28-02115','SUE-03-68-0612']);
+ assert.deepEqual(numbersIn('SUW-02A-08-01504 PIDS:SUW-02P-08-01716 ABCDE-02A-08-01504 SUW-02AB-08-01504'),['SUW-02A-08-01504','SUW-02P-08-01716'],'a level with a letter');
  assert.equal(numberKey('SUW-03-09-01128'),numberKey(' suw-03-09-1128'));assert.notEqual(numberKey('SUW-03-09-01128'),numberKey('SUW-03-08-01128'));
 });
 
@@ -36,6 +37,7 @@ test('a file is read once and again only when it changed; kept in the database',
  assert.deepEqual(await reader('26545','/d',files),{byPath:{'x/a.pdf':['SUE-03-68-0612']},pending:0});await reader('26545','/d',files);assert.deepEqual(asked,['x/a.pdf','bad.pdf'],'a broken file is not asked again at once');
  const after=createNumberReader(store,{read});await after('26545','/d',[files[0]]);assert.equal(asked.length,2,'known after a restart');
  await after('26545','/d',[{...files[0],modified:'m2'}]);assert.equal(asked.length,3);
+ await store.db.run("UPDATE pdf_numbers SET modified='m2' WHERE path='x/a.pdf'");await createNumberReader(store,{read})('26545','/d',[{...files[0],modified:'m2'}]);assert.equal(asked.length,4,'read by an older reader: read again');
  let go;const slow=createNumberReader(store,{wait:20,read:(f,on)=>new Promise(r=>{go=()=>{on('n.pdf',[]);r();};})});
  assert.deepEqual(await slow('26545','/d',[{path:'n.pdf',size:1,modified:'m'}]),{byPath:{},pending:1},'the page does not wait for a long reading');go();await store.db.close();
 });
