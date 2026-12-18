@@ -2,6 +2,11 @@
 
 Newest first. Each entry says what changed for users, then technical notes.
 
+## 2026-12-18 — Audit: Update in Revit
+- Under *Plate versions ⚠* in a mark's card there is **Update in Revit**. It sends the plates to update (from the Audit, with the version in the model and the one of the plates list) to **your own Revit**: the CEG plugin takes the task, changes the plates in the open model and says whether it worked. The card follows it (*waiting*, *Revit is updating*, *updated* or *could not*), and you can cancel or send it again. The Audit clears by itself when the model is saved with the right plates.
+- Needs the CEG plugin in Revit (made separately); without it the task waits an hour and then says no Revit took it. Nothing is ever written to a model by CEG One itself.
+- Technical: `revit-tasks.mjs`, migration 41 (`revit_tasks`), routes `/api/revit/next|task|plates|take|done|cancel` (every role, each person only their own tasks; the plugin uses the person's Windows sign-in and the token given by `/next`). What the plugin talks to: [REVIT_PLUGIN.md](REVIT_PLUGIN.md). Tests in `tests/revit-tasks.test.mjs`.
+
 ## 2026-12-18 — PDF: control numbers with a letter in the level are found
 - Control numbers such as **SUW-02A-08-01504** or **SUW-02P-08-01716** (a letter after the level) were not recognised in the PDFs, so their rows showed *Not in PDF* although the drawing lists them (in 26545: 143 rows, e.g. all of RB-3518 that are Sent to Tindall). They are found now.
 - Every PDF is read once more after the update (a few minutes per project, in the background); until then a mark shows as its file names say.

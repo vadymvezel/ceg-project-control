@@ -217,7 +217,12 @@ CREATE TABLE IF NOT EXISTS timesheet_timers_aside(person TEXT NOT NULL,row_id IN
  // them (and made the copy differ from its source). SQLite needs no change.
  {id:40,name:'plan-notes-exact-place',sql:({dialect})=>dialect==='postgres'?`
 ALTER TABLE plan_notes ALTER COLUMN x TYPE DOUBLE PRECISION;
-ALTER TABLE plan_notes ALTER COLUMN y TYPE DOUBLE PRECISION;`:''}
+ALTER TABLE plan_notes ALTER COLUMN y TYPE DOUBLE PRECISION;`:''},
+ // Tasks for a person's own Revit (revit-tasks.mjs): waiting, taken by the CEG plugin, then done, failed or cancelled.
+ // payload_json: what Revit needs (for plates: the project, the structure's folder and the plates with their versions).
+ {id:41,name:'revit-tasks',sql:({ID})=>`
+CREATE TABLE IF NOT EXISTS revit_tasks(id ${ID},person TEXT NOT NULL,kind TEXT NOT NULL,code TEXT NOT NULL,mark TEXT NOT NULL,mark_key TEXT NOT NULL,payload_json TEXT NOT NULL,state TEXT NOT NULL DEFAULT 'waiting',message TEXT NOT NULL DEFAULT '',created_at TEXT NOT NULL,taken_at TEXT NOT NULL DEFAULT '',done_at TEXT NOT NULL DEFAULT '');
+CREATE INDEX IF NOT EXISTS revit_tasks_person ON revit_tasks(person,state,id);`}
 ];
 
 // Brings the database to the latest migration. Returns the ids that ran now.
@@ -240,5 +245,5 @@ export async function migrate(db){
 }
 // Tables in the order a full copy must follow; the copy tool and the checks use it. A table added by a migration must be
 // added here, and to identityTables when its id is generated (tests/database.test.mjs fails otherwise).
-export const tables=['manual','auto','records','events','meta','catalog','comments','calendar_forecasts','team_assignments','team_people','team_timeoff','team_holidays','dialog_threads','dialog_messages','dialog_reads','dialog_notifications','person_notices','chat_channels','chat_messages','chat_reads','chat_tasks','chat_reactions','chat_files','chat_pinned','chat_members','element_notes','element_note_log','element_files','element_flags','element_assignments','project_sheets','sheet_cells','project_status_comments','project_category_status','drawing_seen','drawing_events','drawing_moves','pdf_numbers','mark_audit_checks','mark_audit_items','plan_notes','manual_projects','timesheet_rows','timesheet_timers','timesheet_timers_aside','user_prefs','people','auth_users','auth_sessions','access'];
-export const identityTables=['events','comments','team_assignments','team_timeoff','dialog_threads','dialog_messages','dialog_notifications','person_notices','chat_channels','chat_messages','chat_tasks','chat_files','element_files','project_sheets','drawing_moves','project_status_comments','drawing_events','mark_audit_checks','mark_audit_items','element_note_log','plan_notes','timesheet_rows'];
+export const tables=['manual','auto','records','events','meta','catalog','comments','calendar_forecasts','team_assignments','team_people','team_timeoff','team_holidays','dialog_threads','dialog_messages','dialog_reads','dialog_notifications','person_notices','chat_channels','chat_messages','chat_reads','chat_tasks','chat_reactions','chat_files','chat_pinned','chat_members','element_notes','element_note_log','element_files','element_flags','element_assignments','project_sheets','sheet_cells','project_status_comments','project_category_status','drawing_seen','drawing_events','drawing_moves','pdf_numbers','mark_audit_checks','mark_audit_items','revit_tasks','plan_notes','manual_projects','timesheet_rows','timesheet_timers','timesheet_timers_aside','user_prefs','people','auth_users','auth_sessions','access'];
+export const identityTables=['events','comments','team_assignments','team_timeoff','dialog_threads','dialog_messages','dialog_notifications','person_notices','chat_channels','chat_messages','chat_tasks','chat_files','element_files','project_sheets','drawing_moves','project_status_comments','drawing_events','mark_audit_checks','mark_audit_items','revit_tasks','element_note_log','plan_notes','timesheet_rows'];

@@ -45,6 +45,20 @@ export function auditGroupHtml(key,marks,audits){
  return n?` <button type="button" class="pdf-dup audit-flag" data-tree="${esc(key)}" title="Open audit remarks: ${esc(open.slice(0,12).join(', '))}${open.length>12?` and ${open.length-12} more`:''} — click to open or close the group">⚠ Audit: ${n} open on ${open.length} mark${open.length===1?'':'s'}</button>`:'';
 }
 
+// A task for the person's own Revit (revit-tasks.mjs). Stored: waiting, taken, done, failed, cancelled. Shown also: expired
+// (no Revit took it within an hour: it is no longer given out) and lost (taken, no answer within 30 minutes).
+export const REVIT_ACTIVE=['waiting','taken'],REVIT_WAIT_MIN=60,REVIT_WORK_MIN=30;
+export function revitState(t,now=new Date()){const age=at=>(now-new Date(at))/60000;
+ if(t?.state==='waiting'&&age(t.createdAt)>REVIT_WAIT_MIN)return 'expired';
+ if(t?.state==='taken'&&age(t.takenAt)>REVIT_WORK_MIN)return 'lost';
+ return t?.state||'';}
+// Under the plates to update: the button that sends them to the person's Revit, or how the task sent is going.
+export function revitHtml(t){const active=REVIT_ACTIVE.includes(t?.state);
+ const line={waiting:`Sent to your Revit · ${when(t?.createdAt)} · waiting for the CEG plugin to take it`,taken:`Revit is updating the plates · since ${when(t?.takenAt)}`,
+  done:`Revit updated the plates · ${when(t?.doneAt)}${t?.message?' · '+t.message:''} — this closes when the model is saved`,failed:`Revit could not update them · ${when(t?.doneAt)}${t?.message?' · '+t.message:''}`,
+  expired:'No Revit took it within an hour: open the model in Revit with the CEG plugin and send it again',lost:`Revit took it ${when(t?.takenAt)} and did not answer`}[t?.state];
+ return `<p class="ma-revit${t?' ma-revit-'+t.state:''}">${line?`<span>${esc(line)}</span>`:''}${active?`<button type="button" class="tool-button" data-revit-cancel="${t.id}">Cancel</button>`:`<button type="button" class="tool-button" data-revit-plates title="Your own Revit, with the CEG plugin and this model open, changes these plates to the versions of the plates list">${t&&t.state!=='cancelled'?'Send to Revit again':'Update in Revit'}</button>`}</p>`;}
+
 const lineOf=i=>({closed:`Closed · audit confirmed, ${when(i.okAt)}`,waiting:`Waiting for audit · ${i.doneName||i.doneBy}, ${when(i.doneAt)}`,confirmed:'Audit confirmed · tick Fixed to close',returned:'Returned · still not fixed',open:'Open'})[auditState(i)];
 // The plates of the structure against the plates list. No ticks: it closes by itself when the model is saved with the right one.
 // In the heading of the Audit: Plates ✓ when every plate of the model is in the version of the plates list, ⚠ when not,
@@ -53,14 +67,14 @@ function platesBadge(p){
  if(!p)return ` <span class="ma-count ma-pl none" title="No PLATES VERSION file of this mark yet: its plates are not checked">Plates –</span>`;
  const n=p.bad.length,tip=p.error?'The PLATES VERSION file could not be read':n?`${n} plate${n===1?' is':'s are'} in another version than the plates list`:`All ${p.same} plates with a version match the plates list`;
  return ` <span class="ma-count ma-pl${n||p.error?'':' ok'}" title="${esc(tip)} · ${esc(p.file)}, ${when(p.at)} · ${esc(p.list)}">${n||p.error?`Plates ⚠ ${p.error?'not read':n}`:'Plates ✓'}</span>`;}
-function platesHtml(p){if(!p||!p.bad.length&&!p.error&&!p.unlisted.length)return '';const n=p.bad.length,from=`${esc(p.file)} · ${when(p.at)}`;
+function platesHtml(p,revit){if(!p||!p.bad.length&&!p.error&&!p.unlisted.length)return '';const n=p.bad.length,from=`${esc(p.file)} · ${when(p.at)}`;
  return `<h4 class="ma-plates">Plate versions <span class="ma-count${n||p.error?'':' ok'}">${p.error?'⚠ not read':n?`⚠ ${n} to update`:`✓ ${p.same} match`}</span></h4><p class="mh-note" title="${esc(p.folder)}">Model: ${from} · compared with ${esc(p.list)}</p>`
   +(p.error?`<p class="mh-empty">The file could not be read: ${esc(p.error)}</p>`:'')
   +p.bad.map(b=>`<div class="ma-plate"><b>${esc(b.mark)}</b> is ${b.model?esc(b.model):'without a version'} in the model, the plates list has <b>${esc(b.list)}</b>${b.count?` <small>${b.count} pcs</small>`:''}</div>`).join('')
-  +(n?'<p class="mh-note">Update the plates in the Revit model and save it: this closes by itself.</p>':'')
+  +(n?'<p class="mh-note">Update the plates in the Revit model and save it: this closes by itself.</p>'+revitHtml(revit):'')
   +(p.unlisted.length?`<p class="mh-note">Not compared, no version in the plates list: ${p.unlisted.map(esc).join(', ')}</p>`:'');}
 // The Audit column of the card: the last check and its remarks, then the versions of the plates.
-export const auditHtml=a=>remarksHtml(a,platesBadge(a?.plates))+platesHtml(a?.plates);
+export const auditHtml=a=>remarksHtml(a,platesBadge(a?.plates))+platesHtml(a?.plates,a?.revit);
 function remarksHtml(a,badge=''){
  const items=a?.items||[],last=a?.checks?.at(-1);
  if(!last)return `<h4>Audit${badge}</h4><p class="mh-empty">No audit of this mark yet.</p>`;

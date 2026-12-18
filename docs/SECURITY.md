@@ -41,6 +41,7 @@ Never paste secrets into chat, issues or source code. Whoever owns the account c
 
 - `Host` header check, which blocks DNS rebinding.
 - Origin check plus a per-start CSRF token on every state-changing request.
+- The CEG plugin in Revit ([REVIT_PLUGIN.md](REVIT_PLUGIN.md)) goes through the same protection, with no exception: it signs in with the person's Windows account through IIS, reads the person's CSRF token from `GET /api/revit/next` (a cross-site page cannot read that answer) and sends it with `Origin` on its POSTs. It sees, takes and closes only that person's tasks; the plates of a task are taken from the Audit on the server, never from the request. No WebSocket and no new package.
 - A strict Content Security Policy, plus `X-Content-Type-Options: nosniff` and `Referrer-Policy: no-referrer`.
 - Optimistic locking (`version`, HTTP 409) so that one user cannot silently overwrite another's change.
 - Files attached in Chat are given only to people who can see the conversation (direct messages only to its two people). They are always downloaded (`application/octet-stream`, `Content-Disposition: attachment`), never shown as a page of the site; only PNG, JPEG, GIF and WebP pictures open in the browser. File names are cleaned of path and control characters. Limits: 5 files, 10 MB each, 20 MB per message.

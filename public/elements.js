@@ -8,7 +8,7 @@ import {usaChecked,rowPdf,groupPdf,filterByColumns,columnValues,activeRule,addTe
 import {moveInOrder} from './chat-order.js';
 import {pinLabel} from './pins.js';
 import {markCardHtml} from './mark-history.js';
-import {auditFlagHtml,auditGroupHtml,auditHtml,talkHtml,openCount,fixedCount,auditFilterValues} from './mark-audit.js';
+import {auditFlagHtml,auditGroupHtml,auditHtml,talkHtml,openCount,fixedCount,auditFilterValues,REVIT_ACTIVE} from './mark-audit.js';
 const isRedmarkPath=path=>isRedmark({dir:String(path||'').split('/').slice(0,-1).join('/')});
 const escape=value=>String(value??'').replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
 const value=x=>x==null?'—':escape(x);
@@ -476,10 +476,18 @@ export function createElementDialog({api,getMode,formatDate,onOpenChat,canMove=(
    // as drawing the list closes what is open over it.
    const changed=()=>{const open=shown();if(open){popup=null;el.remove();}render();if(open){popup=el;dialog.append(el);drawCard(el,h,anchor);}};
    const tick=async(id,done,note='')=>{const item=h.audit.items.find(i=>i.id===Number(id));
-    try{h.audit={plates:h.audit.plates,...await api('/api/element-files/audit-tick',{code,id:item.id,done,note,version:item.version})};audits[h.mark]={...audits[h.mark],total:h.audit.items.length,open:openCount(h.audit.items),fixed:fixedCount(h.audit.items)};changed();}
+    try{h.audit={plates:h.audit.plates,revit:h.audit.revit,...await api('/api/element-files/audit-tick',{code,id:item.id,done,note,version:item.version})};audits[h.mark]={...audits[h.mark],total:h.audit.items.length,open:openCount(h.audit.items),fixed:fixedCount(h.audit.items)};changed();}
     catch(e){if(shown()){drawCard(el,h,anchor);say('audit',e.message);}}};
    el.querySelectorAll('[data-audit-tick]').forEach(b=>b.onchange=()=>{b.disabled=true;tick(b.dataset.auditTick,b.checked);});
    el.querySelectorAll('[data-audit-why]').forEach(b=>b.onclick=()=>{const why=prompt('Why is this not a mistake? The next audit reads it.');if(why?.trim())tick(b.dataset.auditWhy,true,why.trim());});
+   // Update in Revit: a task for the person's own Revit (revit-tasks.mjs). While it is open the card asks how it goes every
+   // 4 s; once Revit has done it, the mark again every 10 s for 2 minutes, until the saved model clears the plates.
+   const revit=async call=>{try{h.audit={...h.audit,revit:await call()};if(h.audit.revit.state==='done')el.revitUntil=Date.now()+120000;}catch(e){if(shown()){drawCard(el,h,anchor);say('audit',e.message);}return;}if(shown())drawCard(el,h,anchor);};
+   el.querySelector('[data-revit-plates]')?.addEventListener('click',e=>{e.target.disabled=true;revit(()=>api('/api/revit/plates',{code,mark:h.mark}));});
+   el.querySelector('[data-revit-cancel]')?.addEventListener('click',e=>{e.target.disabled=true;revit(()=>api('/api/revit/cancel',{id:Number(e.target.dataset.revitCancel)}));});
+   clearTimeout(el.revitTimer);const task=h.audit?.revit;
+   if(REVIT_ACTIVE.includes(task?.state))el.revitTimer=setTimeout(()=>shown()&&revit(()=>api('/api/revit/task?id='+task.id)),4000);
+   else if(task?.state==='done'&&h.audit.plates?.bad?.length&&Date.now()<(el.revitUntil||0))el.revitTimer=setTimeout(async()=>{if(!shown())return;try{const n=await api('/api/element-files/mark-history?code='+q+'&mark='+encodeURIComponent(h.mark));if(shown()){audits[n.mark]={...audits[n.mark],plates:n.audit.plates?.bad?.length||0};drawCard(el,n,anchor);}}catch{}},10000);
    {const list=el.querySelector('[data-talk-list]');if(list)list.scrollTop=list.scrollHeight;}
    const form=el.querySelector('[data-card-talk]'),area=form.querySelector('textarea'),buttons=[...form.querySelectorAll('button')];
    const talked=async save=>{buttons.forEach(b=>b.disabled=true);try{await save();talk=await api('/api/chat/element-notes?code='+q);changed();}catch(error){buttons.forEach(b=>b.disabled=false);if(shown())say('talk',error.message);}};

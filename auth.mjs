@@ -21,7 +21,8 @@ const adminPaths=/^\/(api\/(connection(\/|$)|oauth\/|cliq\/|disconnect$|access(\
 // /api/element-files/plates-upload: open to every role here; server.mjs lets through only who may edit projects and the
 // project's BIM Support.
 // /api/timesheet: everyone keeps their own hours (trial, 12 Dec 2026).
-const talkPaths=/^\/api\/((chat|dialogs|comments|prefs|profile|timesheet)(\/|$)|element-files\/(assign|hold|plan-note|plan-note-remove|audit-tick|plates-upload)$)/;
+// /api/revit/…: tasks for the person's own Revit; each person reads and closes only their own (revit-tasks.mjs).
+const talkPaths=/^\/api\/((chat|dialogs|comments|prefs|profile|timesheet)(\/|$)|revit\/|element-files\/(assign|hold|plan-note|plan-note-remove|audit-tick|plates-upload)$)/;
 export function requiredRole(method,path){
  if(adminPaths.test(path))return 'Admin';
  if(method==='GET'||method==='HEAD'||talkPaths.test(path))return 'Viewer';

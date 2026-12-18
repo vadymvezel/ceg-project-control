@@ -18,6 +18,7 @@ server.mjs  ── Node.js http server, routes, caching, static files
    ├─ activity.mjs     Activity tab: drawing PDFs new / updated / checked, found by comparing the folders every 10 min
    ├─ mark-audit.mjs   audit remarks on marks: employee tick and audit tick (rules in public/mark-audit.js)
    ├─ mark-plates.mjs  plates of each structure from Revit (PLATES VERSION\<mark>.csv) against the plates list; read only, nothing stored
+   ├─ revit-tasks.mjs  tasks for a person's own Revit (CEG plugin): update the plates of a structure (docs/REVIT_PLUGIN.md)
    ├─ dialogs.mjs      project dialogs                                      │        or PostgreSQL (server, Supabase)
    ├─ chat.mjs         chat                                                 │
    ├─ cliq.mjs         Admin import of old Zoho Cliq conversations (read-only GET, bundle in data/cliq)
@@ -103,6 +104,7 @@ The watched folders below are looked at for every project of the app (the drawin
 | `chat_messages.source` | Migration 20: where an imported message came from (`cliq:<Cliq message id>`), unique, so an import never adds a message twice; the notification feed skips messages with a source | System |
 | `element_notes` | A note on an element mark of a project (element specification); stays on the mark, not sent to the chat. Only the last one; all of them, with the reasons of On hold, are in `element_note_log` (migration 38, `element-notes.mjs`), where nothing is written over and a deleted note is only marked. Comments on marks are chat messages with `chat_messages.element` set | Users |
 | `mark_audit_checks`, `mark_audit_items` | Audit of marks (`mark-audit.mjs`): each check of a mark (number, PDF, when, who recorded it) and its remarks with the employee's tick (`done`) and the audit's (`ok`); closed = both. `version` guards the ticks, the number of the last check guards a new audit. Recorded with `scripts/audit.mjs` | Users |
+| `revit_tasks` | Tasks for a person's own Revit (`revit-tasks.mjs`): whose (`person`), kind, mark, what Revit needs (`payload_json`), state waiting → taken → done / failed / cancelled, Revit's message. Only the owner reads and closes them | Users |
 | `events` | Audit log of every change and sync | System |
 
 Rule: Zoho data can always be re-read; user data cannot. User data is never overwritten by sync, every change goes to `events`, and the daily backup plus the pre-update copy protect it.

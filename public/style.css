@@ -1419,3 +1419,4 @@ table.tsum col.c-who{width:118px}.tsum-log li{white-space:normal;overflow-wrap:a
 /* + Plates Excel in Sources; the file box is there for the keyboard, not to be seen */
 .source-add{position:relative;padding:2px 9px;font-size:12px;cursor:pointer}.source-add input{position:absolute;inset:0;width:100%;opacity:0;cursor:pointer}
 .source-add:focus-within{outline:2px solid #3e6087;outline-offset:1px}.source-add.busy{opacity:.55}
+.ma-revit{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:12px;margin:6px 0 0;color:#36485a}.ma-revit span{flex:1 1 220px}.ma-revit-done span{color:#1f7a45}.ma-revit-failed span,.ma-revit-expired span,.ma-revit-lost span{color:#b3261e}

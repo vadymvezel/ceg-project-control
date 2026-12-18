@@ -24,6 +24,7 @@ import {createSheets} from './sheets.mjs';
 import {markKey,matchDrawings,folderStatus} from './drawings.mjs';
 import {markHistory} from './public/mark-history.js';
 import {createMarkAudit} from './mark-audit.mjs';
+import {createRevitTasks} from './revit-tasks.mjs';
 import {personCode} from './public/timesheet.js';
 import {calendarToday} from './public/schedule-data.js';
 import {officeHours,officeCode,otherCode,otherProjects} from './public/office-hours.js';
@@ -61,7 +62,7 @@ const csrf=randomBytes(32).toString('hex');
 const connection=new LocalConnection({root,store,origin,dataDir});await connection.ready;
 const settings=()=>connection.settings();
 // Activity tab: the drawing PDFs of every project with a Production Excel are looked at every 10 minutes (read only).
-const markAudit=createMarkAudit(store);
+const markAudit=createMarkAudit(store),revitTasks=createRevitTasks(store);
 const activity=createActivity({store,elementFiles,catalog:()=>store.catalog('live'),
  whoDrew:async(code,checking=false)=>{const auto=await store.auto(code);return drawersByMark(await store.records(code,'tasks'),await store.records(code,'logs'),auto.ticketMapping||settings().projects?.[code]||{},checking);},
  checkerName:async initials=>{const p=await people.byHandle(initials).catch(()=>null);return p?.id?await people.name(p.id):initials;},
@@ -163,6 +164,21 @@ async function route(req,res,u,mode,user){
    if(u.pathname==='/api/profile/team/birthday'&&req.method==='POST'){const b=await body(req);return send(res,200,teamStore.saveMyBirthday(name,b.birthday));}
    if(u.pathname==='/api/profile/team/timeoff'&&req.method==='POST'){const b=await body(req);return send(res,200,teamStore.saveMyTimeOff(name,b));}
   }
+  // Tasks for the person's own Revit (revit-tasks.mjs). The button in a mark's card leaves one; the CEG plugin in Revit asks
+  // GET /api/revit/next with the same Windows sign-in, which also gives it the token its POSTs need (take, done).
+  if(u.pathname.startsWith('/api/revit/')){const route=u.pathname.slice(10),by=(await personOf(user)).id;
+   if(req.method==='GET'&&route==='/next')return send(res,200,(async()=>({task:await revitTasks.next(by),token:user?user.csrf:csrf}))());
+   if(req.method==='GET'&&route==='/task')return send(res,200,revitTasks.get({by,id:u.searchParams.get('id')}));
+   if(req.method==='POST'){const b=await body(req,8000);
+    // The plates come from the Audit of plate versions on the server, never from the browser.
+    if(route==='/plates')return send(res,200,(async()=>{const [code,project]=await knownProject(mode,String(b.code||'')),reg=await elementFiles.register(mode,code),k=markKey(b.mark),row=(reg.rows||[]).find(r=>markKey(r.mark)===k);
+     if(!k||!row)throw Object.assign(new Error('This structure is not in the element list'),{status:404});
+     const p=Object.values(await elementFiles.platesUsed(code,k))[0];if(!p||p.error)throw Object.assign(new Error(p?'The PLATES VERSION file of this mark could not be read':'This mark has no PLATES VERSION file yet'),{status:409});
+     return revitTasks.platesTask({by,code,project,mark:row.mark,folder:p.folder,file:p.file,plates:p.bad.map(x=>({plate:x.mark,from:x.model,to:x.list,count:x.count}))});})());
+    if(route==='/take')return send(res,200,revitTasks.take({by,id:b.id}));
+    if(route==='/done')return send(res,200,revitTasks.done({by,id:b.id,ok:b.ok,message:b.message}));
+    if(route==='/cancel')return send(res,200,revitTasks.cancel({by,id:b.id}));}
+  }
   if(u.pathname==='/api/profile/avatar'&&req.method==='POST'){const b=await body(req,400000),me=await personOf(user);return send(res,200,await people.setAvatar(me.id,b.image??null));}
   // The person's own settings (Project overview sorting and filters); anyone signed in may keep theirs.
   if(u.pathname==='/api/prefs'&&req.method==='GET')return send(res,200,await prefs.get(prefsOwner(user)));
@@ -238,7 +254,7 @@ async function route(req,res,u,mode,user){
     const hours=admin?(await store.db.all("SELECT person,work,week,mark,minutes_json,source,reason FROM timesheet_rows WHERE code=? AND mark<>'' ORDER BY week,id",code)).filter(r=>markKey(r.mark)===k)
      .map(r=>({person:r.person,work:r.work,week:r.week,source:r.source,reason:r.reason,minutes:(()=>{try{return JSON.parse(r.minutes_json);}catch{return [];}})()})):[];
     const by=pdf?.drawnBy?(pdf.drawnBy.id?code_(pdf.drawnBy.id):pdf.drawnBy.login||''):'';
-    return {...markHistory({mark:all[0].mark,locations:pdf?.locations||[],events,hours,drawnBy:by,modeller,code:code_}),code,category:all[0].category||'',plate:!rows.length,controlNos,modeller,hoursShown:admin,audit:{...await markAudit.mark(code,all[0].mark),plates:rows.length?Object.values(await elementFiles.platesUsed(code,k))[0]||null:null}};})());
+    return {...markHistory({mark:all[0].mark,locations:pdf?.locations||[],events,hours,drawnBy:by,modeller,code:code_}),code,category:all[0].category||'',plate:!rows.length,controlNos,modeller,hoursShown:admin,audit:{...await markAudit.mark(code,all[0].mark),plates:rows.length?Object.values(await elementFiles.platesUsed(code,k))[0]||null:null,revit:rows.length?await revitTasks.latest((await personOf(user)).id,code,all[0].mark):null}};})());
    // The audited marks of a project with their open remarks, and the marks modelled with another version of a plate than
    // the plates list has (plates = how many): the ⚠ in the element list.
    if(req.method==='GET'&&route==='/audits')return send(res,200,(async()=>{const code=String(u.searchParams.get('code')||'');await knownProject(mode,code);const marks=await markAudit.project(code),used=await elementFiles.platesUsed(code),names=new Map(Object.keys(marks).map(m=>[markKey(m),m]));
