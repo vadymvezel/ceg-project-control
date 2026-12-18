@@ -37,6 +37,21 @@ export function shownCategoryStatus(saved,n,total){
  const chosen=saved?.status||'not_started';if(!(chosen in stepRank))return {status:chosen,auto:false};
  const auto=autoCategoryStep(n,total);return stepRank[auto]>stepRank[chosen]?{status:auto,auto:true}:{status:chosen,auto:false};
 }
+// The status of every Production category as Project overview shows it, for the Production tab of the element window.
+// cats: {categories:[{id,name}], items:[{name,categoryId,drawn…}]} of the whole project (not one submittal); rows: the
+// Production Excel's rows with their PDF stage (r.pdf.status); pdfKnown: the PDF folders were read; saved: the stored
+// statuses ({category,status,note,version}). → Map name → {status, auto, version, note}.
+export function categoryStatusMap(cats,rows=[],pdfKnown=false,saved=[]){
+ const key=s=>String(s||'').toUpperCase().replace(/[^A-Z0-9А-ЯІЇЄҐ]+/g,''),stage=new Map();
+ if(pdfKnown)for(const r of rows){const k=key(r.mark),st=r.pdf?.status;if(st&&(stageRank[st]||0)>(stageRank[stage.get(k)]||0))stage.set(k,st);}
+ const stored=new Map((saved||[]).map(c=>[c.category,c])),out=new Map();
+ for(const c of cats?.categories||[]){const list=(cats.items||[]).filter(i=>i.categoryId===c.id),s=stored.get(c.name);
+  const shown=shownCategoryStatus(s,categoryCounts(list,m=>stage.get(key(m))||'',pdfKnown),list.length);
+  out.set(c.name,{...shown,version:s?.version||0,note:s?.note||''});}
+ return out;
+}
+// The notes of a category are kept like the notes of a mark (element-notes.mjs), under this key, so they stay as messages.
+export const categoryNoteKey=name=>'category:'+String(name??'').trim();
 // Sorting the Production table. rows: [{name,status,total,drawn,checkedUkr,checkedUsa,ju,note}]; by: a column key
 // ('' = the order of the Production Excel); dir 1 = ascending, -1 = descending. Status sorts by the steps in order
 // (Not started … Job use), then Hold (CEG), Hold (A/E); unknown counts (—) go last; equal rows keep A–Z by name.

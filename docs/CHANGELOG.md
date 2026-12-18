@@ -2,6 +2,11 @@
 
 Newest first. Each entry says what changed for users, then technical notes.
 
+## 2026-12-18 — Elements: status and team notes beside the Production table
+- The **Production** tab of the element window has two new columns on the right. **Status** is the category's status from Project overview (In progress, Checking, Checked, Hold…). It is dashed when the drawings set it, and whoever may edit the overview can change it here. **Team notes** holds the team's notes on the category as messages, each with its author and time, newest at the bottom. Type in *Add a note…* and press Enter. Only the author deletes a note.
+- The status counts the whole category, not only the submittal chosen above. The single *Note* of Project overview is kept unchanged when the status is changed here.
+- Technical: `categoryStatusMap` and `categoryNoteKey` in `public/project-info-data.js`. Category notes use the mark notes (`element_note_log`, `/api/chat/element-note`) under the key `category:<name>`, so there is no migration and no new route. The status is saved through `/api/project-status/category` with its version (409 on conflict).
+
 ## 2026-12-18 — Audit: Update in Revit
 - Under *Plate versions ⚠* in a mark's card there is **Update in Revit**. It sends the plates to update (from the Audit, with the version in the model and the one of the plates list) to **your own Revit**: the CEG plugin takes the task, changes the plates in the open model and says whether it worked. The card follows it (*waiting*, *Revit is updating*, *updated* or *could not*), and you can cancel or send it again. The Audit clears by itself when the model is saved with the right plates.
 - Needs the CEG plugin in Revit (made separately); without it the task waits an hour and then says no Revit took it. Nothing is ever written to a model by CEG One itself.

@@ -1,7 +1,7 @@
 import {attachMentions,mentionPeople} from './mention.js';
 import {createSheetView} from './sheets.js';
 import {createPlanView} from './plan-view.js';
-import {withFolderStages} from './project-info-data.js';
+import {withFolderStages,categoryStatuses,categoryStatusLabel,categoryStatusMap,categoryNoteKey} from './project-info-data.js';
 import {matchElementCategories,elementStage,elementReady,excelCategories} from './project-data.js';
 import {controlKey} from './element-files.js';
 import {usaChecked,rowPdf,groupPdf,filterByColumns,columnValues,activeRule,addTerm,sortRows,nextSort,folderLocations,isRedmark,categoryNav,extraHeaders,typeHeader,assignKey,treeGroups,modellersOf,modellersWithPdf,geometryExtras,submittalHeader,submittalList,rowsOfSubmittal,orderColumns,viewKey,controlGroups,submittalShort} from './element-columns.js';
@@ -84,7 +84,7 @@ export function createElementDialog({api,getMode,formatDate,onOpenChat,canMove=(
   // Zoho (stages), the project's Production Excel with the drawing PDFs and ticks, comments (→ chat) and notes (stay here).
   let [data,reg,talk0,audits]=await Promise.all([api('/api/elements?code='+q).catch(error=>({available:false,reason:error.message,items:[],categories:[]})),
    api('/api/element-files/register?code='+q).catch(()=>null),api('/api/chat/element-notes?code='+q).catch(()=>({notes:{},comments:{}})),api('/api/element-files/audits?code='+q).catch(()=>({}))]);
-  const [everyone,sheetList0,chatPeople]=await Promise.all([api('/api/dialogs/users').catch(()=>[]),api('/api/sheets?code='+q).catch(()=>[]),api('/api/element-files/people?code='+q).catch(()=>({members:null})),loadView()]);let sheetList=sheetList0;
+  const [everyone,sheetList0,chatPeople,projectStatus0]=await Promise.all([api('/api/dialogs/users').catch(()=>[]),api('/api/sheets?code='+q).catch(()=>[]),api('/api/element-files/people?code='+q).catch(()=>({members:null})),api('/api/project-status?code='+q).catch(()=>null),loadView()]);let projectStatus=projectStatus0;let sheetList=sheetList0;
   // Modeller: only the people of this project's chat (everyone while the chat has no members yet).
   const chatMembers=chatPeople?.members?new Set(chatPeople.members):null,people=chatMembers?everyone.filter(p=>chatMembers.has(p.id)):everyone;
   sheetView?.destroy();sheetView=null;
@@ -385,11 +385,13 @@ export function createElementDialog({api,getMode,formatDate,onOpenChat,canMove=(
    drawCategoryNav();
    if(tab==='categories'){
     const qq=query.toLowerCase().trim(),all=cats.items.filter(item=>(!qq||`${item.name} ${item.category} ${item.status}`.toLowerCase().includes(qq)));
+    const side=kind==='production',sideHead=side?'<th class="cat-side">Status</th><th class="cat-side">Team notes</th>':'',sideCells=name=>side?categorySideHtml(name):'';
     const catCols=[['name','Category'],['total','Total'],['drawn','Drawn'],['remaining','Remaining'],['checkedUkr','Checked UKR'],['ready','Ready'],['checkedUsa','Checked USA'],['ovv','OVV checked'],['jobUse','Submitted']];
     const categories=sortRows(cats.categories.filter(item=>all.some(element=>element.categoryId===item.id)).map(item=>({item,sum:totals(all.filter(element=>element.categoryId===item.id))})),catSort.key,catSort.dir,(c,k)=>k==='name'?c.item.name:c.sum[k]);
-    table.innerHTML=`<table class="category-table"><thead><tr><th><span class="sr-only">Include in total</span></th>${catCols.map(([k,l])=>`<th><button type="button" class="sort-head${catSort.key===k?' on':''}" data-sort-cat="${k}" title="Sort by ${l}: largest first, then smallest first">${l}${arrow(catSort,k)}</button></th>`).join('')}</tr></thead><tbody>${categories.map(({item,sum})=>`<tr><td><input type="checkbox" class="category-check" data-category-id="${escape(item.id)}" aria-label="Include ${escape(item.name)} in total" ${selected.has(item.id)?'checked':''}></td><td><button class="category-link" type="button" data-open-category="${escape(item.id)}">${escape(item.name)} ↗</button></td>${cells(sum)}</tr>`).join('')||'<tr><td colspan="9" class="empty">No matching categories</td></tr>'}</tbody><tfoot><tr><th colspan="2">SELECTED TOTAL</th>${cells(totals(all.filter(item=>selected.has(item.categoryId))))}</tr></tfoot></table>${groupTables()}`;
+    table.innerHTML=`<table class="category-table"><thead><tr><th><span class="sr-only">Include in total</span></th>${catCols.map(([k,l])=>`<th><button type="button" class="sort-head${catSort.key===k?' on':''}" data-sort-cat="${k}" title="Sort by ${l}: largest first, then smallest first">${l}${arrow(catSort,k)}</button></th>`).join('')}${sideHead}</tr></thead><tbody>${categories.map(({item,sum})=>`<tr><td><input type="checkbox" class="category-check" data-category-id="${escape(item.id)}" aria-label="Include ${escape(item.name)} in total" ${selected.has(item.id)?'checked':''}></td><td><button class="category-link" type="button" data-open-category="${escape(item.id)}">${escape(item.name)} ↗</button></td>${cells(sum)}${sideCells(item.name)}</tr>`).join('')||`<tr><td colspan="${catCols.length+1+(side?2:0)}" class="empty">No matching categories</td></tr>`}</tbody><tfoot><tr><th colspan="2">SELECTED TOTAL</th>${cells(totals(all.filter(item=>selected.has(item.categoryId))))}${side?'<td></td><td></td>':''}</tr></tfoot></table>${groupTables()}`;
     table.classList.toggle('with-groups',!!table.querySelector('.group-tables'));
     table.querySelectorAll('[data-sort-cat]').forEach(b=>b.onclick=()=>{catSort=nextSort(catSort,b.dataset.sortCat);render();});
+    bindCategorySide();
     table.querySelectorAll('[data-category-id]').forEach(box=>box.onchange=()=>{box.checked?selected.add(box.dataset.categoryId):selected.delete(box.dataset.categoryId);render();});
     table.querySelectorAll('[data-group-sub]').forEach(b=>b.onclick=()=>{const g=b.dataset.groupSub,v=b.dataset.sub;
      if(v==='*')delete groupSub[g];else{const now=new Set(groupSub[g]||[]);now.has(v)?now.delete(v):now.add(v);const order=submittalList(reg.rows,subHead).map(x=>x.value);groupSub[g]=order.filter(x=>now.has(x));if(!groupSub[g].length)delete groupSub[g];}
@@ -623,6 +625,38 @@ export function createElementDialog({api,getMode,formatDate,onOpenChat,canMove=(
     catch(e){popup.querySelector('.talk-error').textContent=e.message;b.disabled=false;if(e.status===409||/reload/i.test(e.message)){try{assignments=(await api('/api/element-files/register?code='+q)).assignments||assignments;}catch{}}}});
    popup.querySelector('[data-assign-close]').onclick=closePopup;popup.onkeydown=e=>{if(e.key==='Escape'){e.preventDefault();e.stopPropagation();closePopup();}};
    place(popup,anchor);popup.querySelector('[data-assign-find]').focus();
+  }
+  // Production tab, beside the counts: the category's status, the same as in Project overview (dashed = set from the
+  // drawings; only those who may edit the overview change it), and the team's notes on the category as messages, each
+  // with its author and time (kept like the notes of a mark, under category:<name>; anyone may write, only the author
+  // deletes). The status counts the whole project, not only the submittal chosen above.
+  function categoryStatusNow(){const all=excel?excelCategories(reg.rows,data.items,data.available):{categories:data.categories||[],items:data.items||[]};
+   return categoryStatusMap(all,excel?reg.rows:[],folderStages,projectStatus?.categories||[]);}
+  let statusNow=null;
+  function categorySideHtml(name){statusNow??=categoryStatusNow();const s=statusNow.get(name)||{status:'not_started',auto:false,version:0,note:''},n=escape(name);
+   const autoTitle=s.auto?` title="Set automatically from ${folderStages?'the PDF folders':'Zoho'}, as in Project overview. A Hold you choose always stays."`:'';
+   const status=projectStatus&&canEdit()?`<select class="pv-cat-status cat-${s.status}${s.auto?' is-auto':''}" data-cat-status="${n}"${autoTitle} aria-label="Status of ${n}${s.auto?' (automatic)':''}">${categoryStatuses.map(([k,l])=>`<option value="${k}"${k===s.status?' selected':''}>${l}</option>`).join('')}</select>`
+    :`<span class="pv-cat-chip cat-${s.status}${s.auto?' is-auto':''}"${autoTitle}>${categoryStatusLabel(s.status)}</span>`;
+   const list=talk.notes?.[categoryNoteKey(name)]?.list||[];
+   const msgs=list.map(m=>`<div class="cat-msg"><small>${escape(m.byName||m.by)} · ${escape(formatDate(m.at))}${m.mine?` <button type="button" class="cat-msg-del" data-cat-note-delete="${m.id}" title="Delete my note" aria-label="Delete my note">×</button>`:''}</small><span>${escape(m.text)}</span></div>`).join('');
+   return `<td class="cat-side">${status}</td><td class="cat-side cat-notes">${msgs?`<div class="cat-msgs">${msgs}</div>`:''}<textarea class="note-area" data-cat-note="${n}" rows="1" maxlength="2000" aria-label="New note on ${n}" placeholder="Add a note…"></textarea><p class="talk-error" role="alert"></p></td>`;}
+  function bindCategorySide(){
+   statusNow=null;
+   table.querySelectorAll('.cat-msgs').forEach(box=>box.scrollTop=box.scrollHeight);
+   table.querySelectorAll('[data-cat-status]').forEach(sel=>sel.onchange=async()=>{const name=sel.dataset.catStatus,s=categoryStatusNow().get(name);sel.disabled=true;
+    try{const r=await api('/api/project-status/category',{code,category:name,status:sel.value,note:s?.note||'',version:s?.version||0});
+     const list=projectStatus.categories||(projectStatus.categories=[]),i=list.findIndex(c=>c.category===r.category);if(i>=0)list[i]=r;else list.push(r);}
+    catch(e){alert(e.message);try{projectStatus=await api('/api/project-status?code='+q);}catch{}}
+    render();});
+   const saveCatNote=async area=>{const text=area.value.trim(),error=area.parentElement.querySelector('.talk-error');if(!text||area.disabled)return;error.textContent='';area.disabled=true;
+    try{await api('/api/chat/element-note',{code,element:categoryNoteKey(area.dataset.catNote),note:text});area.value='';}
+    catch(e){error.textContent=e.message+' — your text is kept here; press Enter to try again.';area.disabled=false;return;}
+    try{talk=await api('/api/chat/element-notes?code='+q);}catch{}render();};
+   table.querySelectorAll('[data-cat-note]').forEach(area=>{
+    area.onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();saveCatNote(area);}else if(e.key==='Escape'){e.preventDefault();e.stopPropagation();area.value='';area.blur();}};
+    area.onblur=()=>saveCatNote(area);});
+   table.querySelectorAll('[data-cat-note-delete]').forEach(b=>b.onclick=async()=>{if(!confirm('Delete your note?'))return;b.disabled=true;
+    try{await api('/api/chat/element-note-delete',{code,id:Number(b.dataset.catNoteDelete)});talk=await api('/api/chat/element-notes?code='+q);}catch(e){alert(e.message);}render();});
   }
   function categoryOf(m){if(kind==='plates')return 'Plates';return data.items.find(item=>markOf(item)===m)?.category||reg?.rows.find(r=>r.mark===m)?.category||'';}
   function editor(td,{placeholder,label,save,mentions=false}){
