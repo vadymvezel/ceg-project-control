@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import {crc32,deflateRawSync} from 'node:zlib';
 import {newStore,seedPeople} from './fixtures.mjs';
 import {readWorkbook,unzip} from '../xlsx.mjs';
-import {parseElementSheet,parseElementWorkbook,canonicalHeader,summarizeRows,excelDate,scheduleDates,pidKey,matchScheduleDates} from '../public/element-files.js';
+import {parseElementSheet,parseElementWorkbook,canonicalHeader,summarizeRows,excelDate,scheduleDates,pidKey,matchScheduleDates,isPartialFile,mergeRows} from '../public/element-files.js';
 import {createElementFiles,ticketMessages,ticketDone,assignmentKey,platesOnly} from '../element-files.mjs';
 import {createPeople} from '../people.mjs';
 import {elementFilesHtml} from '../public/project-detail.js';
@@ -460,4 +460,45 @@ test('Project overview: the counts by PDF of a project with a Production Excel a
   const away=make(join(root,'nowhere'));await away.register('live',code);assert.deepEqual(await away.pdfCounts(),want,'the last numbers stay');
   await s.db.run("UPDATE element_files SET status='inactive'");await files.register('live',code);assert.deepEqual(await files.pdfCounts(),{},'no Excel any more: back to Zoho');
  }finally{await s.db.close();rmSync(root,{recursive:true,force:true});}
+});
+
+// A marks-only file (CONTROL_NUMBER + CONTROL_MARK, no Family) changes only the marks of the Active file by control number.
+const fullList=[['Family','TYPE','CONTROL_MARK','CONTROL_NUMBER','LENGTH','WEIGHT','SUB WORK'],
+ ['48x48 COLUMN','PCC48-B','C-XXX','FAB-01-26-0358',`41' - 10 1/4"`,100400.95,'FAB SUB#5'],
+ ['48x48 COLUMN','PCC48-B','C48-1207GL','FAB-01-26-0359',`41' - 10 1/4"`,100400.95,'FAB SUB#5'],
+ ['BEAM','IT-1','B-101','FAB-01-26-0400',`30' - 0"`,20000,'FAB SUB#6']];
+
+test('mergeRows: marks change by control number; the rest, unlisted numbers and columns stay; new numbers added',()=>{
+ const prev=parseElementSheet(fullList),part=parseElementSheet([['CONTROL_NUMBER','CONTROL_MARK'],['fab-01-26-0358','C48-1307L'],['FAB-01-26-0359','C48-1207GL'],['FAB-01-26-0999','C48-2000'],['','C48-3000']]);
+ assert.equal(isPartialFile(part.columns),true);assert.equal(isPartialFile(prev.columns),false);
+ const m=mergeRows(part,prev);
+ assert.deepEqual([m.changed,m.added,m.kept,m.skipped],[1,1,1,1]);
+ assert.deepEqual(m.rows.map(r=>[r.category,r.mark,r.controlNo,r.weight,r.extra['SUB WORK']||'']),[
+  ['48x48 COLUMN','C48-1307L','fab-01-26-0358','100400.95','FAB SUB#5'],['48x48 COLUMN','C48-1207GL','FAB-01-26-0359','100400.95','FAB SUB#5'],
+  ['BEAM','B-101','FAB-01-26-0400','20000','FAB SUB#6'],['','C48-2000','FAB-01-26-0999','','']]);
+ assert.deepEqual(m.columns.map(c=>c.header),prev.columns.map(c=>c.header));
+ // A column the small file has replaces that column only; an empty cell clears it.
+ const sub=mergeRows(parseElementSheet([['CONTROL_NUMBER','CONTROL_MARK','SUB WORK'],['FAB-01-26-0400','B-101','FAB SUB#7'],['FAB-01-26-0359','C48-1207GL','']]),prev);
+ assert.deepEqual(sub.rows.map(r=>r.extra['SUB WORK']||''),['FAB SUB#5','','FAB SUB#7']);
+ assert.throws(()=>mergeRows(parseElementSheet([['CONTROL_MARK'],['C-1']]),prev),/needs a CONTROL_NUMBER column/);
+});
+
+test('upload: a CSV of control numbers and marks becomes Active with the Family, sizes and submittals of the file before',async t=>{
+ const {s,files,code}=await setup();if(!code)return t.skip('no project in the fixture catalog');
+ // Without an Active file a CSV is read as it is.
+ const lone=await files.upload('live',{by:'you',code,kind:'production',name:'only marks.csv',data:b64(Buffer.from('CONTROL_NUMBER,CONTROL_MARK\nFAB-01-26-0358,C-1\n'))});
+ assert.equal(lone.rows,1);await files.remove('live',{by:'you',id:lone.id,version:lone.version});
+ await files.upload('live',{by:'you',code,kind:'production',name:'PRODUCT MARK LIST_12-16-26.xlsx',data:b64(makeXlsx([{name:'Лист1',rows:fullList}]))});
+ const csv='\ufeffCONTROL_NUMBER;CONTROL_MARK\r\nFAB-01-26-0358;C48-1307L\r\nFAB-01-26-0359;C48-1207GL\r\n';
+ const r=await files.upload('live',{by:'you',code,kind:'production',name:'marks 12-19-26.csv',data:b64(Buffer.from(csv))});
+ assert.deepEqual([r.status,r.rows,r.merged],['active',3,{changed:1,added:0,kept:1,skipped:0}]);
+ const active=await files.activeRows(code);
+ assert.deepEqual(active.rows.map(x=>[x.category,x.mark,x.extra['SUB WORK']]),[['48x48 COLUMN','C48-1307L','FAB SUB#5'],['48x48 COLUMN','C48-1207GL','FAB SUB#5'],['BEAM','B-101','FAB SUB#6']]);
+ // A CSV saved by Excel in the Windows code page is read too; only Production takes CSV.
+ const ansi=Buffer.from([...Buffer.from('CONTROL_NUMBER,CONTROL_MARK,NOTE\nFAB-01-26-0400,B-102,'),0xEF,0xF0,0xE8,0xEC,10]);
+ await files.upload('live',{by:'you',code,kind:'production',name:'ansi.csv',data:b64(ansi)});
+ assert.equal((await files.activeRows(code)).rows[2].extra.NOTE,'прим');
+ await assert.rejects(files.upload('live',{by:'you',code,kind:'schedule',name:'dates.csv',data:b64(Buffer.from('a,b\n1,2'))}),/Choose an Excel file/);
+ const log=(await s.db.all("SELECT message FROM events WHERE kind='element-files' ORDER BY id")).map(x=>x.message).join('\n');
+ assert.match(log,/changing “PRODUCT MARK LIST_12-16-26\.xlsx” by control number: 1 marks changed, 0 new rows, 1 rows kept/);
 });

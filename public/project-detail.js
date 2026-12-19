@@ -29,7 +29,7 @@ export function elementFilesHtml(result,{canEdit=true,formatDate=x=>x}={}){
  return Object.entries(kinds).map(([kind,label])=>{const files=(result.files||[]).filter(f=>f.kind===kind),active=files.find(f=>f.status==='active');
   const top=(active?.summary?.categories||[]).slice(0,8).map(c=>`${escape(c.name)} ${c.count}`).join(' · ');
   return `<div class="xl-group" data-xl-kind="${kind}"><div class="xl-head"><h4>${escape(label)}</h4>${active?`<small>Active: ${count(active.rows)} rows · ${count(active.summary?.marks)} marks${top?` · ${top}`:''}</small>`:'<small>No file yet</small>'}
-   ${canEdit?`<label class="button xl-add">+ Add ${escape(label)} Excel<input type="file" accept=".xlsx,.xlsm" data-xl-upload="${kind}" hidden></label>`:''}</div>
+   ${canEdit?`<label class="button xl-add">+ Add ${escape(label)} Excel<input type="file" accept="${kind==='production'?'.xlsx,.xlsm,.csv':'.xlsx,.xlsm'}" data-xl-upload="${kind}" hidden></label>`:''}</div>
    <p class="xl-error" role="alert" hidden></p>
    ${files.length?`<table class="xl-table"><thead><tr><th>Status</th><th>File</th><th>Rows</th><th>Size</th><th>Added</th>${canEdit?'<th><span class="sr-only">Remove</span></th>':''}</tr></thead><tbody>${files.map(f=>`<tr class="xl-${f.status}">
     <td>${canEdit?`<select data-xl-status="${f.id}" data-version="${f.version}" aria-label="Status of ${escape(f.name)}">${Object.entries(fileStatusLabel).map(([k,l])=>`<option value="${k}"${k===f.status?' selected':''}${f.status==='active'&&k!=='active'?' disabled':''}>${l}</option>`).join('')}</select>`:`<span class="xl-status">${fileStatusLabel[f.status]}</span>`}</td>

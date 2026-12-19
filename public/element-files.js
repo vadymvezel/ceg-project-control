@@ -120,6 +120,29 @@ export function parseElementWorkbook(sheets,kind){
  throw first||new Error('This workbook has no sheets.');
 }
 
+// A Production file without a category column (Family…), such as a CSV of CONTROL_NUMBER and CONTROL_MARK, changes only
+// what it has. Its rows are matched to the Active file by control number, and what it lacks (category, sizes, weight,
+// other columns) is taken from there. Control numbers it does not list keep their row, new ones are added, and rows
+// without a control number cannot be matched and are left out.
+export const isPartialFile=columns=>!(columns||[]).some(c=>c.field==='category');
+const rowFields=['mark','controlNo','count','depth','width','length','weight','oldMark','description'];
+export function mergeRows(parsed,previous){
+ const fields=new Set(parsed.columns.map(c=>c.field).filter(Boolean)),extras=parsed.columns.filter(c=>!c.field).map(c=>c.header);
+ if(!fields.has('controlNo'))throw new Error('A file without a Family column changes the marks by control number: it needs a CONTROL_NUMBER column.');
+ const incoming=new Map();let skipped=0;
+ for(const r of parsed.rows){const k=controlKey(r.controlNo);if(k)incoming.set(k,r);else skipped++;}
+ const used=new Set(),rows=[];let changed=0,kept=0;
+ for(const p of previous.rows||[]){const k=controlKey(p.controlNo),n=k&&incoming.get(k);if(!n){rows.push(p);kept++;continue;}used.add(k);
+  const r={...p,extra:{...(p.extra||{})}};
+  for(const f of rowFields)if(fields.has(f))r[f]=n[f];
+  for(const h of extras){const v=n.extra?.[h];if(v!=null&&v!=='')r.extra[h]=v;else delete r.extra[h];}
+  if(r.mark!==p.mark)changed++;rows.push(r);}
+ let added=0;for(const [k,n] of incoming)if(!used.has(k)){rows.push(n);added++;}
+ const columns=[...(previous.columns||[])];
+ for(const c of parsed.columns)if(!columns.some(x=>c.field?x.field===c.field:!x.field&&x.header===c.header))columns.push(c);
+ return {columns,rows,changed,added,kept,skipped};
+}
+
 // Short summary of a file's rows for the list: categories with their row counts, unique marks.
 export function summarizeRows(rows){
  const cats=new Map();for(const r of rows||[])cats.set(r.category||'—',(cats.get(r.category||'—')||0)+1);

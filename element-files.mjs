@@ -5,7 +5,7 @@
 import {createHash} from 'node:crypto';
 import {readWorkbook} from './xlsx.mjs';
 import {holdNotes,NOTE_MAX} from './element-notes.mjs';
-import {parseElementWorkbook,summarizeRows,fileKinds,fileStatuses,maxFileBytes,isPlaceholderMark,markHistories,parseProjectFolders,scheduleDates,scheduleExtraFields,matchScheduleDates} from './public/element-files.js';
+import {parseElementWorkbook,summarizeRows,fileKinds,fileStatuses,maxFileBytes,isPlaceholderMark,markHistories,parseProjectFolders,scheduleDates,scheduleExtraFields,matchScheduleDates,isPartialFile,mergeRows} from './public/element-files.js';
 import {drawingStages,markKey,productionFolder,scanDrawings,matchDrawings,safePdfPath,defaultProjectsRoot,projectRoots,listFolders,planMoves,moveDrawing,replaceDrawing,asidePath,drawnFile,statusByNumber} from './drawings.mjs';
 import {createNumberReader} from './pdf-numbers.mjs';
 import {createOwnerReader} from './pdf-owners.mjs';
@@ -15,7 +15,7 @@ import {basename,join} from 'node:path';
 import {projectFolder,findPlans,safePlanPath,readPlan} from './dxf-plan.mjs';
 import {pdfTickets} from './public/project-info-data.js';
 import {createMarkPlatesReader,comparePlates} from './mark-plates.mjs';
-import {createPlateStatusReader,withPlateStatus,statusFolder} from './plate-status.mjs';
+import {createPlateStatusReader,withPlateStatus,statusFolder,parseCsv} from './plate-status.mjs';
 import {cleanShapes} from './public/plan-match.js';
 // Manual flags of the element list: OVV checked and On hold, per control number (an older OVV tick may be on a whole mark); the key is the control
 // number, or mark:<mark> for a row without one — assignmentKey).
@@ -24,6 +24,9 @@ export const elementFlags={ovv:'OVV checked',hold:'On hold'};
 // The PDFs of the plates: those in a top folder of ~Production named like Plates (~Plates, Plates, 10-Plates).
 export const platesOnly=files=>(files||[]).filter(f=>/plates?$/i.test(String(f.category||'').replace(/[^A-Za-z]+$/,'')));
 const bad=(message,status=400)=>Object.assign(new Error(message),{status});
+// A CSV (Production only) is read as one sheet: UTF-8, or the Windows code page Excel saves "CSV" in.
+const csvText=buf=>{try{return new TextDecoder('utf-8',{fatal:true}).decode(buf);}catch{return new TextDecoder('windows-1251').decode(buf);}};
+const sheetsOf=(file,buf)=>/\.csv$/i.test(file)?[{name:file.replace(/\.csv$/i,''),rows:parseCsv(csvText(buf))}]:readWorkbook(buf);
 const cleanName=v=>String(v??'').replace(/[\u0000-\u001f\u007f<>:"/\\|?*]+/g,'_').replace(/^[.\s]+/,'').trim().slice(0,160)||'workbook.xlsx';
 
 // projectsRoot: folders fixed by the server (CEG_DRAWINGS_ROOT, or the tests); otherwise the ones the administrator saved
@@ -115,18 +118,24 @@ export function createElementFiles(store,{projectsRoot=process.env.CEG_DRAWINGS_
   async upload(mode,{by,code,kind,name,data}){await known(mode,code);if(!fileKinds[kind])throw bad('Choose Production, Plates or Schedule');
    const raw=String(data??'').replace(/^data:[^,]*;base64,/,'');if(!raw||!/^[A-Za-z0-9+/]+={0,2}$/.test(raw))throw bad('The file could not be read');
    const buf=Buffer.from(raw,'base64');if(buf.length>maxFileBytes)throw bad('The Excel file must be under 15 MB');
-   const file=cleanName(name);if(!/\.(xlsx|xlsm)$/i.test(file))throw bad(/\.xls$/i.test(file)?'This is an old .xls workbook. Save it as .xlsx in Excel and add it again.':'Choose an Excel file (.xlsx or .xlsm)');
-   let parsed;try{parsed=parseElementWorkbook(readWorkbook(buf),kind);}catch(e){throw bad(e.message);}
-   const sha=createHash('sha256').update(buf).digest('hex');
+   const file=cleanName(name),csv=kind==='production'&&/\.csv$/i.test(file);
+   if(!csv&&!/\.(xlsx|xlsm)$/i.test(file))throw bad(/\.xls$/i.test(file)?'This is an old .xls workbook. Save it as .xlsx in Excel and add it again.':kind==='production'?'Choose an Excel file (.xlsx or .xlsm) or a CSV file':'Choose an Excel file (.xlsx or .xlsm)');
+   let parsed;try{parsed=parseElementWorkbook(sheetsOf(file,buf),kind);}catch(e){throw bad(e.message);}
+   const sha=createHash('sha256').update(buf).digest('hex'),label=`${fileKinds[kind]} ${csv?'CSV':'Excel'}`;
    return db.tx(async()=>{
     const same=await db.get('SELECT name FROM element_files WHERE code=? AND kind=? AND sha256=?',code,kind,sha);if(same)throw bad(`This file is already added (“${same.name}”)`,409);
-    const before=await db.get("SELECT id,name FROM element_files WHERE code=? AND kind=? AND status='active'",code,kind);
+    const before=await db.get("SELECT id,name,rows_json,columns_json FROM element_files WHERE code=? AND kind=? AND status='active'",code,kind);
+    // A Production file without a Family column only changes the marks (and whatever else it has) of the Active file.
+    let merged=null;if(kind==='production'&&before&&isPartialFile(parsed.columns)){
+     try{merged=mergeRows(parsed,{rows:JSON.parse(before.rows_json||'[]'),columns:JSON.parse(before.columns_json||'[]')});}catch(e){throw bad(e.message);}
+     parsed={...parsed,rows:merged.rows,columns:merged.columns};}
     if(before)await db.run("UPDATE element_files SET status='outdated',version=version+1 WHERE id=?",before.id);
     const summary=summarizeRows(parsed.rows);
     const id=await db.insert('INSERT INTO element_files(code,kind,name,size,sha256,data,rows_json,row_count,columns_json,summary_json,sheet,status,uploaded_by,uploaded_at,version) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
      code,kind,file,buf.length,sha,raw,JSON.stringify(parsed.rows),parsed.rows.length,JSON.stringify(parsed.columns),JSON.stringify(summary),parsed.sheet||'','active',by,now(),1);
-    await log(mode,code,`${by} added ${fileKinds[kind]} Excel “${file}” (${parsed.rows.length} rows, ${summary.marks} marks) as Active${before?`; “${before.name}” is now Outdated`:''}`);
-    return shape(await row(id));});},
+    await log(mode,code,merged?`${by} added ${label} “${file}” as Active, changing “${before.name}” by control number: ${merged.changed} marks changed, ${merged.added} new rows, ${merged.kept} rows kept as they were${merged.skipped?`, ${merged.skipped} rows without a control number left out`:''}; “${before.name}” is now Outdated`
+     :`${by} added ${label} “${file}” (${parsed.rows.length} rows, ${summary.marks} marks) as Active${before?`; “${before.name}” is now Outdated`:''}`);
+    return {...shape(await row(id)),...(merged?{merged:{changed:merged.changed,added:merged.added,kept:merged.kept,skipped:merged.skipped}}:{})};});},
   // Active / Outdated / Inactive. Making a file Active makes the current Active one Outdated; the Active file itself
   // changes only by making another one Active (there is always one Active file while any exist).
   async setStatus(mode,{by,id,status,version}){if(!fileStatuses.includes(status))throw bad('Choose Active, Outdated or Inactive');

@@ -2,6 +2,12 @@
 
 Newest first. Each entry says what changed for users, then technical notes.
 
+## 2026-12-19 — Production list: marks changed from a CSV by control number
+- The Production list can be added as a **CSV** too (*+ Production Excel* now takes `.xlsx` and `.csv`, with commas, semicolons or tabs, saved as UTF-8 or by Excel).
+- A file **without a Family column**, such as a CSV with only `CONTROL_NUMBER` and `CONTROL_MARK`, now changes only the marks. Each row finds its control number in the Active list. Family, type, sizes, weight, submittal and the other columns are kept from there. Control numbers missing from the file keep their row as it was, new ones are added at the end, and rows without a control number are left out. The result becomes Active, the file before it Outdated, and the mark history shows the changed marks as before. The events log says how many marks changed.
+- A full file with a Family column replaces the list as before. Without an Active Production file, a CSV is read as it is.
+- Technical: `isPartialFile` and `mergeRows` in `public/element-files.js`; the upload reads CSV with `parseCsv` (plate-status.mjs), trying UTF-8 and then Windows-1251. CSV is accepted for Production only. The original CSV is stored and can be downloaded; the merged rows are what the list shows.
+
 ## 2026-12-18 — PDF viewer: page arrows and readable file lists
 - Paging is easier in the PDF viewer (Overlay PDFs and Mark up). The *Page* box at the top now has **‹ ›** arrows. A bar under the drawing has **‹ Previous · Page 2 of 7 · Next ›**. The keys ← → and Page Up / Page Down also turn the page (not while typing, and not while a markup is picked).
 - The A and B lists no longer repeat the category folder (e.g. *3-Columns 48x48*). Files are grouped by stage (*Drawn / UPDATED*, *UKR Redmarks*, *In USA*…), each shows its name and date, and the stage of the chosen file is shown beside A and B. The full path is in the tooltip.
